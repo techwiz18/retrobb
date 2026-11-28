@@ -7,6 +7,7 @@ keeps currently installed plugins on and preserves an explicit disable.
 Run against the disposable board: RETROBB_TEST_BASE / RETROBB_TEST_DB.
 """
 import http.cookiejar
+import glob
 import os
 import re
 import shutil
@@ -206,6 +207,25 @@ try:
     check('plugins page still renders after a refused enable',
           get(super_s, '/admin/plugins')[1] == 200)
 
+    # Uninstall is the natural remediation for an invalid copy, so it must not
+    # run the code validation just refused. The fixture bootstrap drops a
+    # marker file if it ever executes (security audit, Low 1).
+    badun = 'zz28-baduninstall-%d' % PID
+    badun_marker = os.path.join(ROOT, 'storage', 'zz28-baduninstall-%d.txt' % PID)
+    write_plugin(badun, manifest(stage),
+                 "<?php declare(strict_types=1); "
+                 "file_put_contents(dirname(__DIR__, 2) . '/storage/zz28-baduninstall-%d.txt', 'ran');\n" % PID)
+    sql("INSERT INTO plugins (name, enabled) VALUES ('%s', 1) ON DUPLICATE KEY UPDATE enabled=1" % badun)
+    get(super_s, '/')
+    check('invalid uninstall fixture never loaded', not os.path.exists(badun_marker))
+    post(super_s, '/admin/plugins', '/admin/plugin/%s/uninstall' % badun)
+    check('uninstall removes an invalid plugin directory',
+          not os.path.isdir(os.path.join(PLUGINS, badun)))
+    check('uninstall never executes an invalid plugin bootstrap', not os.path.exists(badun_marker))
+    check('uninstall removes the invalid plugin state row', row_state(badun) == '0\t-1', row_state(badun))
+    check('board and AdminCP alive after uninstalling an invalid plugin',
+          get(super_s, '/')[1] == 200 and get(super_s, '/admin/plugins')[1] == 200)
+
     # A valid manifest whose bootstrap throws must not whitescreen the board:
     # the loader includes it, catches the throw, and keeps serving.
     write_plugin(broken, manifest(broken),
@@ -285,11 +305,13 @@ try:
     check('uninstall removes migration records',
           sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % migr) == '0')
 finally:
-    for name in fixtures:
+    for name in fixtures + ['zz28-baduninstall-%d' % PID]:
         sql("DELETE FROM plugins WHERE name='%s'" % name)
         sql("DELETE FROM settings WHERE `key` LIKE '%s.%%'" % name)
         sql("DELETE FROM plugin_migrations WHERE `plugin`='%s'" % name)
         shutil.rmtree(os.path.join(PLUGINS, name), ignore_errors=True)
+    for marker in glob.glob(os.path.join(ROOT, 'storage', 'zz28-baduninstall-%d.txt' % PID)):
+        os.remove(marker)
     sql('DROP TABLE IF EXISTS `%s`' % probe_table)
     sql('DROP TABLE IF EXISTS `%s`' % bad_table)
     # Restore the regime marker if a failed run short-circuited the backfill.

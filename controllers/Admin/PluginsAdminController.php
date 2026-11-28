@@ -79,12 +79,19 @@ class PluginsAdminController
         if ($name === '' || !is_dir($dir)) {
             redirect('/admin/plugins');
         }
+        $info = \RetroBB\Core\Plugins::inspect($dir);
         try {
-            // Disabled plugins never load their bootstrap, so fetch it through
-            // the shared accessor (require_once = no-op when already loaded) —
-            // otherwise the hook below would fire with no listener.
-            \RetroBB\Core\Plugins::loadOne($name);
-            \RetroBB\Core\Hooks::do_action('plugin_uninstalled', $name);
+            // An invalid copy was never loaded, so loading it here to fire a
+            // hook would execute the very code validation refused (audit
+            // Low 1). Remove its row, settings, records and files directly.
+            if ($info['valid']) {
+                // Disabled plugins never load their bootstrap, so fetch it
+                // through the shared accessor (require_once = no-op when
+                // already loaded) — otherwise the hook below would fire with
+                // no listener.
+                \RetroBB\Core\Plugins::loadOne($name);
+                \RetroBB\Core\Hooks::do_action('plugin_uninstalled', $name);
+            }
             $pdo = Db::pdo();
             $pdo->prepare('DELETE FROM plugins WHERE name=?')->execute([$name]);
             $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $name) . '.%';
