@@ -38,6 +38,14 @@ PASS = 'probe-pass-123'
 NEW_PASS = 'probe-pass-456'
 NEW_EMAIL = 'mfa_probe2@example.test'
 
+# Staff-enforcement probes (ticket #55): created, promoted and removed by this
+# suite so no seeded fixture is ever enrolled (existing suites assume not).
+ADMIN_PROBE = 'mfa_enforce_admin'
+MOD_PROBE = 'mfa_enforce_mod'
+MEMBER_PROBE = 'mfa_enforce_member'
+PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE]
+BANNER = 'Two-step verification is required for staff'
+
 
 def session():
     cj = http.cookiejar.CookieJar()
@@ -74,6 +82,27 @@ def probe_id():
     return out or '0'
 
 
+def uid(username):
+    return sql("SELECT id FROM users WHERE username='%s'" % username) or '0'
+
+
+def count_for(username, table):
+    return sql('SELECT COUNT(*) FROM %s WHERE user_id=%s' % (table, uid(username)))
+
+
+def policy():
+    return sql("SELECT `value` FROM settings WHERE `key`='mfa_policy'")
+
+
+def set_policy(value):
+    sql("INSERT INTO settings (`key`, `value`) VALUES ('mfa_policy','%s')"
+        " ON DUPLICATE KEY UPDATE `value`='%s'" % (value, value))
+
+
+def board_name():
+    return sql("SELECT `value` FROM settings WHERE `key`='board_name'")
+
+
 def count(table):
     return sql('SELECT COUNT(*) FROM %s WHERE user_id=%s' % (table, probe_id()))
 
@@ -107,9 +136,23 @@ def confirm(op, code):
 
 def cleanup():
     restore_stepup()
-    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % PROBE)
-    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % PROBE)
-    sql("DELETE FROM users WHERE username='%s'" % PROBE)
+    restore_policy()
+    for user in PROBE_USERS:
+        sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % user)
+        sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % user)
+        sql("DELETE FROM login_attempts WHERE ip LIKE '%%|%s'" % user)
+        # Credentials and recovery codes cascade with the user row.
+        sql("DELETE FROM users WHERE username='%s'" % user)
+
+
+# The board's policy before this suite ran: restored on every exit path so the
+# suite is order-independent. Seeded default is off.
+POLICY_PREV = None
+
+
+def restore_policy():
+    if POLICY_PREV is not None:
+        set_policy(POLICY_PREV)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -217,6 +260,44 @@ def step_up(op, fields, next_path='/settings/security'):
                            dict(fields, csrf=csrf(page), next=next_path))
 
 
+def get_noredirect(op, path):
+    """GET with the session's cookies but stop at a 302, so Location is visible."""
+    sub = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(jar_of(op)), NoRedirect())
+    try:
+        r = sub.open(base + path)
+        return r.status, r.url, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+def make_user(username, group=None, is_super=0):
+    """Register a throwaway account (signed in), optionally promote it."""
+    op = session()
+    _, _, page = get(op, '/register')
+    post(op, '/register', {'csrf': csrf(page), 'username': username,
+                           'email': username + '@example.test', 'password': PASS})
+    if group:
+        sql("UPDATE users SET user_group='%s', is_super=%d WHERE username='%s'"
+            % (group, is_super, username))
+    return op
+
+
+def sign_in(username, password=PASS):
+    """Log in and follow redirects; returns (session, landing url, page)."""
+    op = session()
+    _, _, page = get(op, '/login')
+    url, page = post(op, '/login', {'csrf': csrf(page), 'login': username,
+                                    'password': password})
+    return op, url, page
+
+
+def reset_step_for(username):
+    """Tear down the replay guard so a fresh TOTP step can be proven."""
+    sql('UPDATE mfa_credentials SET last_accepted_step=0 WHERE user_id=%s'
+        % uid(username))
+
+
 def credentials():
     out = sql('SELECT id, label FROM mfa_credentials WHERE user_id=%s ORDER BY id' % probe_id())
     return [line.split('\t') for line in out.splitlines() if line]
@@ -237,6 +318,7 @@ GENERIC = 'could not be completed'
 
 
 cleanup()
+POLICY_PREV = policy()
 try:
     # --- login-only page + enrolment surface -------------------------------
     guest = session()
@@ -572,6 +654,110 @@ try:
     post(plain, '/login', {'csrf': csrf(page), 'login': PROBE, 'password': NEW_PASS})
     _, _, home = get(plain, '/')
     check('password alone signs in once no factor is enrolled', 'Log out' in home)
+
+    # --- staff enforcement policy and surfaces (ticket #55) ----------------
+    # Start from a known policy; cleanup() restores the board's prior value.
+    set_policy('off')
+    admin, _, _ = sign_in('admin', 'admin123')
+    status, _, dash = get_noredirect(admin, '/admin')
+    check('off: an unenrolled admin reaches the AdminCP',
+          status == 200 and 'Dashboard' in dash, status)
+
+    status, _, page = get_noredirect(admin, '/admin/security')
+    check('the security policy page is super-admin only and renders',
+          status == 200 and 'name="mfa_policy"' in page, status)
+    check('the policy page shows the default off',
+          re.search(r'<option value="off" selected>', page) is not None)
+
+    status, loc, _ = post_noredirect(admin, '/admin/settings',
+                                     {'csrf': csrf(page), 'return': 'security',
+                                      'mfa_policy': 'bogus'})
+    check('an unknown policy is rejected, not stored',
+          status == 302 and policy() == 'off', policy())
+
+    before_board = board_name()
+    status, loc, _ = post_noredirect(admin, '/admin/settings',
+                                     {'csrf': csrf(page), 'return': 'security',
+                                      'mfa_policy': 'off', 'board_name': 'ENFORCE_HIJACK'})
+    check('the security page writes only its own key',
+          status == 302 and loc.endswith('/admin/security?saved=1')
+          and board_name() == before_board, '%s / %s' % (loc, board_name()))
+
+    make_user(ADMIN_PROBE, 'admin', 1)
+    member_sess = make_user(MEMBER_PROBE)
+
+    # Admins policy.
+    set_policy('admins')
+    probe_admin, url, page = sign_in(ADMIN_PROBE)
+    check('an unenrolled admin is sent to enrolment at sign-in',
+          url.endswith('/settings/security') and 'Add authenticator app' in page, url)
+    status, loc, _ = get_noredirect(probe_admin, '/admin')
+    check('an unenrolled admin cannot reach the AdminCP',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    status, loc, _ = post_noredirect(probe_admin, '/admin/settings',
+                                     {'csrf': csrf(page), 'return': 'settings',
+                                      'board_name': 'ENFORCE_HIJACK'})
+    check('an unenrolled admin cannot complete an admin POST',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('the blocked admin POST changes nothing', board_name() == before_board)
+
+    secret, _ = enroll(probe_admin)
+    confirm(probe_admin, totp(secret))
+    check('an enrolled admin stores the credential',
+          count_for(ADMIN_PROBE, 'mfa_credentials') == '1')
+    status, _, dash = get_noredirect(probe_admin, '/admin')
+    check('an enrolled admin reaches the AdminCP', status == 200 and 'Dashboard' in dash)
+
+    # The policy page is a protected admin surface: enrolled is not enough.
+    status, loc, _ = get_noredirect(probe_admin, '/admin/security')
+    check('the policy page asks for a recent factor proof',
+          status == 302 and '/settings/security/stepup' in loc, loc)
+
+    # The enrolled super admin can raise the policy to all staff.
+    reset_step_for(ADMIN_PROBE)
+    status, loc, _ = step_up(probe_admin, {'code': totp(secret)}, '/admin/security')
+    check('the policy page opens after a recent factor proof',
+          status == 302 and loc.endswith('/admin/security'), loc)
+    status, _, page = get_noredirect(probe_admin, '/admin/security')
+    status, loc, _ = post_noredirect(probe_admin, '/admin/settings',
+                                     {'csrf': csrf(page), 'return': 'security',
+                                      'mfa_policy': 'staff'})
+    check('the policy page stores all-staff enforcement',
+          status == 302 and policy() == 'staff', policy())
+
+    # Staff policy: mods are now covered too.
+    mod_sess = make_user(MOD_PROBE, 'mod')
+    status, _, home = get_noredirect(mod_sess, '/')
+    check('an unenrolled mod sees the banner on a normal page', BANNER in home)
+    probe_mod, url, _ = sign_in(MOD_PROBE)
+    check('an unenrolled mod is sent to enrolment at sign-in',
+          url.endswith('/settings/security'), url)
+    status, loc, _ = get_noredirect(probe_mod, '/mod')
+    check('an unenrolled mod cannot reach the ModCP',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    status, _, _ = get_noredirect(probe_mod, '/admin')
+    check('a mod still gets the ordinary admin-only 403', status == 403, status)
+    status, _, home = get_noredirect(admin, '/')
+    check('an unenrolled super admin also sees the banner', BANNER in home)
+
+    # A member is not staff: refusal semantics stay exactly as before.
+    status, _, _ = get_noredirect(member_sess, '/admin')
+    check('a member still gets the ordinary admin 403', status == 403, status)
+    status, _, _ = get_noredirect(member_sess, '/mod')
+    check('a member still gets the ordinary staff 403', status == 403, status)
+
+    secret_m, _ = enroll(probe_mod)
+    confirm(probe_mod, totp(secret_m))
+    status, _, modpage = get_noredirect(probe_mod, '/mod')
+    check('an enrolled mod reaches the ModCP', status == 200 and 'ModCP' in modpage)
+
+    # Off again: everything is as it was, banner included.
+    set_policy('off')
+    status, _, home = get_noredirect(admin, '/')
+    check('the banner is absent when the policy is off', BANNER not in home)
+    status, _, dash = get_noredirect(admin, '/admin')
+    check('off: the unenrolled admin reaches the AdminCP again',
+          status == 200 and 'Dashboard' in dash, status)
 
 finally:
     cleanup()

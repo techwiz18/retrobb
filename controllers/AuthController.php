@@ -165,6 +165,12 @@ class AuthController
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);
         Auth::login($user);
+        // Staff under an MFA policy who have not enrolled land on enrolment,
+        // not the board: the surfaces themselves enforce it on every request.
+        if (Mfa::enrollmentRequired($user)) {
+            Guard::flashThenReturn('/settings/security',
+                'Two-step verification is required for staff. Add an authenticator app to continue.');
+        }
         redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
     }
 
