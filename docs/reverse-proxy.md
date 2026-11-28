@@ -4,25 +4,29 @@ RetroBB can enforce one canonical hostname: with `force_board_host` on, a
 request whose `Host` does not match the host in the Board URL gets a 301 to the
 Board URL. A proxy that rewrites `Host` (common when the origin listens on
 `localhost`) would otherwise redirect forever, so it may be exempted with a
-forwarded header — but only from an address you explicitly trust.
+forwarded header that carries the public host. Listing the proxy's address in
+`trusted_proxy_ips` binds that exemption to the proxy.
 
 ## Trust model
 
 The exemption is deliberately narrow:
 
-- The request's **direct peer** must be listed in `trusted_proxy_ips`. That is
-  the address PHP sees as `REMOTE_ADDR` — your proxy, not the visitor.
 - The configured `trusted_proxy_header`'s **first value** must be the host in
   the Board URL (case-insensitive), or that host plus the Board URL's port
   (`board.example:8443`) when the Board URL names one. The proxy must **set**
   this header; appending to a client-supplied value forwards the attacker's.
-- **Both** conditions are required. The header is not a shared secret: a bare
-  presence flag (`X-Proxy-Secret: 1`) or any other value does not exempt the
-  request, and a client reaching the origin directly cannot skip host
-  enforcement by sending one.
-- An empty `trusted_proxy_ips` trusts nobody. One unparseable entry makes the
-  **whole list** invalid: it is logged and ignored, so a typo fails closed
-  instead of silently trusting everyone.
+  The header is not a shared secret: a bare presence flag
+  (`X-Proxy-Secret: 1`) or any other value does not exempt the request.
+- When `trusted_proxy_ips` is set, the request's **direct peer** must also be
+  listed there. That is the address PHP sees as `REMOTE_ADDR` — your proxy,
+  not the visitor. This is the recommended setup: a client reaching the origin
+  directly cannot skip host enforcement by sending a header.
+- An **empty** `trusted_proxy_ips` keeps the pre-#8 compatibility rule: the
+  canonical forwarded-header value alone exempts the request, so an existing
+  proxy setup keeps working after upgrading. It is weaker; listing the proxy
+  binds trust to its address.
+- One unparseable entry makes the **whole list** invalid: it is logged and
+  ignored, so a typo fails closed instead of silently trusting everyone.
 - Entries are IPv4 or IPv6 addresses, or CIDR ranges. Hostnames and IPv6 zone
   identifiers (`fe80::1%eth0`) are rejected.
 - This is infrastructure trust, not board content. There is no AdminCP setting:
@@ -32,8 +36,8 @@ The exemption is deliberately narrow:
   login throttling, CAPTCHA or audit logs. Behind a CDN plus your own proxy,
   list the proxy that connects to PHP (often `127.0.0.1`), not the CDN's
   ranges.
-- The dashboard warns when a forwarded header is configured but the trusted
-  list is empty or malformed — that header is doing nothing.
+- The dashboard warns when a forwarded header is configured but every
+  `trusted_proxy_ips` entry is invalid — the list failed closed.
 
 ## Configure it
 
@@ -104,14 +108,16 @@ the proxy — a separate front proxy or `proxy_pass` to a web server.
 ## Upgrading from a setup that trusted the header unconditionally
 
 Before the trusted-proxy list existed, the forwarded header was honoured from
-any client. If your proxy relied on that, add its address to
-`trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`) after upgrading. The
-header's value must also be the Board URL's host (or host:port when the Board
-URL names a port); a presence-only or shared-secret-style header no longer
-exempts. Most proxies already send the public host — for nginx that is
-`proxy_set_header X-Forwarded-Host $host;`. Without both, the proxy's requests
-are treated as direct requests and redirected to the Board URL — a redirect
-loop. The dashboard warns about exactly this misconfiguration.
+any client. Leaving `trusted_proxy_ips` empty keeps that exemption for
+compatibility, so an existing proxy setup does not start redirecting after an
+upgrade. Add the proxy's address (or `RETROBB_TRUSTED_PROXY_IPS`) to bind the
+exemption to that address instead. Either way, the header's value must be the
+Board URL's host (or host:port when the Board URL names a port); a
+presence-only or shared-secret-style header no longer exempts. Most proxies
+already send the public host — for nginx that is
+`proxy_set_header X-Forwarded-Host $host;`. A malformed list fails closed and
+redirects the proxy's requests to the Board URL — a redirect loop; the
+dashboard warns about that misconfiguration.
 
 If you see a redirect loop with a configured proxy, check:
 

@@ -51,7 +51,9 @@ class Plugins
             $value = $data->$field ?? null;
             $out[$field] = is_scalar($value) ? (string) $value : '';
         }
-        $id = $data->id ?? null;
+        // Legacy manifests predate the id field: the folder name is their
+        // identity, so a missing id is valid instead of breaking old plugins.
+        $id = $data->id ?? $name;
         if (!is_string($id) || trim($id) === '') {
             $out['reason'] = 'plugins/' . $name . ': plugin.json needs a non-empty string "id".';
             return $out;

@@ -205,6 +205,11 @@ No Critical findings were confirmed.
   proxy contract — set, never append; header value is the canonical host, not a
   shared secret — is documented in `docs/reverse-proxy.md` and
   `config.example.php`.
+- **Compatibility:** an empty `trusted_proxy_ips` keeps the pre-#8 value-only
+  exemption so existing proxy setups do not start redirecting after an
+  upgrade. That is the weaker mode; listing the proxy address is recommended
+  and is what the trusted-peer regression test exercises. A malformed list
+  still fails closed.
 - **Regression test:** `scripts/hostcheck.py:184-215` covers the exploit value,
   canonical host, `host:port`, wrong port, first-value wins, and untrusted peer.
 

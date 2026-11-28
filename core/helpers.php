@@ -162,7 +162,7 @@ function proxy_header_name(): string
  * the whole list closed, never be skipped — skipping is how a typo ends up
  * trusting everyone instead of nobody.
  *
- * @internal Use proxy_list_valid() or canonical_host_exempt(), not this.
+ * @internal Use canonical_host_exempt() (or the dashboard's malformed check).
  * @return array<int, array{0: string, 1: int}>|null
  */
 function proxy_ranges(): ?array
@@ -199,12 +199,6 @@ function proxy_ranges(): ?array
         $ranges[] = [$bin, $bits === null ? $max : (int) $bits];
     }
     return $ranges;
-}
-
-/** True when trusted_proxy_ips is non-empty and every entry parses. */
-function proxy_list_valid(): bool
-{
-    return (bool) proxy_ranges();
 }
 
 /** Whether $ip (binary) falls inside the binary range started at $net. */
@@ -248,12 +242,13 @@ function peer_is_trusted_proxy(): bool
 
 /**
  * One request-level trust decision for the canonical-host 301 (issue #8):
- * true only when the direct peer is in trusted_proxy_ips AND the configured
- * forwarded header's first value is the board's canonical host (or host:port
- * when the Board URL names a port). A forwarded header alone is not proof —
- * any direct client can send one, and a proxy that mirrors the client Host
- * forwards the attacker's value. Client IPs are deliberately not rewritten:
- * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
+ * true only when the configured forwarded header's first value is the
+ * board's canonical host (or host:port when the Board URL names a port) AND
+ * the direct peer is in trusted_proxy_ips. An empty trusted_proxy_ips keeps
+ * the pre-#8 compatibility rule (header value alone) so an existing proxy
+ * setup does not start redirecting until its operator lists the proxy; a
+ * malformed list still fails closed. Client IPs are deliberately not
+ * rewritten: throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
  */
 function canonical_host_exempt(): bool
 {
@@ -282,7 +277,11 @@ function canonical_host_exempt(): bool
     if (!$match) {
         return false;
     }
-    if (!peer_is_trusted_proxy()) {
+    $ranges = proxy_ranges();
+    if ($ranges === null) {
+        return false; // malformed list: fail closed
+    }
+    if ($ranges !== [] && !peer_is_trusted_proxy()) {
         return false;
     }
     return $exempt = true;

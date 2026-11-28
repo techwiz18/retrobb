@@ -4,11 +4,12 @@ With board_url blank, nothing may build absolute links from the request Host:
 canonicals are relative, the sitemap omits locs, and password-reset mail
 refuses to send. With board_url set, absolute links come only from it.
 
-The canonical-host 301 may be skipped only when the direct peer (REMOTE_ADDR)
-is inside the configured trusted_proxy_ips AND the request carries the
-configured forwarded header. A forwarded header on its own proves nothing: a
-direct client can send one too. The suite drives the HTTP surface; the peer is
-whatever the board actually sees, never a guessed address.
+The canonical-host 301 may be skipped only when the request carries the
+configured forwarded header with the Board URL's host as its first value. With
+trusted_proxy_ips set, the direct peer (REMOTE_ADDR) must also be inside it; an
+empty list keeps the pre-#8 compatibility rule, and a malformed list fails
+closed. The suite drives the HTTP surface; the peer is whatever the board
+actually sees, never a guessed address.
 
 Peer cheat-sheet for the disposable board:
   - requests from the host through the published port arrive from the docker
@@ -220,8 +221,8 @@ try:
 
     write_config(force_board_host=True, trusted_proxy_header=HEADER, trusted_proxy_ips='')
     code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example'])
-    check('an empty trusted list ignores the forwarded header',
-          code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
+    check('an empty trusted list keeps the legacy forwarded-header exemption',
+          code == 200, '%s %s' % (code, loc))
 
     write_config(force_board_host=True, trusted_proxy_header='', trusted_proxy_ips='127.0.0.1')
     code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example'])
@@ -298,17 +299,17 @@ try:
     dash = dashboard()
     check('dashboard keeps warning about a blank board URL',
           'password-reset email is disabled' in dash)
-    check('dashboard warns when the forwarded header has no trusted proxy',
-          'no trusted proxy addresses are listed' in dash)
+    check('dashboard does not warn when an empty trusted list keeps the legacy exemption',
+          'trusted_proxy_ips</code> contains no valid address' not in dash)
     write_config(trusted_proxy_header=HEADER, trusted_proxy_ips=bad)
     check('dashboard warns when the trusted proxy list is malformed',
-          'no trusted proxy addresses are listed' in dashboard())
+          'trusted_proxy_ips</code> contains no valid address' in dashboard())
     write_config(trusted_proxy_header=HEADER, trusted_proxy_ips='127.0.0.1')
     check('dashboard drops the warning once a proxy is trusted',
-          'no trusted proxy addresses are listed' not in dashboard())
+          'trusted_proxy_ips</code> contains no valid address' not in dashboard())
     write_config(trusted_proxy_header='', trusted_proxy_ips='')
     check('dashboard does not warn when no forwarded header is configured',
-          'no trusted proxy addresses are listed' not in dashboard())
+          'trusted_proxy_ips</code> contains no valid address' not in dashboard())
 
     # --- board_url blank: nothing may echo the forged Host ------------------
     # Enforcement is inert without a trusted host, proxy header or not.

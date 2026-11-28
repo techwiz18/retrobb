@@ -16,16 +16,17 @@ return [
     // Canonical-host enforcement (e.g. subdomain → hub-subpath
     // consolidation): 301s foreign-Host requests to board_url. Off by
     // default. A request is exempt only when the configured header's first
-    // value is board_url's host (or host:port when board_url names a port)
-    // AND the direct peer is listed in trusted_proxy_ips (below). The header
-    // is not a shared secret: a presence-only value proves nothing. See
-    // docs/reverse-proxy.md.
+    // value is board_url's host (or host:port when board_url names a port).
+    // When trusted_proxy_ips is set, the direct peer must also be listed in
+    // it. The header is not a shared secret: a presence-only value proves
+    // nothing. See docs/reverse-proxy.md.
     'force_board_host' => (bool) (getenv('RETROBB_FORCE_BOARD_HOST') ?: false),
     'trusted_proxy_header' => getenv('RETROBB_PROXY_HEADER') ?: '',
     // Reverse proxies allowed to use trusted_proxy_header: a comma-separated
     // list of IPv4/IPv6 addresses or CIDR ranges, e.g. '127.0.0.1, ::1'.
-    // Empty or malformed trusts nobody (fail closed). Only the direct peer
-    // is checked: forwarded chains are not parsed and client IPs are not
+    // Empty keeps the legacy header-value exemption (weaker but compatible);
+    // a malformed list trusts nobody (fail closed). Only the direct peer is
+    // checked: forwarded chains are not parsed and client IPs are not
     // rewritten. See docs/reverse-proxy.md.
     'trusted_proxy_ips' => getenv('RETROBB_TRUSTED_PROXY_IPS') ?: '',
     // Session lifetimes in seconds. Idle is how long a session survives

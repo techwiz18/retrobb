@@ -219,8 +219,9 @@ retrobb/
   plugins/     Drop-in extensions
 ```
 
-**Plugins in 30 seconds** — add a folder in `plugins/` whose `plugin.json`
-declares an `id` equal to the folder name, plus a `bootstrap.php`:
+**Plugins in 30 seconds** — add a folder in `plugins/` with a `plugin.json`
+and a `bootstrap.php`. The manifest may declare an `id` equal to the folder
+name (recommended); beta manifests without one use the folder name:
 
 ```json
 {
@@ -240,13 +241,13 @@ Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
 Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
 ```
 
-`id` is required and must match the folder name exactly; a renamed copy fails
-validation instead of loading twice. New folders stay disabled until a super
-administrator enables them in AdminCP, and a valid plugin's migrations still
-run while it is disabled, so enabling takes effect immediately. Existing
-plugins stay enabled after the one-time database backfill. A manifest without
-a matching `id` (for example, one written for beta) now stages as disabled
-with a plain-language reason in AdminCP rather than loading.
+When present, `id` must match the folder name exactly; a renamed copy of a
+manifest that declares one fails validation instead of loading twice. A
+manifest without `id` is treated as the folder's identity, so existing beta
+plugins keep working. New folders stay disabled until a super administrator
+enables them in AdminCP, and a valid plugin's migrations still run while it is
+disabled, so enabling takes effect immediately. Existing plugins stay enabled
+after the one-time database backfill.
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.
