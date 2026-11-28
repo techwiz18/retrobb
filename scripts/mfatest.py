@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
-"""TOTP enrolment and recovery codes (ticket #52, spec #49).
+"""TOTP enrolment, recovery codes and passkeys (tickets #52/#57, spec #49).
 
 Drives the member-facing security page over real HTTP against the disposable
 board, then asserts the stored truth in the database: the credential row only
 exists after a live code confirms, the TOTP secret is an encrypted envelope,
-and the recovery codes are stored as SHA-256 hashes only.
+the recovery codes are stored as SHA-256 hashes only, and a passkey stores its
+credential id, SPKI public key and signature counter.
 
 Codes are computed here with hmac/base32 (RFC 6238), independently of the PHP
 verifier, so the suite exercises the real algorithm rather than echoing it.
-A dedicated probe member is registered and removed; seeded fixtures never
-enrol.
+Passkeys are exercised with a software P-256 authenticator that signs the real
+challenge (ES256, ASN.1 DER). It prefers Python's `cryptography` package and
+falls back to the `openssl` CLI when that is absent; one of the two must be
+installed. A dedicated probe member is registered and removed; seeded fixtures
+never enrol.
 """
 import base64
 import hashlib
 import hmac
 import http.cookiejar
+import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -27,6 +34,13 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+
+try:  # Preferred; the openssl CLI fallback below needs no Python packages.
+    from cryptography.hazmat.primitives import hashes as _hashes
+    from cryptography.hazmat.primitives.asymmetric import ec as _ec
+    HAVE_CRYPTO = True
+except Exception:  # pragma: no cover - environment dependent
+    HAVE_CRYPTO = False
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
@@ -45,7 +59,11 @@ MOD_PROBE = 'mfa_enforce_mod'
 MEMBER_PROBE = 'mfa_enforce_member'
 # Super-admin MFA reset target (ticket #56).
 RESET_TARGET = 'mfa_reset_target'
-PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET]
+# Passkey probes (ticket #57): one with TOTP as a fallback, one passkey-only.
+PASSKEY_PROBE = 'mfa_passkey_probe'
+PASSKEY_ONLY = 'mfa_passkey_only'
+PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
+               PASSKEY_PROBE, PASSKEY_ONLY]
 BANNER = 'Two-step verification is required for staff'
 
 
@@ -101,6 +119,23 @@ def set_policy(value):
         " ON DUPLICATE KEY UPDATE `value`='%s'" % (value, value))
 
 
+def board_url():
+    return sql("SELECT `value` FROM settings WHERE `key`='board_url'")
+
+
+def set_board_url(value):
+    sql("INSERT INTO settings (`key`, `value`) VALUES ('board_url','%s')"
+        " ON DUPLICATE KEY UPDATE `value`='%s'" % (value, value))
+
+
+BOARD_URL_PREV = None
+
+
+def restore_board_url():
+    if BOARD_URL_PREV is not None:
+        set_board_url(BOARD_URL_PREV)
+
+
 def board_name():
     return sql("SELECT `value` FROM settings WHERE `key`='board_name'")
 
@@ -136,9 +171,16 @@ def confirm(op, code):
     return post(op, '/settings/security/enroll/confirm', {'csrf': csrf(page), 'code': code})
 
 
+AUTHENTICATORS = []
+
+
 def cleanup():
     restore_stepup()
     restore_policy()
+    restore_board_url()
+    for auth in AUTHENTICATORS:
+        auth.close()
+    AUTHENTICATORS.clear()
     # Reset entries name the target in detail and the actor by id; clear both
     # before the probe users (and their join targets) disappear.
     names = ','.join("'%s'" % u for u in PROBE_USERS)
@@ -250,6 +292,11 @@ def jar_of(op):
             return h.cookiejar
 
 
+def follow(op):
+    """A redirect-following opener sharing this session's cookies."""
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar_of(op)))
+
+
 def post_noredirect(op, path, fields):
     """POST with the session's cookies but stop at the 302, so Location is visible."""
     sub = urllib.request.build_opener(
@@ -277,6 +324,181 @@ def get_noredirect(op, path):
         return r.status, r.url, r.read().decode()
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+# --- software authenticator (passkeys, ticket #57) ------------------------
+
+def b64u(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
+
+
+def unb64u(text):
+    return base64.urlsafe_b64decode(text + '=' * ((4 - len(text) % 4) % 4))
+
+
+def cbor_head(major, n):
+    if n < 24:
+        return bytes([major << 5 | n])
+    if n < 256:
+        return bytes([major << 5 | 24, n])
+    if n < 65536:
+        return bytes([major << 5 | 25]) + n.to_bytes(2, 'big')
+    if n < 2 ** 32:
+        return bytes([major << 5 | 26]) + n.to_bytes(4, 'big')
+    return bytes([major << 5 | 27]) + n.to_bytes(8, 'big')
+
+
+def cbor_int(n):
+    return cbor_head(0, n) if n >= 0 else cbor_head(1, -1 - n)
+
+
+def cbor_bytes(raw):
+    return cbor_head(2, len(raw)) + raw
+
+
+def cbor_text(text):
+    raw = text.encode()
+    return cbor_head(3, len(raw)) + raw
+
+
+def cbor_map(pairs):
+    """Encode a map whose values are already CBOR-encoded bytes."""
+    out = cbor_head(5, len(pairs))
+    for key, value in pairs.items():
+        out += cbor_int(key) if isinstance(key, int) else cbor_text(str(key))
+        out += value
+    return out
+
+
+class SoftwareAuthenticator:
+    """A real P-256 (ES256) authenticator: signs the actual challenge."""
+
+    def __init__(self, rp_id, origin):
+        self.rp_id = rp_id
+        self.origin = origin
+        self.cred_id = os.urandom(16)
+        self.count = 0
+        self._tmp = None
+        if HAVE_CRYPTO:
+            self._key = _ec.generate_private_key(_ec.SECP256R1())
+            nums = self._key.public_key().public_numbers()
+            self.x = nums.x.to_bytes(32, 'big')
+            self.y = nums.y.to_bytes(32, 'big')
+        else:
+            self._tmp = tempfile.mkdtemp(prefix='retrobb-passkey-')
+            self._key_pem = os.path.join(self._tmp, 'key.pem')
+            subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey',
+                            '-noout', '-out', self._key_pem], check=True, capture_output=True)
+            der = subprocess.run(['openssl', 'ec', '-in', self._key_pem, '-pubout',
+                                  '-outform', 'DER'], check=True, capture_output=True).stdout
+            if len(der) < 65 or der[-65] != 0x04:
+                raise RuntimeError('openssl did not return an uncompressed P-256 point')
+            self.x, self.y = der[-64:-32], der[-32:]
+
+    def close(self):
+        if self._tmp:
+            shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def sign(self, data):
+        if HAVE_CRYPTO:
+            return self._key.sign(data, _ec.ECDSA(_hashes.SHA256()))
+        data_file = os.path.join(self._tmp, 'data.bin')
+        sig_file = os.path.join(self._tmp, 'sig.bin')
+        with open(data_file, 'wb') as fh:
+            fh.write(data)
+        subprocess.run(['openssl', 'dgst', '-sha256', '-sign', self._key_pem,
+                        '-out', sig_file, data_file], check=True, capture_output=True)
+        with open(sig_file, 'rb') as fh:
+            return fh.read()
+
+    def cose_key(self, alg=-7):
+        return cbor_map({1: cbor_int(2), 3: cbor_int(alg), -1: cbor_int(1),
+                         -2: cbor_bytes(self.x), -3: cbor_bytes(self.y)})
+
+    def client_data(self, typ, challenge, origin=None):
+        return json.dumps({'type': typ, 'challenge': challenge,
+                           'origin': origin if origin is not None else self.origin,
+                           'crossOrigin': False}, separators=(',', ':')).encode()
+
+    def registration(self, challenge, sign_count=0, origin=None,
+                     typ='webauthn.create', rp_id=None, alg=-7):
+        client = self.client_data(typ, challenge, origin)
+        auth_data = (hashlib.sha256((rp_id or self.rp_id).encode()).digest()
+                     + bytes([0x45]) + struct.pack('>I', sign_count)
+                     + b'\x00' * 16 + struct.pack('>H', len(self.cred_id))
+                     + self.cred_id + self.cose_key(alg))
+        attestation = cbor_map({'fmt': cbor_text('none'), 'attStmt': cbor_map({}),
+                                'authData': cbor_bytes(auth_data)})
+        return {'credentialId': b64u(self.cred_id),
+                'clientDataJSON': b64u(client),
+                'attestationObject': b64u(attestation)}
+
+    def assertion(self, challenge, sign_count=None, origin=None,
+                  typ='webauthn.get', rp_id=None, corrupt=False):
+        count = self.count if sign_count is None else sign_count
+        client = self.client_data(typ, challenge, origin)
+        auth_data = (hashlib.sha256((rp_id or self.rp_id).encode()).digest()
+                     + bytes([0x05]) + struct.pack('>I', count))
+        signature = self.sign(auth_data + hashlib.sha256(client).digest())
+        if corrupt:
+            signature = signature[:-1] + bytes([signature[-1] ^ 0xFF])
+        return {'credentialId': b64u(self.cred_id),
+                'clientDataJSON': b64u(client),
+                'authenticatorData': b64u(auth_data),
+                'signature': b64u(signature)}
+
+
+def passkey_options(page):
+    """The registration/assertion options the view embeds as JSON, or None."""
+    m = re.search(r'<script type="application/json" id="passkey-options">(.*?)</script>',
+                  page, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except ValueError:
+        return None
+
+
+def register_passkey(op, auth, label='Test passkey', build=None):
+    """Open the add-passkey page and post a real attestation."""
+    _, _, page = get(op, '/settings/security/passkey/new')
+    opts = passkey_options(page)
+    challenge = opts['publicKey']['challenge'] if opts else ''
+    payload = build(challenge) if build else auth.registration(challenge)
+    return post_noredirect(op, '/settings/security/passkey/new',
+                           {'csrf': csrf(page), 'label': label,
+                            'passkey': json.dumps(payload)})
+
+
+def signin_passkey(op, auth, build=None):
+    """Post a real assertion to the sign-in challenge."""
+    _, _, page = challenge_get(op)
+    opts = passkey_options(page)
+    challenge = opts['publicKey']['challenge'] if opts else ''
+    payload = build(challenge) if build else auth.assertion(challenge)
+    return post_noredirect(op, '/login/mfa',
+                           {'csrf': csrf(page), 'passkey': json.dumps(payload)})
+
+
+def step_up_passkey(op, auth, next_path='/settings/security', build=None):
+    _, _, page = get(op, '/settings/security/stepup?next=' + urllib.parse.quote(next_path))
+    opts = passkey_options(page)
+    challenge = opts['publicKey']['challenge'] if opts else ''
+    payload = build(challenge) if build else auth.assertion(challenge)
+    return post_noredirect(op, '/settings/security/stepup',
+                           {'csrf': csrf(page), 'next': next_path,
+                            'passkey': json.dumps(payload)})
+
+
+def passkey_rows(username):
+    out = sql("SELECT id, credential_id, sign_count, public_key FROM mfa_credentials"
+              " WHERE user_id=%s AND factor_type='passkey' ORDER BY id" % uid(username))
+    return [line.split('\t') for line in out.splitlines() if line]
+
+
+def clear_mfa_attempts(username):
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % username)
 
 
 def make_user(username, group=None, is_super=0):
@@ -331,6 +553,7 @@ def reset_step(label):
 GENERIC = 'could not be completed'
 
 
+BOARD_URL_PREV = board_url()
 cleanup()
 POLICY_PREV = policy()
 try:
@@ -851,6 +1074,231 @@ try:
     check('the refused mod reset leaves the target codes',
           count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
     check('the refused mod reset writes no modlog row', reset_logs() == before_logs)
+
+    # --- passkeys, phase two (ticket #57) ----------------------------------
+    set_policy('off')
+    set_board_url(base)
+    split = urllib.parse.urlsplit(base)
+    origin = '%s://%s' % (split.scheme, split.netloc)
+    rp_id = split.hostname or 'localhost'
+
+    pk_user = session()
+    _, _, html = get(pk_user, '/register')
+    post(pk_user, '/register', {'csrf': csrf(html), 'username': PASSKEY_PROBE,
+                                'email': PASSKEY_PROBE + '@example.test', 'password': PASS})
+    auth = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth)
+
+    # The passkey payload is a secret field: a stale token must not echo it.
+    _, _, page = get(pk_user, '/settings/security/passkey/new')
+    refused = pk_user.open(urllib.request.Request(
+        base + '/settings/security/passkey/new',
+        data=urllib.parse.urlencode({'csrf': 'stale', 'label': 'Sneaky',
+                                     'passkey': 'PASSKEY_SECRET_SENTINEL'}).encode())).read().decode()
+    check('a stale token refuses the passkey form', 'session expired' in refused.lower())
+    check('a stale token does not echo the passkey payload',
+          'PASSKEY_SECRET_SENTINEL' not in refused)
+
+    # Refused registrations first: with no credential yet, adding needs no
+    # step-up, so each attempt can reach the verifier.
+    PASSKEY_ERROR = 'could not be added'
+
+    def registration_refused(label, build):
+        status, _, page = register_passkey(pk_user, auth, 'Rejected', build)
+        check(label, status == 200 and PASSKEY_ERROR in page, page[-160:])
+        check(label + ' stores nothing', passkey_rows(PASSKEY_PROBE) == [])
+
+    registration_refused('a registration challenge mismatch is refused',
+                         lambda c: auth.registration(b64u(os.urandom(32))))
+    registration_refused('a registration origin mismatch is refused',
+                         lambda c: auth.registration(c, origin='https://evil.example'))
+    registration_refused('a registration RP ID mismatch is refused',
+                         lambda c: auth.registration(c, rp_id='evil.example'))
+    registration_refused('a truncated CBOR attestation is refused',
+                         lambda c: dict(auth.registration(c), attestationObject=b64u(
+                             unb64u(auth.registration(c)['attestationObject'])[:-3])))
+    registration_refused('a CBOR attestation with trailing bytes is refused',
+                         lambda c: dict(auth.registration(c), attestationObject=b64u(
+                             unb64u(auth.registration(c)['attestationObject']) + b'\x00')))
+    registration_refused('a registration with the wrong clientData type is refused',
+                         lambda c: auth.registration(c, typ='webauthn.get'))
+    registration_refused('an unsupported COSE algorithm is refused',
+                         lambda c: auth.registration(c, alg=-8))
+
+    status, loc, page = register_passkey(pk_user, auth, 'Test passkey')
+    check('a valid registration returns to the security page',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    rows = passkey_rows(PASSKEY_PROBE)
+    check('the passkey is stored with its credential id and a zero counter',
+          len(rows) == 1 and rows[0][1] == b64u(auth.cred_id) and rows[0][2] == '0', rows)
+    check('the passkey stores a public key (not a secret)',
+          len(rows) == 1 and len(rows[0][3]) > 40, rows)
+    _, _, page = get(pk_user, '/settings/security')
+    check('the passkey is listed on the security page', 'Test passkey' in page)
+
+    # A passkey-only account goes through the same gate, passkey first.
+    logout(pk_user)
+    gate = gate_session()
+    _, loc, _ = login_gate(gate, PASSKEY_PROBE, PASS, '/alerts')
+    check('a passkey-only account still lands on the challenge',
+          loc.endswith('/login/mfa'), loc)
+    _, _, page = challenge_get(gate)
+    check('the challenge offers the passkey first',
+          passkey_options(page) is not None
+          and page.find('Use passkey') < page.find('name="code"'), page[:120])
+    auth.count = 1
+    status, loc, _ = signin_passkey(gate, auth)
+    check('a valid passkey assertion signs in and follows next',
+          status == 302 and loc.endswith('/alerts'), loc)
+    check('the passkey use advances the stored counter',
+          passkey_rows(PASSKEY_PROBE)[0][2] == '1')
+    check('the passkey use records last-used',
+          sql("SELECT COUNT(*) FROM mfa_credentials WHERE user_id=%s"
+              " AND factor_type='passkey' AND last_used_at IS NOT NULL"
+              % uid(PASSKEY_PROBE)) == '1')
+
+    # Passkey sign-in is a recent proof, so TOTP can be added as a fallback.
+    followed = follow(gate)
+    secret_pk, _ = enroll(followed)
+    confirm(followed, totp(secret_pk))
+    check('a passkey sign-in counts as recent for adding TOTP',
+          count_for(PASSKEY_PROBE, 'mfa_credentials') == '2')
+
+    status, _, page = register_passkey(gate, auth, 'Duplicate')
+    check('a duplicate credential id is refused', status == 200 and PASSKEY_ERROR in page,
+          page[-160:])
+    check('the duplicate stores nothing', len(passkey_rows(PASSKEY_PROBE)) == 1)
+
+    # Replay: a challenge is single-use even when the first proof succeeded.
+    _, _, page = get(gate, '/settings/security/stepup?next=/settings/security')
+    opts = passkey_options(page)
+    check('step-up offers the passkey to a passkey holder', opts is not None)
+    auth.count = 2
+    payload = auth.assertion(opts['publicKey']['challenge'] if opts else '')
+    status, loc, _ = post_noredirect(gate, '/settings/security/stepup',
+                                     {'csrf': csrf(page), 'next': '/settings/security',
+                                      'passkey': json.dumps(payload)})
+    check('a passkey can complete step-up',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    status, _, page = post_noredirect(gate, '/settings/security/stepup',
+                                      {'csrf': csrf(page), 'next': '/settings/security',
+                                       'passkey': json.dumps(payload)})
+    check('a replayed assertion is refused', status == 200 and 'did not match' in page,
+          page[-160:])
+    check('a replay does not advance the stored counter',
+          passkey_rows(PASSKEY_PROBE)[0][2] == '2')
+    clear_mfa_attempts(PASSKEY_PROBE)
+    logout(gate)
+
+    # Refused assertions at the sign-in gate. Each gets a fresh pending
+    # session and challenge; the throttle is cleared between probes.
+    def signin_refused(label, build):
+        op = gate_session()
+        _, _, _ = login_gate(op, PASSKEY_PROBE, PASS, '/alerts')
+        status, _, page = signin_passkey(op, auth, build)
+        check(label, status == 200 and GENERIC in page and 'Log out' not in page,
+              page[-160:])
+        clear_mfa_attempts(PASSKEY_PROBE)
+
+    signin_refused('a clientData challenge mismatch is refused',
+                   lambda c: auth.assertion(b64u(os.urandom(32))))
+    signin_refused('a clientData origin mismatch is refused',
+                   lambda c: auth.assertion(c, origin='https://evil.example'))
+    signin_refused('an RP ID mismatch is refused',
+                   lambda c: auth.assertion(c, rp_id='evil.example'))
+    signin_refused('a bad signature is refused',
+                   lambda c: auth.assertion(c, corrupt=True))
+    signin_refused('a wrong clientData type is refused',
+                   lambda c: auth.assertion(c, typ='webauthn.create'))
+    signin_refused('a signature counter rollback is refused',
+                   lambda c: auth.assertion(c, sign_count=0))
+
+    # Fails closed on an insecure board URL: no passkey option, TOTP works.
+    set_board_url('http://passkeys.invalid')
+    op = gate_session()
+    _, _, _ = login_gate(op, PASSKEY_PROBE, PASS, '/alerts')
+    _, _, page = challenge_get(op)
+    check('the passkey option is hidden when the board URL is not secure',
+          passkey_options(page) is None and 'Use passkey' not in page)
+    reset_step_for(PASSKEY_PROBE)
+    _, loc, _ = challenge_post(op, {'code': totp(secret_pk, offset=1)})
+    check('TOTP still signs in when passkeys are unavailable', loc.endswith('/alerts'), loc)
+    _, _, page = get(op, '/settings/security')
+    check('the security page explains why passkeys are unavailable',
+          'HTTPS or localhost' in page)
+    set_board_url(base)  # back to a secure-context URL for the rest of the run
+
+    # Removing a passkey is a protected change.
+    set_stepup('1')
+    try:
+        time.sleep(2)
+        _, _, page = get(op, '/settings/security')
+        passkey_id = passkey_rows(PASSKEY_PROBE)[0][0]
+        status, loc, _ = post_noredirect(op, '/settings/security/remove',
+                                         {'csrf': csrf(page), 'credential': passkey_id})
+        check('removing a passkey without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('the refused removal keeps the passkey',
+              len(passkey_rows(PASSKEY_PROBE)) == 1)
+    finally:
+        restore_stepup()
+
+    auth.count = 3
+    status, loc, _ = step_up_passkey(op, auth)
+    check('a passkey completes the step-up for its own removal',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    _, _, page = get(op, '/settings/security')
+    status, loc, _ = post_noredirect(op, '/settings/security/remove',
+                                     {'csrf': csrf(page), 'credential': passkey_id})
+    check('passkey removal succeeds after step-up',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('the removed passkey row is gone', passkey_rows(PASSKEY_PROBE) == [])
+
+    logout(op)
+    op = gate_session()
+    _, loc, _ = login_gate(op, PASSKEY_PROBE, PASS, '/alerts')
+    _, _, page = challenge_get(op)
+    check('no passkey is offered once it is removed', passkey_options(page) is None)
+    reset_step_for(PASSKEY_PROBE)
+    _, loc, _ = challenge_post(op, {'code': totp(secret_pk, offset=1)})
+    check('TOTP still signs in after the passkey is removed',
+          loc.endswith('/alerts'), loc)
+    logout(op)
+
+    # A passkey counts as enrolment for staff policy, and a passkey-only
+    # account needs a recent proof to remove it.
+    set_policy('admins')
+    only = make_user(PASSKEY_ONLY, 'admin', 1)
+    status, loc, _ = get_noredirect(only, '/admin')
+    check('an unenrolled admin without a factor is sent to enrolment',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    auth_only = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_only)
+    status, loc, _ = register_passkey(only, auth_only, 'Admin passkey')
+    check('a passkey can be added without a prior factor or step-up',
+          status == 302 and loc.endswith('/settings/security')
+          and len(passkey_rows(PASSKEY_ONLY)) == 1, loc)
+    status, _, dash = get_noredirect(only, '/admin')
+    check('a passkey counts as enrolment for the staff policy',
+          status == 200 and 'Dashboard' in dash, status)
+    set_policy('off')
+    only_id = passkey_rows(PASSKEY_ONLY)[0][0]
+    _, _, page = get(only, '/settings/security')
+    status, loc, _ = post_noredirect(only, '/settings/security/remove',
+                                     {'csrf': csrf(page), 'credential': only_id})
+    check('removing a passkey-only credential requires recent auth',
+          status == 302 and '/settings/security/stepup' in loc, loc)
+    check('the refused removal keeps the passkey-only credential',
+          len(passkey_rows(PASSKEY_ONLY)) == 1)
+    auth_only.count = 1
+    status, loc, _ = step_up_passkey(only, auth_only)
+    check('a passkey-only member can step up with the passkey',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    _, _, page = get(only, '/settings/security')
+    status, loc, _ = post_noredirect(only, '/settings/security/remove',
+                                     {'csrf': csrf(page), 'credential': only_id})
+    check('the passkey-only credential is removed after step-up',
+          status == 302 and passkey_rows(PASSKEY_ONLY) == [], loc)
 
 finally:
     cleanup()

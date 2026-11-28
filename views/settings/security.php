@@ -1,4 +1,4 @@
-<?php /** @var array $credentials */ /** @var string[] $codes */ /** @var bool $keyReady */ /** @var string|null $error */ ?>
+<?php /** @var array $credentials */ /** @var array $passkeys */ /** @var bool $hasAny */ /** @var bool $passkeysAvailable */ /** @var string[] $codes */ /** @var bool $keyReady */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/settings/profile')) ?>">Edit profile</a> &raquo; Security</div>
 <div class="maintitle">Security</div>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
@@ -10,9 +10,30 @@
   <button class="btn" type="button" onclick="var t=document.getElementById('recovery-codes');t.select();document.execCommand('copy');">Copy recovery codes</button>
 </form>
 <?php endif; ?>
+<div class="maintitle">Passkeys</div>
+<?php if (!$passkeysAvailable): ?>
+<div class="empty">Passkeys need HTTPS or localhost. Your authenticator app keeps working; set a secure board URL to use passkeys.</div>
+<?php else: ?>
+  <?php if ($passkeys === []): ?>
+  <div class="empty">No passkey is enrolled. A passkey proves your second factor without typing a code.</div>
+  <?php else: ?>
+  <div class="recent-list">
+  <?php foreach ($passkeys as $p): ?>
+  <div class="recent-row"><span><b><?= e($p['label']) ?></b></span><span class="recent-date">added <?= e(time_ago((string) $p['created_at'])) ?> · last used <?= $p['last_used_at'] ? e(time_ago((string) $p['last_used_at'])) : 'never' ?></span>
+  <form method="post" action="<?= e(url('/settings/security/remove')) ?>">
+    <?= \RetroBB\Core\Csrf::field() ?>
+    <input type="hidden" name="credential" value="<?= (int) $p['id'] ?>">
+    <button class="btn" type="submit">Remove</button>
+  </form>
+  </div>
+  <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
+  <p><a class="btn" href="<?= e(url('/settings/security/passkey/new')) ?>">Add passkey</a></p>
+<?php endif; ?>
 <div class="maintitle">Authenticator apps</div>
 <?php if ($credentials === []): ?>
-<div class="empty">No authenticator app is enrolled. Your account signs in with a password only.</div>
+<div class="empty">No authenticator app is enrolled.</div>
 <?php else: ?>
 <div class="recent-list">
 <?php foreach ($credentials as $c): ?>
@@ -25,6 +46,8 @@
 </div>
 <?php endforeach; ?>
 </div>
+<?php endif; ?>
+<?php if ($hasAny): ?>
 <form method="post" action="<?= e(url('/settings/security/regenerate')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
   <div class="maintitle">Recovery codes</div><br>
