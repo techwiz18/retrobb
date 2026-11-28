@@ -103,14 +103,75 @@ def confirm(op, code):
     return post(op, '/settings/security/enroll/confirm', {'csrf': csrf(page), 'code': code})
 
 
-def login(op, user, pw):
-    _, _, html = get(op, '/login')
-    post(op, '/login', {'csrf': csrf(html), 'login': user, 'password': pw})
-
-
 def cleanup():
     sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % PROBE)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % PROBE)
     sql("DELETE FROM users WHERE username='%s'" % PROBE)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Leave a 302 in the caller's hands (its Location names the next step)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def gate_session():
+    cj = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj), NoRedirect())
+
+
+def login_gate(op, user, pw, next_path='/alerts'):
+    """POST the password form; return the challenge Location (302) or the error page."""
+    _, _, html = get(op, '/login')
+    data = urllib.parse.urlencode({'csrf': csrf(html), 'login': user,
+                                   'password': pw, 'next': next_path}).encode()
+    try:
+        r = op.open(urllib.request.Request(base + '/login', data=data))
+        return 200, r.url, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+def challenge_get(op):
+    try:
+        r = op.open(base + '/login/mfa')
+        return 200, r.url, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+def challenge_post(op, fields):
+    """POST a factor; success is a 302 (its Location), failure the page."""
+    _, _, html = challenge_get(op)
+    data = urllib.parse.urlencode(dict(fields, csrf=csrf(html))).encode()
+    try:
+        r = op.open(urllib.request.Request(base + '/login/mfa', data=data))
+        return 200, r.url, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+def logout(op):
+    _, _, page = get(op, '/')
+    try:
+        post(op, '/logout', {'csrf': csrf(page)})
+    except urllib.error.HTTPError as e:
+        if e.code != 302:
+            raise
+
+
+def mfa_attempts():
+    return sql("SELECT IFNULL(MAX(attempts),0) FROM login_attempts"
+               " WHERE ip LIKE '%%|mfa-verify:%s'" % PROBE)
+
+
+def step_of(credential_label):
+    return sql("SELECT last_accepted_step FROM mfa_credentials"
+               " WHERE user_id=%s AND label='%s'" % (probe_id(), credential_label))
+
+
+GENERIC = 'could not be completed'
 
 
 cleanup()
@@ -219,11 +280,80 @@ try:
     _, _, page = get(probe, '/settings/security')
     check('both credentials are listed', 'Test phone' in page and 'Backup app' in page)
 
-    # --- the sign-in gate is ticket #4: password alone still works ---------
-    fresh = session()
-    login(fresh, PROBE, PASS)
-    _, _, home = get(fresh, '/')
-    check('password-only sign-in still works', 'Log out' in home)
+    # --- the sign-in gate (ticket #53) -------------------------------------
+    gate = gate_session()
+    _, loc, _ = login_gate(gate, PROBE, PASS, '/alerts')
+    check('password alone lands on the challenge', loc.endswith('/login/mfa'), loc)
+    _, _, home = get(gate, '/')
+    check('password alone issues no session', 'Log out' not in home)
+    _, loc, _ = challenge_get(gate)
+    check('navigating away discards the pending challenge', loc.endswith('/login'), loc)
+
+    gate = gate_session()
+    _, loc, _ = login_gate(gate, PROBE, PASS, '/alerts')
+    _, _, page = challenge_post(gate, {'code': 'xxxxxx'})
+    check('a wrong code is refused', GENERIC in page)
+    check('a wrong code keeps the visitor a guest', 'Log out' not in page)
+    check('a wrong code is counted against the MFA key', mfa_attempts() == '1', mfa_attempts())
+
+    _, _, page = challenge_post(gate, {'code': totp(secret, offset=10)})
+    check('an out-of-window code is refused', GENERIC in page)
+    check('out-of-window counts against the MFA key only', mfa_attempts() == '2', mfa_attempts())
+
+    _, loc, _ = challenge_post(gate, {'code': totp(secret, offset=1)})
+    check('a correct code signs in and follows next', loc.endswith('/alerts'), loc)
+    check('the MFA throttle clears after a valid proof', mfa_attempts() == '0', mfa_attempts())
+    _, _, alerts = get(gate, '/alerts')
+    check('the signed-in session reaches the next page', 'Log out' in alerts)
+
+    # Signing out must require the factor again.
+    logout(gate)
+    _, loc, _ = login_gate(gate, PROBE, PASS, '/alerts')
+    check('signing out requires the factor again', loc.endswith('/login/mfa'), loc)
+
+    replayed = totp(secret, offset=1)
+    before = step_of('Test phone')
+    _, _, page = challenge_post(gate, {'code': replayed})
+    check('a replayed accepted code is refused', GENERIC in page)
+    check('a replay does not advance the stored step', step_of('Test phone') == before,
+          '%s -> %s' % (before, step_of('Test phone')))
+    check('a replay keeps the visitor a guest', 'Log out' not in page)
+
+    # Recovery code: valid once, then dead.
+    used = lambda: sql('SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=%s'
+                       ' AND used_at IS NOT NULL' % probe_id())
+    check('no recovery code is used yet', used() == '0', used())
+    _, loc, _ = challenge_post(gate, {'recovery': codes[0]})
+    check('a recovery code signs in', loc.endswith('/alerts'), loc)
+    check('a used recovery code is marked used', used() == '1', used())
+
+    logout(gate)
+    gate = gate_session()
+    login_gate(gate, PROBE, PASS)
+    _, _, page = challenge_post(gate, {'recovery': codes[0].upper().replace('-', ' ')})
+    check('a recovery code works only once', GENERIC in page)
+    check('a refused recovery code stays a guest', 'Log out' not in page)
+    check('a refused recovery code is not marked twice', used() == '1', used())
+
+    # Five failures lock the challenge; a correct code cannot pass the lock.
+    for _ in range(4):
+        challenge_post(gate, {'code': 'nope'})
+    check('five failures are counted on the MFA key', mfa_attempts() == '5', mfa_attempts())
+    locked_step = step_of('Backup app')
+    _, _, page = challenge_post(gate, {'code': totp(secret2, offset=1)})
+    check('a correct code is refused while locked', 'Too many attempts' in page)
+    check('the lock consumes no stored step', step_of('Backup app') == locked_step)
+    check('the locked challenge stays a guest', 'Log out' not in page)
+
+    # Once the lock lapses (row cleared here), the factor still works.
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % PROBE)
+    _, loc, _ = challenge_post(gate, {'code': totp(secret2, offset=1)})
+    check('the factor works after the lock clears', loc.endswith('/alerts'), loc)
+    _, _, home = get(gate, '/')
+    check('the recovered session is signed in', 'Log out' in home)
+    check('the second credential records its use',
+          sql("SELECT COUNT(*) FROM mfa_credentials WHERE user_id=%s"
+              " AND label='Backup app' AND last_used_at IS NOT NULL" % probe_id()) == '1')
 finally:
     cleanup()
 
