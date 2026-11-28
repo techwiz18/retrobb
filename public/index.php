@@ -25,6 +25,8 @@ require_once $root . '/core/Plugins.php';
 require_once $root . '/core/Modlog.php';
 require_once $root . '/core/Captcha.php';
 require_once $root . '/core/Totp.php';
+require_once $root . '/core/Cbor.php';
+require_once $root . '/core/WebAuthn.php';
 require_once $root . '/models/User.php';
 require_once $root . '/models/Board.php';
 require_once $root . '/models/Topic.php';
@@ -221,6 +223,8 @@ $r->get('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::cl
 $r->post('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpSubmit']);
 $r->post('#^/settings/security/remove$#', [\RetroBB\Controllers\MfaController::class, 'removeCredential']);
 $r->post('#^/settings/security/regenerate$#', [\RetroBB\Controllers\MfaController::class, 'regenerateCodes']);
+$r->get('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyNewForm']);
+$r->post('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyAdd']);
 $r->get('#^/members/([^/]+)$#', [\RetroBB\Controllers\ProfileController::class, 'show']);
 $r->post('#^/members/(\d+)/warn$#', [\RetroBB\Controllers\ProfileController::class, 'warn']);
 $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::class, 'ban']);

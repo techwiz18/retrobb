@@ -152,7 +152,7 @@ class AuthController
         // The password is only the first factor. Hold the intent in the
         // session and leave Auth::login() to the challenge; nothing else on
         // the board may see this visitor as signed in.
-        if (Mfa::hasTotp((int) $user['id'])) {
+        if (Mfa::hasAnyCredential((int) $user['id'])) {
             $_SESSION[$key] = 0;
             self::loginCleared($tkey);
             $_SESSION['mfa_pending'] = [

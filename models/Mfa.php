@@ -40,11 +40,28 @@ final class Mfa
     /** Whether a password sign-in must go through the factor gate. */
     public static function hasTotp(int $userId): bool
     {
+        return self::hasCredentialOfType($userId, 'totp');
+    }
+
+    /** Whether this account has any factor (TOTP or passkey). */
+    public static function hasAnyCredential(int $userId): bool
+    {
+        try {
+            $st = Db::pdo()->prepare('SELECT 1 FROM mfa_credentials WHERE user_id=? LIMIT 1');
+            $st->execute([$userId]);
+            return $st->fetchColumn() !== false;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private static function hasCredentialOfType(int $userId, string $type): bool
+    {
         try {
             $st = Db::pdo()->prepare(
-                "SELECT 1 FROM mfa_credentials WHERE user_id=? AND factor_type='totp' LIMIT 1"
+                'SELECT 1 FROM mfa_credentials WHERE user_id=? AND factor_type=? LIMIT 1'
             );
-            $st->execute([$userId]);
+            $st->execute([$userId, $type]);
             return $st->fetchColumn() !== false;
         } catch (\Throwable) {
             return false; // Pre-migration board: password-only sign-in.
@@ -75,7 +92,7 @@ final class Mfa
             'admins' => $group === 'admin',
             default => false,
         };
-        return $applies && !self::hasTotp((int) ($user['id'] ?? 0));
+        return $applies && !self::hasAnyCredential((int) ($user['id'] ?? 0));
     }
 
     /**
@@ -137,17 +154,108 @@ final class Mfa
         }
     }
 
-    /** Credentials shown on the security page: label, created, last used. */
+    /** Authenticator-app credentials shown on the security page. */
     public static function credentials(int $userId): array
     {
         try {
             $st = Db::pdo()->prepare(
-                'SELECT id, label, created_at, last_used_at FROM mfa_credentials WHERE user_id=? ORDER BY id'
+                "SELECT id, label, created_at, last_used_at FROM mfa_credentials"
+                . " WHERE user_id=? AND factor_type='totp' ORDER BY id"
             );
             $st->execute([$userId]);
             return $st->fetchAll();
         } catch (\Throwable) {
             return []; // Pre-migration board: nothing enrolled yet.
+        }
+    }
+
+    /** Passkey credentials shown on the security page. */
+    public static function passkeys(int $userId): array
+    {
+        try {
+            $st = Db::pdo()->prepare(
+                "SELECT id, label, credential_id, created_at, last_used_at FROM mfa_credentials"
+                . " WHERE user_id=? AND factor_type='passkey' ORDER BY id"
+            );
+            $st->execute([$userId]);
+            return $st->fetchAll();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * One passkey belonging to this user, for assertion verification. The
+     * public key is public by design; this table is not encrypted.
+     */
+    public static function passkey(string $credentialId, int $userId): ?array
+    {
+        try {
+            $st = Db::pdo()->prepare(
+                "SELECT id, user_id, public_key, sign_count FROM mfa_credentials"
+                . " WHERE credential_id=? AND user_id=? AND factor_type='passkey' LIMIT 1"
+            );
+            $st->execute([$credentialId, $userId]);
+            $row = $st->fetch();
+            return is_array($row) ? $row : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Store a verified passkey. The unique index on credential_id is the
+     * duplicate guard, so two registrations cannot race into the table.
+     */
+    public static function addPasskey(
+        int $userId,
+        string $label,
+        string $credentialId,
+        string $publicKey,
+        int $signCount
+    ): bool {
+        try {
+            $st = Db::pdo()->prepare(
+                "INSERT INTO mfa_credentials"
+                . " (user_id, factor_type, label, credential_id, public_key, sign_count, created_at)"
+                . " VALUES (?,'passkey',?,?,?,?,?)"
+            );
+            $st->execute([$userId, $label, $credentialId, $publicKey,
+                min(max($signCount, 0), 2147483647), date('Y-m-d H:i:s')]);
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Record a successful assertion. The conditional update also makes two
+     * simultaneous assertions with the same counter harmless; verification
+     * has already refused one that went backwards.
+     */
+    public static function recordPasskeyUse(int $credentialRowId, int $signCount): bool
+    {
+        $count = min(max($signCount, 0), 2147483647);
+        try {
+            $st = Db::pdo()->prepare(
+                "UPDATE mfa_credentials SET sign_count=?, last_used_at=?"
+                . " WHERE id=? AND factor_type='passkey' AND sign_count<=?"
+            );
+            $st->execute([$count, date('Y-m-d H:i:s'), $credentialRowId, $count]);
+            if ($st->rowCount() === 1) {
+                return true;
+            }
+            // An authenticator that does not count sends the same value and
+            // can land in the same second, so MySQL reports 0 changed rows.
+            // Verification already checked the counter; confirm the row.
+            $check = Db::pdo()->prepare(
+                "SELECT 1 FROM mfa_credentials WHERE id=? AND factor_type='passkey'"
+                . " AND sign_count<=? LIMIT 1"
+            );
+            $check->execute([$credentialRowId, $count]);
+            return $check->fetchColumn() !== false;
+        } catch (\Throwable) {
+            return false;
         }
     }
 

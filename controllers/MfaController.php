@@ -8,17 +8,18 @@ use RetroBB\Core\Crypto;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Totp;
 use RetroBB\Core\View;
+use RetroBB\Core\WebAuthn;
 use RetroBB\Models\Mfa;
 
 /**
- * Member security settings: TOTP enrolment and recovery codes (spec #49,
- * tickets #52/#53), plus the sign-in challenge every enrolled account must
- * pass between "password verified" and Auth::login().
+ * Member security settings: TOTP enrolment, recovery codes and passkeys
+ * (spec #49, tickets #52/#53/#57), plus the sign-in challenge every enrolled
+ * account must pass between "password verified" and Auth::login().
  *
  * The proposed secret and the labels live in the session between the two
  * enrolment steps, so a client can never name the secret it is confirming.
  * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54);
- * staff enforcement and passkeys are later tickets.
+ * passkeys are a second factor only, and the password is always required.
  */
 class MfaController
 {
@@ -119,10 +120,16 @@ class MfaController
         if (Auth::check()) {
             redirect('/');
         }
-        if ($this->pendingSignIn() === null) {
+        $pending = $this->pendingSignIn();
+        if ($pending === null) {
             redirect('/login');
         }
-        $this->renderChallenge(null);
+        $user = \RetroBB\Models\User::find((int) $pending['uid']);
+        if ($user === null) {
+            unset($_SESSION['mfa_pending']);
+            redirect('/login');
+        }
+        $this->renderChallenge(null, $user);
     }
 
     public function challengeSubmit(): void
@@ -149,19 +156,25 @@ class MfaController
             'mfa-verify:' . (string) $user['username']
         );
         if (AuthController::loginBlocked($tkey, Mfa::MAX_SIGNIN_FAILURES)) {
-            $this->renderChallenge('Too many attempts. Wait a few minutes and try again.');
+            $this->renderChallenge('Too many attempts. Wait a few minutes and try again.', $user);
             return;
         }
-        // Recovery codes are accepted case- and separator-insensitively.
+        $passkey = trim((string) ($_POST['passkey'] ?? ''));
         $recovery = trim((string) ($_POST['recovery'] ?? ''));
-        $ok = $recovery !== ''
-            ? Mfa::useRecoveryCode((int) $user['id'], $recovery)
-            : Mfa::verifyTotp((int) $user['id'], (string) ($_POST['code'] ?? ''));
+        if ($passkey !== '') {
+            $ok = $this->verifyPasskeyProof((int) $user['id'], $passkey);
+        } elseif ($recovery !== '') {
+            // Recovery codes are accepted case- and separator-insensitively.
+            $ok = Mfa::useRecoveryCode((int) $user['id'], $recovery);
+        } else {
+            $ok = Mfa::verifyTotp((int) $user['id'], (string) ($_POST['code'] ?? ''));
+        }
         if (!$ok) {
             AuthController::loginFailed($tkey);
             // One message for every failure: never say which factor was
             // wrong, or whether one exists at all.
-            $this->renderChallenge('That sign-in could not be completed. Check your code and try again.');
+            $this->renderChallenge(
+                'That sign-in could not be completed. Check your code and try again.', $user);
             return;
         }
         AuthController::loginCleared($tkey);
@@ -179,10 +192,10 @@ class MfaController
     {
         Guard::requireLogin('/settings/security');
         $me = Auth::user();
-        if (!Mfa::hasTotp((int) $me['id'])) {
-            Guard::flashThenReturn('/settings/security', 'Add an authenticator app first.');
+        if (!Mfa::hasAnyCredential((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'Add a second factor first.');
         }
-        $this->renderStepUp(null, $this->stepUpNext());
+        $this->renderStepUp(null, $this->stepUpNext(), $me);
     }
 
     public function stepUpSubmit(): void
@@ -191,8 +204,8 @@ class MfaController
         Guard::csrf('/settings/security');
         $me = Auth::user();
         $next = $this->stepUpNext();
-        if (!Mfa::hasTotp((int) $me['id'])) {
-            Guard::flashThenReturn('/settings/security', 'Add an authenticator app first.');
+        if (!Mfa::hasAnyCredential((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'Add a second factor first.');
         }
         // Same key namespace as the sign-in challenge: a wrong code must
         // never spend a password attempt, and vice versa.
@@ -201,16 +214,21 @@ class MfaController
             'mfa-verify:' . (string) $me['username']
         );
         if (AuthController::loginBlocked($tkey, Mfa::MAX_SIGNIN_FAILURES)) {
-            $this->renderStepUp('Too many attempts. Wait a few minutes and try again.', $next);
+            $this->renderStepUp('Too many attempts. Wait a few minutes and try again.', $next, $me);
             return;
         }
+        $passkey = trim((string) ($_POST['passkey'] ?? ''));
         $recovery = trim((string) ($_POST['recovery'] ?? ''));
-        $ok = $recovery !== ''
-            ? Mfa::useRecoveryCode((int) $me['id'], $recovery)
-            : Mfa::verifyTotp((int) $me['id'], (string) ($_POST['code'] ?? ''));
+        if ($passkey !== '') {
+            $ok = $this->verifyPasskeyProof((int) $me['id'], $passkey);
+        } elseif ($recovery !== '') {
+            $ok = Mfa::useRecoveryCode((int) $me['id'], $recovery);
+        } else {
+            $ok = Mfa::verifyTotp((int) $me['id'], (string) ($_POST['code'] ?? ''));
+        }
         if (!$ok) {
             AuthController::loginFailed($tkey);
-            $this->renderStepUp('That code did not match. Try again.', $next);
+            $this->renderStepUp('That code did not match. Try again.', $next, $me);
             return;
         }
         AuthController::loginCleared($tkey);
@@ -227,7 +245,7 @@ class MfaController
     public static function requireRecent(string $next): void
     {
         $me = Auth::user();
-        if ($me === null || !Mfa::hasTotp((int) $me['id']) || Mfa::recentlyAuthenticated()) {
+        if ($me === null || !Mfa::hasAnyCredential((int) $me['id']) || Mfa::recentlyAuthenticated()) {
             return;
         }
         redirect('/settings/security/stepup?next=' . rawurlencode(Guard::localPath($next)));
@@ -238,13 +256,13 @@ class MfaController
         Guard::requireLogin('/settings/security');
         Guard::csrf('/settings/security');
         $me = Auth::user();
-        if (!Mfa::hasTotp((int) $me['id'])) {
-            Guard::flashThenReturn('/settings/security', 'There is no authenticator app to remove.');
+        if (!Mfa::hasAnyCredential((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'There is no second factor to remove.');
         }
         self::requireRecent('/settings/security');
         $ok = Mfa::removeCredential((int) $me['id'], (int) ($_POST['credential'] ?? 0));
         Guard::flashThenReturn('/settings/security',
-            $ok ? 'Authenticator app removed.' : 'That authenticator app was already gone.', $ok);
+            $ok ? 'Second factor removed.' : 'That second factor was already gone.', $ok);
     }
 
     public function regenerateCodes(): void
@@ -252,8 +270,8 @@ class MfaController
         Guard::requireLogin('/settings/security');
         Guard::csrf('/settings/security');
         $me = Auth::user();
-        if (!Mfa::hasTotp((int) $me['id'])) {
-            Guard::flashThenReturn('/settings/security', 'Add an authenticator app first.');
+        if (!Mfa::hasAnyCredential((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'Add a second factor first.');
         }
         self::requireRecent('/settings/security');
         $codes = Mfa::regenerateRecoveryCodes((int) $me['id']);
@@ -264,17 +282,132 @@ class MfaController
         Guard::flashThenReturn('/settings/security', 'New recovery codes generated. Save them now.', true);
     }
 
+    // --- passkeys (ticket #57) -------------------------------------------
+
+    /**
+     * Show the registration page. Enrolling a first factor needs no step-up;
+     * adding a passkey to an account that already has one does.
+     */
+    public function passkeyNewForm(): void
+    {
+        Guard::requireLogin('/settings/security');
+        $me = Auth::user();
+        if (!WebAuthn::available()) {
+            Guard::flashThenReturn('/settings/security',
+                'Passkeys need HTTPS or localhost, so they are unavailable on this board URL.'
+                . ' Your authenticator app keeps working.');
+        }
+        self::requireRecent('/settings/security/passkey/new');
+        View::render('settings/passkey_new', $this->passkeyNewVars($me, null));
+    }
+
+    /** Verify the attestation the browser posted, then store the passkey. */
+    public function passkeyAdd(): void
+    {
+        Guard::requireLogin('/settings/security');
+        Guard::csrf('/settings/security');
+        $me = Auth::user();
+        if (!WebAuthn::available()) {
+            Guard::flashThenReturn('/settings/security',
+                'Passkeys need HTTPS or localhost, so they are unavailable on this board URL.'
+                . ' Your authenticator app keeps working.');
+        }
+        self::requireRecent('/settings/security/passkey/new');
+        $label = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 64);
+        if ($label === '') {
+            $label = 'Passkey';
+        }
+        $payload = trim((string) ($_POST['passkey'] ?? ''));
+        $data = $payload !== '' ? json_decode($payload, true) : null;
+        $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_CREATE);
+        $clientData = is_array($data)
+            ? WebAuthn::unb64url((string) ($data['clientDataJSON'] ?? '')) : null;
+        $attestation = is_array($data)
+            ? WebAuthn::unb64url((string) ($data['attestationObject'] ?? '')) : null;
+        $result = ($challenge !== null && $clientData !== null && $attestation !== null)
+            ? WebAuthn::verifyRegistration($clientData, $attestation, $challenge)
+            : null;
+        if ($result === null || !Mfa::addPasskey((int) $me['id'], $label,
+                (string) $result['credential_id'], (string) $result['public_key'],
+                (int) $result['sign_count'])) {
+            // One message for every failure: a stranger never learns which
+            // check refused the credential.
+            View::render('settings/passkey_new', $this->passkeyNewVars($me,
+                'That passkey could not be added. Try again, or use an authenticator app.'));
+            return;
+        }
+        Guard::flashThenReturn('/settings/security', 'Passkey added.', true);
+    }
+
+    /**
+     * Verify a posted assertion for this user and advance its counter. Shared
+     * by the sign-in challenge and step-up so both gates agree.
+     */
+    private function verifyPasskeyProof(int $userId, string $payload): bool
+    {
+        $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_GET);
+        if ($challenge === null) {
+            return false;
+        }
+        $data = json_decode($payload, true);
+        if (!is_array($data)) {
+            return false;
+        }
+        $credentialId = (string) ($data['credentialId'] ?? '');
+        $clientData = WebAuthn::unb64url((string) ($data['clientDataJSON'] ?? ''));
+        $authData = WebAuthn::unb64url((string) ($data['authenticatorData'] ?? ''));
+        $signature = WebAuthn::unb64url((string) ($data['signature'] ?? ''));
+        if ($credentialId === '' || $clientData === null || $authData === null || $signature === null) {
+            return false;
+        }
+        $credential = Mfa::passkey($credentialId, $userId);
+        if ($credential === null) {
+            return false;
+        }
+        $count = WebAuthn::verifyAssertion($clientData, $authData, $signature,
+            (string) $credential['public_key'], (int) $credential['sign_count'], $challenge);
+        if ($count === null) {
+            return false;
+        }
+        return Mfa::recordPasskeyUse((int) $credential['id'], $count);
+    }
+
+    /** @return array|null assertion options when this user has a usable passkey */
+    private function passkeyAssertionOptions(?array $user): ?array
+    {
+        if ($user === null || !WebAuthn::available()) {
+            return null;
+        }
+        $ids = array_column(Mfa::passkeys((int) $user['id']), 'credential_id');
+        return $ids === [] ? null : WebAuthn::assertionOptions($ids);
+    }
+
+    private function passkeyNewVars(array $me, ?string $error): array
+    {
+        return [
+            'passkeyOptions' => WebAuthn::registrationOptions(
+                (int) $me['id'],
+                (string) $me['username'],
+                array_column(Mfa::passkeys((int) $me['id']), 'credential_id')
+            ),
+            'label' => '',
+            'error' => $error,
+            'pageTitle' => 'Add passkey — ' . board_name(),
+        ];
+    }
+
     /** The requested local path, never an off-site one. */
     private function stepUpNext(): string
     {
         return Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/settings/security'));
     }
 
-    private function renderStepUp(?string $error, string $next): void
+    private function renderStepUp(?string $error, string $next, ?array $user = null): void
     {
         View::render('settings/stepup', [
             'error' => $error,
             'next' => $next,
+            'passkeyOptions' => $this->passkeyAssertionOptions($user),
             'pageTitle' => "Confirm it's you — " . board_name(),
         ]);
     }
@@ -291,10 +424,11 @@ class MfaController
         return $pending;
     }
 
-    private function renderChallenge(?string $error): void
+    private function renderChallenge(?string $error, ?array $user = null): void
     {
         View::render('auth/mfa', [
             'error' => $error,
+            'passkeyOptions' => $this->passkeyAssertionOptions($user),
             'pageTitle' => 'Two-step verification — ' . board_name(),
         ]);
     }
@@ -317,6 +451,9 @@ class MfaController
     {
         View::render('settings/security', [
             'credentials' => Mfa::credentials($userId),
+            'passkeys' => Mfa::passkeys($userId),
+            'hasAny' => Mfa::hasAnyCredential($userId),
+            'passkeysAvailable' => WebAuthn::available(),
             'codes' => $codes,
             'keyReady' => Crypto::key() !== null,
             'error' => $error,
