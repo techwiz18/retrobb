@@ -35,6 +35,8 @@ base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 PROBE = 'mfa_probe'
 EMAIL = 'mfa_probe@example.test'
 PASS = 'probe-pass-123'
+NEW_PASS = 'probe-pass-456'
+NEW_EMAIL = 'mfa_probe2@example.test'
 
 
 def session():
@@ -104,6 +106,7 @@ def confirm(op, code):
 
 
 def cleanup():
+    restore_stepup()
     sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % PROBE)
     sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % PROBE)
     sql("DELETE FROM users WHERE username='%s'" % PROBE)
@@ -169,6 +172,65 @@ def mfa_attempts():
 def step_of(credential_label):
     return sql("SELECT last_accepted_step FROM mfa_credentials"
                " WHERE user_id=%s AND label='%s'" % (probe_id(), credential_label))
+
+
+# Settings row may not exist on a fresh board: remember whether it did so the
+# expiry test can restore the board exactly (ticket #54 test seam).
+STEPUP_PREV = None
+
+
+def set_stepup(value):
+    sql("INSERT INTO settings (`key`, `value`) VALUES ('mfa_stepup_seconds','%s')"
+        " ON DUPLICATE KEY UPDATE `value`='%s'" % (value, value))
+
+
+def restore_stepup():
+    if STEPUP_PREV is None:
+        return
+    if STEPUP_PREV == '':
+        sql("DELETE FROM settings WHERE `key`='mfa_stepup_seconds'")
+    else:
+        sql("UPDATE settings SET `value`='%s' WHERE `key`='mfa_stepup_seconds'" % STEPUP_PREV)
+
+
+def jar_of(op):
+    for h in op.handlers:
+        if isinstance(h, urllib.request.HTTPCookieProcessor):
+            return h.cookiejar
+
+
+def post_noredirect(op, path, fields):
+    """POST with the session's cookies but stop at the 302, so Location is visible."""
+    sub = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(jar_of(op)), NoRedirect())
+    data = urllib.parse.urlencode(fields, doseq=True).encode()
+    try:
+        r = sub.open(urllib.request.Request(base + path, data=data))
+        return 200, r.url, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+def step_up(op, fields, next_path='/settings/security'):
+    _, _, page = get(op, '/settings/security/stepup?next=' + urllib.parse.quote(next_path))
+    return post_noredirect(op, '/settings/security/stepup',
+                           dict(fields, csrf=csrf(page), next=next_path))
+
+
+def credentials():
+    out = sql('SELECT id, label FROM mfa_credentials WHERE user_id=%s ORDER BY id' % probe_id())
+    return [line.split('\t') for line in out.splitlines() if line]
+
+
+def used_codes():
+    return sql('SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=%s'
+               ' AND used_at IS NOT NULL' % probe_id())
+
+
+def reset_step(label):
+    """Tear down the replay guard so a fresh TOTP step can be proven."""
+    sql("UPDATE mfa_credentials SET last_accepted_step=0"
+        " WHERE user_id=%s AND label='%s'" % (probe_id(), label))
 
 
 GENERIC = 'could not be completed'
@@ -260,6 +322,9 @@ try:
     check('the enrolled credential is listed', 'Test phone' in page)
 
     # --- adding another credential reuses enrolment ------------------------
+    reset_step('Test phone')
+    _, loc, _ = step_up(probe, {'code': totp(secret)})
+    check('a second credential can be added after step-up', loc.endswith('/settings/security'), loc)
     secret2, page = enroll(probe, 'Backup app')
     check('a second enrolment gets a fresh secret', secret2 and secret2 != secret)
     check('second credential is not stored before confirmation', count('mfa_credentials') == '1')
@@ -354,6 +419,160 @@ try:
     check('the second credential records its use',
           sql("SELECT COUNT(*) FROM mfa_credentials WHERE user_id=%s"
               " AND label='Backup app' AND last_used_at IS NOT NULL" % probe_id()) == '1')
+
+    # --- step-up and protected changes (ticket #54) ------------------------
+    STEPUP_PREV = sql("SELECT value FROM settings WHERE `key`='mfa_stepup_seconds'")
+
+    creds = credentials()
+    check('probe has two credentials before the step-up checks', len(creds) == 2, creds)
+    phone = creds[0][0] if creds else '0'
+
+    # The step-up before the second enrolment is stale now. Shorten the window
+    # through the test seam so every protected action must refuse itself.
+    set_stepup('1')
+    try:
+        time.sleep(2)
+        _, _, sec = get(probe, '/settings/security')
+        status, loc, _ = post_noredirect(probe, '/settings/security/remove',
+                                         {'csrf': csrf(sec), 'credential': phone})
+        check('removal without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('removal without recent auth changes nothing', count('mfa_credentials') == '2')
+
+        status, loc, _ = post_noredirect(probe, '/settings/security/regenerate',
+                                         {'csrf': csrf(sec)})
+        check('regeneration without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('regeneration without recent auth leaves the codes alone',
+              count('mfa_recovery_codes') == '10')
+
+        status, loc, _ = post_noredirect(probe, '/settings/security/enroll',
+                                         {'csrf': csrf(sec), 'label': 'Sneaky'})
+        check('adding another credential goes to step-up too',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+
+        before_hash = sql('SELECT password_hash FROM users WHERE id=%s' % probe_id())
+        before_email = sql('SELECT email FROM users WHERE id=%s' % probe_id())
+        _, _, prof = get(probe, '/settings/profile')
+        status, loc, _ = post_noredirect(probe, '/settings/profile',
+                                         {'csrf': csrf(prof), 'form': 'password',
+                                          'current': PASS, 'new': NEW_PASS, 'new2': NEW_PASS})
+        check('a password change without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('the refused password change changes nothing',
+              sql('SELECT password_hash FROM users WHERE id=%s' % probe_id()) == before_hash)
+
+        status, loc, _ = post_noredirect(probe, '/settings/profile',
+                                         {'csrf': csrf(prof), 'form': 'profile',
+                                          'email': NEW_EMAIL, 'bio': 'sneaky'})
+        check('an email change without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('the refused email change changes nothing',
+              sql('SELECT email FROM users WHERE id=%s' % probe_id()) == before_email)
+
+        _, _, prof = get(probe, '/settings/profile')
+        _, page = post(probe, '/settings/profile',
+                       {'csrf': csrf(prof), 'form': 'profile',
+                        'email': before_email, 'bio': 'bio-only edit'})
+        check('a bio-only edit still works without step-up', 'Profile updated' in page)
+        check('the bio-only edit keeps the email',
+              sql('SELECT email FROM users WHERE id=%s' % probe_id()) == before_email)
+    finally:
+        restore_stepup()
+
+    # --- the step-up screen ------------------------------------------------
+    status, _, page = get(probe, '/settings/security/stepup?next=/settings/security')
+    check('step-up page asks for a factor', status == 200 and 'name="code"' in page)
+
+    status, _, page = post_noredirect(probe, '/settings/security/stepup',
+                                      {'csrf': csrf(page), 'next': '/settings/security',
+                                       'code': 'xxxxxx'})
+    check('a wrong step-up code is refused on the form',
+          status == 200 and 'did not match' in page)
+    check('a wrong step-up code counts on the shared MFA key', mfa_attempts() == '1',
+          mfa_attempts())
+    check('a wrong step-up code changes nothing', count('mfa_credentials') == '2')
+
+    reset_step('Test phone')
+    status, loc, _ = step_up(probe, {'code': totp(secret)})
+    check('a correct step-up returns to the requested page',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('a correct step-up clears the shared MFA counter', mfa_attempts() == '0', mfa_attempts())
+
+    # After step-up the same actions work.
+    _, _, sec = get(probe, '/settings/security')
+    status, loc, _ = post_noredirect(probe, '/settings/security/remove',
+                                     {'csrf': csrf(sec), 'credential': phone})
+    check('removal succeeds after step-up',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('one credential remains', count('mfa_credentials') == '1')
+    check('removing one of two credentials keeps recovery codes',
+          count('mfa_recovery_codes') == '10')
+
+    old_code = codes[1]
+    old_hash = hashlib.sha256(normalize(old_code).encode()).hexdigest()
+    check('the old unused code is stored before regeneration',
+          sql("SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=%s AND code_hash='%s'"
+              % (probe_id(), old_hash)) == '1')
+
+    _, page = post(probe, '/settings/security/regenerate', {'csrf': csrf(sec)})
+    m = re.search(r'id="recovery-codes"[^>]*>(.*?)</textarea>', page, re.S)
+    new_codes = m.group(1).strip().split() if m else []
+    check('regeneration shows ten new codes once', len(new_codes) == 10, len(new_codes))
+    check('regeneration invalidates every unused code',
+          sql('SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=%s'
+              ' AND used_at IS NULL' % probe_id()) == '10')
+    check('a regenerated set does not keep an old code',
+          sql("SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=%s AND code_hash='%s'"
+              % (probe_id(), old_hash)) == '0')
+    _, _, page = get(probe, '/settings/security')
+    check('regenerated codes are not shown on the next load', 'recovery-codes' not in page)
+
+    before_used = used_codes()
+    status, _, page = step_up(probe, {'recovery': old_code})
+    check('an old unused recovery code no longer steps up',
+          status == 200 and 'did not match' in page)
+    check('a refused old code consumes nothing', used_codes() == before_used)
+
+    status, loc, _ = step_up(probe, {'recovery': new_codes[0]})
+    check('a new recovery code steps up',
+          status == 302 and loc.endswith('/settings/security'), loc)
+
+    # After step-up the password and email changes succeed.
+
+    _, _, prof = get(probe, '/settings/profile')
+    _, page = post(probe, '/settings/profile',
+                   {'csrf': csrf(prof), 'form': 'password',
+                    'current': PASS, 'new': NEW_PASS, 'new2': NEW_PASS})
+    check('the password change succeeds after step-up', 'Password changed' in page)
+    check('the stored password changed',
+          sql('SELECT password_hash FROM users WHERE id=%s' % probe_id()) != before_hash)
+
+    _, _, prof = get(probe, '/settings/profile')
+    _, page = post(probe, '/settings/profile',
+                   {'csrf': csrf(prof), 'form': 'profile',
+                    'email': NEW_EMAIL, 'bio': 'moved'})
+    check('the email change succeeds after step-up', 'Profile updated' in page)
+    check('the stored email changed',
+          sql('SELECT email FROM users WHERE id=%s' % probe_id()) == NEW_EMAIL)
+
+    # Removing the last credential also clears the dead recovery codes.
+    creds = credentials()
+    check('one credential is left to remove', len(creds) == 1, creds)
+    _, _, sec = get(probe, '/settings/security')
+    status, loc, _ = post_noredirect(probe, '/settings/security/remove',
+                                     {'csrf': csrf(sec), 'credential': creds[0][0]})
+    check('removing the last credential succeeds while recent',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('removing the last credential clears the recovery codes',
+          count('mfa_recovery_codes') == '0')
+
+    plain = session()
+    _, _, page = get(plain, '/login')
+    post(plain, '/login', {'csrf': csrf(page), 'login': PROBE, 'password': NEW_PASS})
+    _, _, home = get(plain, '/')
+    check('password alone signs in once no factor is enrolled', 'Log out' in home)
+
 finally:
     cleanup()
 

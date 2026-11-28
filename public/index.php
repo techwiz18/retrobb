@@ -217,6 +217,10 @@ $r->get('#^/settings/security$#', [\RetroBB\Controllers\MfaController::class, 's
 $r->post('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'startEnrollment']);
 $r->get('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'enrollmentPage']);
 $r->post('#^/settings/security/enroll/confirm$#', [\RetroBB\Controllers\MfaController::class, 'confirmEnrollment']);
+$r->get('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpForm']);
+$r->post('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpSubmit']);
+$r->post('#^/settings/security/remove$#', [\RetroBB\Controllers\MfaController::class, 'removeCredential']);
+$r->post('#^/settings/security/regenerate$#', [\RetroBB\Controllers\MfaController::class, 'regenerateCodes']);
 $r->get('#^/members/([^/]+)$#', [\RetroBB\Controllers\ProfileController::class, 'show']);
 $r->post('#^/members/(\d+)/warn$#', [\RetroBB\Controllers\ProfileController::class, 'warn']);
 $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::class, 'ban']);
