@@ -227,6 +227,11 @@ leaves your real boards alone; point the suites elsewhere with
 (`.github/workflows/ci.yml`) runs the same suite plus PHP lint, the docs check,
 and the main/live branch invariant on every push and pull request.
 
+Every route is classified by who may reach it in the
+[route and authorization matrix](docs/security/route-matrix.md). A new route
+adds a row there and, when it changes state, a probe to
+`scripts/authzcheck.py` — the suite fails if a POST route has no probe.
+
 ---
 
 ## 🗺 What's next

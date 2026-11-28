@@ -38,6 +38,7 @@ SUITES = [
     'smoke',
     'vulntest',
     'supertest',
+    'authzcheck',
     'plugincheck',
     'hookcheck',
     'backlogcheck',
