@@ -21,6 +21,7 @@ class SearchController
             $data = Search::query($terms, $page);
         }
         $pages = Search::pageCount($data['total']);
+        page_users('search', array_column($data['topics'], 'user_id'));
         View::render('search/index', [
             'q' => mb_substr($q, 0, 100), 'terms' => $terms,
             'topics' => $data['topics'], 'total' => $data['total'],

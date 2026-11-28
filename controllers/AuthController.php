@@ -6,12 +6,18 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Guard;
 use RetroBB\Core\View;
+use RetroBB\Models\Mfa;
 use RetroBB\Models\User;
 
 class AuthController
 {
-    /** 10 failures in 15 minutes from one IP+account blocks it. Table may predate migration: fail open. */
-    private static function throttleKey(string $ip, string $login): string
+    /**
+     * 10 failures in 15 minutes from one IP+account blocks it (MFA enrollment
+     * passes its own lower limit). Shared with MfaController; the key's
+     * account half namespaces MFA attempts so they never block logins.
+     * Table may predate migration: fail open.
+     */
+    public static function throttleKey(string $ip, string $login): string
     {
         // Per-account, not per-IP alone: behind a shared proxy every visitor
         // is one REMOTE_ADDR, so a bare-IP bucket lets 10 bad guesses lock
@@ -22,7 +28,7 @@ class AuthController
         return mb_substr($ip . '|' . mb_strtolower(trim($login)), 0, 191);
     }
 
-    private static function loginBlocked(string $key): bool
+    public static function loginBlocked(string $key, int $max = 10): bool
     {
         try {
             $st = \RetroBB\Core\Db::pdo()->prepare('SELECT attempts, last_at FROM login_attempts WHERE ip=?');
@@ -35,13 +41,13 @@ class AuthController
                 \RetroBB\Core\Db::pdo()->prepare('DELETE FROM login_attempts WHERE ip=?')->execute([$key]);
                 return false;
             }
-            return (int) $row['attempts'] >= 10;
+            return (int) $row['attempts'] >= $max;
         } catch (\Throwable) {
             return false;
         }
     }
 
-    private static function loginFailed(string $key): void
+    public static function loginFailed(string $key): void
     {
         if ($key === '' || $key === '|') {
             return;
@@ -55,7 +61,7 @@ class AuthController
         }
     }
 
-    private static function loginCleared(string $key): void
+    public static function loginCleared(string $key): void
     {
         if ($key === '' || $key === '|') {
             return;
@@ -136,6 +142,9 @@ class AuthController
             } catch (\Throwable) {
                 // Pre-011 tables: keep the legacy hash, it still verifies.
             }
+            // Auth::login() fingerprints the credential: use the stored row so
+            // a just-upgraded hash does not invalidate the fresh session.
+            $user = User::find((int) $user['id']) ?? $user;
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
@@ -143,16 +152,41 @@ class AuthController
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => $msg]);
             return;
         }
+        // The password is only the first factor. Hold the intent in the
+        // session and leave Auth::login() to the challenge; nothing else on
+        // the board may see this visitor as signed in.
+        if (Mfa::hasAnyCredential((int) $user['id'])) {
+            $_SESSION[$key] = 0;
+            self::loginCleared($tkey);
+            $_SESSION['mfa_pending'] = [
+                'uid' => (int) $user['id'],
+                'at' => time(),
+                'next' => Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
+            ];
+            redirect('/login/mfa');
+        }
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);
         Auth::login($user);
+        // Opt-in, after the full sign-in: registration and a pending
+        // second-factor challenge never reach this line with a token.
+        if (!empty($_POST['remember'])) {
+            \RetroBB\Models\RememberToken::issue((int) $user['id']);
+        }
+        // Staff under an MFA policy who have not enrolled land on enrollment,
+        // not the board: the surfaces themselves enforce it on every request.
+        if (Mfa::enrollmentRequired($user)) {
+            Guard::flashThenReturn('/settings/security',
+                'Two-step verification is required for staff. Add an authenticator app to continue.');
+        }
         redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
     }
 
     public function logout(): void
     {
         Guard::csrf('/');
-        Auth::logout();
+        // Explicit sign-out forgets this browser, not just the session.
+        Auth::logout(true);
         redirect('/');
     }
 

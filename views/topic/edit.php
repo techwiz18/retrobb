@@ -13,6 +13,7 @@
     <button type="button" data-bb="[url][/url]">url</button>
     <button type="button" data-bb="[quote][/quote]">quote</button>
     <button type="button" data-bb="[code][/code]">code</button>
+    <?php \RetroBB\Core\View::partial('partials/emoji'); ?>
   </div>
   <textarea name="body" rows="8" required style="width:100%"><?= e($post['body_bbcode']) ?></textarea><br><br>
   <button class="btn" type="submit">Save edit</button>

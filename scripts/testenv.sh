@@ -70,21 +70,26 @@ return [
     'mysql_db' => '$DB',
     'mysql_user' => 'retrobb',
     'mysql_pass' => 'retrobb',
+    // Test-only MFA key: enrolment refuses without one (spec #49). Fixed so
+    // every run of the suite can encrypt/decrypt; never use this on a board.
+    'app_key' => '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 ];
 PHP
 
 # The board and the suites must read the same values; hand-copying five env
 # vars is how one run wrote to retrobb_t0 while serving retrobb_test.
+# export, not bare assignment: a caller doing `. storage/test.env` must get the
+# values in its child processes, or the suites fall back to the default board.
 cat > "${ROOT}/storage/test.env" <<ENV
-RETROBB_TEST_BASE=${RETROBB_TEST_BASE}
-RETROBB_TEST_DB=${RETROBB_TEST_DB}
-RETROBB_TEST_PORT=${RETROBB_TEST_PORT}
-RETROBB_TEST_NAME=${RETROBB_TEST_NAME}
-RETROBB_INSTALL_DB=${RETROBB_INSTALL_DB}
-RETROBB_INSTALL_NAME=${RETROBB_INSTALL_NAME}
-RETROBB_INSTALL_PORT=${RETROBB_INSTALL_PORT}
-RETROBB_BIN_NAME=${RETROBB_BIN_NAME}
-RETROBB_BIN_PORT=${RETROBB_BIN_PORT}
+export RETROBB_TEST_BASE=${RETROBB_TEST_BASE}
+export RETROBB_TEST_DB=${RETROBB_TEST_DB}
+export RETROBB_TEST_PORT=${RETROBB_TEST_PORT}
+export RETROBB_TEST_NAME=${RETROBB_TEST_NAME}
+export RETROBB_INSTALL_DB=${RETROBB_INSTALL_DB}
+export RETROBB_INSTALL_NAME=${RETROBB_INSTALL_NAME}
+export RETROBB_INSTALL_PORT=${RETROBB_INSTALL_PORT}
+export RETROBB_BIN_NAME=${RETROBB_BIN_NAME}
+export RETROBB_BIN_PORT=${RETROBB_BIN_PORT}
 ENV
 
 # MySQL must be up (starts the container if needed).
@@ -92,6 +97,16 @@ sh scripts/mysql-up.sh >/dev/null 2>&1 || true
 if ! docker exec retrobb-mysql mysqladmin ping -h127.0.0.1 -uroot -proot --silent 2>/dev/null; then
     echo "testenv: mysql is not reachable (run scripts/mysql-up.sh)" >&2
     exit 2
+fi
+
+# A second worktree picking the same namespace would otherwise drop this
+# board's database and kill its container. Refuse unless the board is ours.
+if docker inspect "${NAME}" >/dev/null 2>&1; then
+    owner=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' "${NAME}" 2>/dev/null || true)
+    if [ "${RETROBB_TEST_FORCE:-}" != "1" ] && [ "${owner}" != "${ROOT}" ]; then
+        echo "testenv: ${NAME} belongs to ${owner:-another worktree}; pick another RETROBB_TEST_NS or set RETROBB_TEST_FORCE=1" >&2
+        exit 2
+    fi
 fi
 
 echo "testenv: rebuilding database ${DB}…"
@@ -110,7 +125,7 @@ if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q "[:.]${PORT} "
 fi
 docker run -d --rm --name "${NAME}" -p "${PORT}:8000" \
   -v "${ROOT}:/app" -v "${CFG}:/app/config.php" -w /app --network retrobb-net \
-  retrobb-php php -S 0.0.0.0:8000 -t public public/router.php >/dev/null
+  retrobb-php php -d opcache.enable=0 -S 0.0.0.0:8000 -t public public/router.php >/dev/null
 
 for i in $(seq 1 20); do
     if curl -sf -o /dev/null "http://localhost:${PORT}/login"; then break; fi

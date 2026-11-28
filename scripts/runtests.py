@@ -33,10 +33,17 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 # Deliberately NOT here: installflow (drives the web installer against its own
 # empty DBs/board, not this fixture), avatartest (needs an image-capable PHP —
 # the dev image has no GD), and v2test (superseded by v22test/v23test).
+# upgradetest is here because it is cheap with cached zips and it was silently
+# broken by settings added after #12: run it in every gate. With no zips and no
+# network it prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
 SUITES = [
     'smoke',
+    'hygienecheck',
     'vulntest',
     'supertest',
+    'authzcheck',
+    'plugincheck',
+    'hookcheck',
     'backlogcheck',
     'queuecheck',
     'modflow',
@@ -54,11 +61,15 @@ SUITES = [
     'viewstrict',
     'rebuildcheck',
     'postbodycheck',
+    'emojicheck',
     'hostcheck',
     'installcheck',
     'bincheck',
     'subpathcheck',
     'guardcheck',
+    'cryptocheck',
+    'mfatest',
+    'upgradetest',
 ]
 
 

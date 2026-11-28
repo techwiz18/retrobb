@@ -8,6 +8,8 @@ require_once $root . '/core/Slug.php';
 require_once $root . '/core/Hooks.php';
 require_once $root . '/core/Auth.php';
 require_once $root . '/core/Csrf.php';
+require_once $root . '/core/B64.php';
+require_once $root . '/core/Crypto.php';
 require_once $root . '/core/Guard.php';
 require_once $root . '/core/Passwords.php';
 require_once $root . '/core/Mail.php';
@@ -23,6 +25,9 @@ require_once $root . '/core/Router.php';
 require_once $root . '/core/Plugins.php';
 require_once $root . '/core/Modlog.php';
 require_once $root . '/core/Captcha.php';
+require_once $root . '/core/Totp.php';
+require_once $root . '/core/Cbor.php';
+require_once $root . '/core/WebAuthn.php';
 require_once $root . '/models/User.php';
 require_once $root . '/models/Board.php';
 require_once $root . '/models/Topic.php';
@@ -30,11 +35,13 @@ require_once $root . '/models/Post.php';
 require_once $root . '/models/Report.php';
 require_once $root . '/models/Moderation.php';
 require_once $root . '/models/PasswordReset.php';
+require_once $root . '/models/RememberToken.php';
 require_once $root . '/models/Search.php';
 require_once $root . '/models/TopicRead.php';
 require_once $root . '/models/Notification.php';
 require_once $root . '/models/Reaction.php';
 require_once $root . '/models/Pm.php';
+require_once $root . '/models/Mfa.php';
 require_once $root . '/controllers/HomeController.php';
 require_once $root . '/controllers/ForumController.php';
 require_once $root . '/controllers/TopicController.php';
@@ -42,6 +49,7 @@ require_once $root . '/controllers/ReportController.php';
 require_once $root . '/controllers/ModController.php';
 require_once $root . '/controllers/AuthController.php';
 require_once $root . '/controllers/ProfileController.php';
+require_once $root . '/controllers/MfaController.php';
 require_once $root . '/controllers/Admin/StructureAdminController.php';
 require_once $root . '/controllers/Admin/UsersAdminController.php';
 require_once $root . '/controllers/Admin/PluginsAdminController.php';
@@ -78,6 +86,7 @@ set_exception_handler(function (Throwable $e) {
 
 // Baseline security headers (CSP deliberately left to site owners: external
 // CAPTCHA providers need their own script allowlists).
+header_remove('X-Powered-By');
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
@@ -117,11 +126,12 @@ Plugins::load();
 // configured board_url to compare against — with board_url blank there is no
 // trusted host, so enforcement is inert and the dashboard warns. When on,
 // requests whose Host differs from board_url's host get a 301 to the board
-// URL — except requests carrying the trusted proxy header (the reverse
-// proxy must send it; presence means "I already routed this"). Lives in
-// PHP rather than .htaccess so site owners never lose it to a re-upload,
-// and canonical_url() keeps prefixed paths from doubling (/forum/x stays
-// /forum/x instead of becoming /forum/forum/x).
+// URL — except a request whose direct peer is a configured trusted proxy AND
+// which carries the configured forwarded header (issue #8: the header alone
+// proves nothing, anyone reaching the origin can send one). Lives in PHP
+// rather than .htaccess so site owners never lose it to a re-upload, and
+// canonical_url() keeps prefixed paths from doubling (/forum/x stays /forum/x
+// instead of becoming /forum/forum/x).
 $forceHost = getenv('RETROBB_FORCE_BOARD_HOST');
 if ($forceHost === false) {
     try {
@@ -134,18 +144,8 @@ if ($forceHost === false) {
 if (PHP_SAPI !== 'cli' && $forceHost !== '' && $forceHost !== '0' && isset($_SERVER['HTTP_HOST'])) {
     $boardUrl = setting('board_url', '');
     $parts = ($boardUrl !== '' && preg_match('#^https?://#i', $boardUrl)) ? parse_url($boardUrl) : null;
-    $proxyName = getenv('RETROBB_PROXY_HEADER');
-    if ($proxyName === false) {
-        try {
-            $cfgProxy = require $root . '/config.php';
-            $proxyName = $cfgProxy['trusted_proxy_header'] ?? '';
-        } catch (Throwable) {
-            $proxyName = '';
-        }
-    }
-    $proxied = $proxyName !== '' && !empty($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', (string) $proxyName))]);
     $curHost = strtolower(explode(':', (string) $_SERVER['HTTP_HOST'])[0]);
-    if ($parts !== null && !$proxied && strcasecmp($curHost, strtolower($parts['host'] ?? '')) !== 0) {
+    if ($parts !== null && strcasecmp($curHost, strtolower($parts['host'] ?? '')) !== 0 && !canonical_host_exempt()) {
         $target = canonical_url(Router::currentPath());
         $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
         redirect($target . ($qs !== '' ? '?' . $qs : ''), 301);
@@ -199,6 +199,8 @@ $r->get('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerF
 $r->post('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerSubmit']);
 $r->get('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginForm']);
 $r->post('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginSubmit']);
+$r->get('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeForm']);
+$r->post('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeSubmit']);
 $r->get('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotForm']);
 $r->post('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotSubmit']);
 $r->get('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetForm']);
@@ -207,12 +209,27 @@ $r->post('#^/logout$#', [\RetroBB\Controllers\AuthController::class, 'logout']);
 $r->get('#^/members$#', [\RetroBB\Controllers\ProfileController::class, 'index']);
 $r->get('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsForm']);
 $r->post('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsSubmit']);
+$r->get('#^/settings/security$#', [\RetroBB\Controllers\MfaController::class, 'securityPage']);
+$r->post('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'startEnrollment']);
+$r->get('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'enrollmentPage']);
+$r->post('#^/settings/security/enroll/confirm$#', [\RetroBB\Controllers\MfaController::class, 'confirmEnrollment']);
+$r->get('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpForm']);
+$r->post('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpSubmit']);
+$r->post('#^/settings/security/remove$#', [\RetroBB\Controllers\MfaController::class, 'removeCredential']);
+$r->post('#^/settings/security/regenerate$#', [\RetroBB\Controllers\MfaController::class, 'regenerateCodes']);
+$r->get('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyNewForm']);
+$r->post('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyAdd']);
 $r->get('#^/members/([^/]+)$#', [\RetroBB\Controllers\ProfileController::class, 'show']);
 $r->post('#^/members/(\d+)/warn$#', [\RetroBB\Controllers\ProfileController::class, 'warn']);
 $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::class, 'ban']);
 $r->post('#^/members/unban/(\d+)$#', [\RetroBB\Controllers\ProfileController::class, 'unban']);
 $r->get('#^/admin$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'index']);
+$r->get('#^/admin/maintenance$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'maintenancePage']);
 $r->get('#^/admin/settings$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'settingsPage']);
+$r->get('#^/admin/theme$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'themePage']);
+$r->post('#^/admin/theme/save$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveTheme']);
+$r->post('#^/admin/theme/reset/(classic|midnight|silver)$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetSkin']);
+$r->post('#^/admin/theme/reset-all$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetAll']);
 $r->get('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'featuresPage']);
 $r->post('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveFeatures']);
 $r->get('#^/admin/import$#', [\RetroBB\Controllers\ImportController::class, 'form']);
@@ -222,6 +239,7 @@ $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)/uninstall$#', [\RetroBB\Controllers\A
 $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class, 'test']);
 $r->post('#^/admin/import/run$#', [\RetroBB\Controllers\ImportController::class, 'run']);
 $r->get('#^/admin/spam$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'spamPage']);
+$r->get('#^/admin/security$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'securityPage']);
 $r->get('#^/admin/structure$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'structurePage']);
 $r->get('#^/admin/bans$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'bansPage']);
 $r->get('#^/admin/users$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'usersPage']);
@@ -238,6 +256,7 @@ $r->post('#^/admin/add-forum$#', [\RetroBB\Controllers\Admin\StructureAdminContr
 $r->post('#^/admin/add-category$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'addCategory']);
 $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'setGroup']);
 $r->post('#^/admin/user/(\d+)/super$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'superToggle']);
+$r->post('#^/admin/user/(\d+)/mfa-reset$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'mfaReset']);
 $r->post('#^/admin/category/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveCategory']);
 $r->get('#^/admin/category/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editCategoryForm']);
 $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameCategory']);

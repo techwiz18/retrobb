@@ -21,8 +21,10 @@ class ProfileController
         if ($page > $pages) {
             $page = $pages;
         }
+        $users = User::paginate($page, $perPage);
+        page_users('members', array_column($users, 'id'));
         View::render('profile/index', [
-            'users' => User::paginate($page, $perPage),
+            'users' => $users,
             'page' => $page,
             'pages' => $pages,
             'pageTitle' => 'Members — ' . board_name(),
@@ -119,7 +121,13 @@ class ProfileController
         Guard::requireModerator();
         Guard::csrf('/members');
         $unbannedId = \RetroBB\Models\Moderation::unban($banId, (int) \RetroBB\Core\Auth::user()['id'], (string) ($_POST['reason'] ?? ''));
-        $_SESSION['flash_ok'] = 'Ban lifted.';
+        if ($unbannedId < 0) {
+            $_SESSION['flash_error'] = 'Only super admins can lift staff bans.';
+        } elseif ($unbannedId > 0) {
+            $_SESSION['flash_ok'] = 'Ban lifted.';
+        } else {
+            $_SESSION['flash_error'] = 'That ban no longer exists.';
+        }
         // Land on the member profile: mods can see it, while /admin/bans
         // is admin-only (bouncing a mod there is a 403).
         $banUser = $unbannedId > 0 ? User::find($unbannedId) : null;
@@ -145,6 +153,9 @@ class ProfileController
         $user = User::find((int) $me['id']);
         $which = (string) ($_POST['form'] ?? 'profile');
         if ($which === 'password') {
+            // A stolen session must not replace the password; the factor is
+            // proven first (unenrolled members have nothing to prove).
+            MfaController::requireRecent('/settings/profile');
             if ((string) ($_POST['new'] ?? '') !== (string) ($_POST['new2'] ?? '')) {
                 \RetroBB\Core\View::render('profile/edit', ['edituser' => $user, 'pageTitle' => 'Edit profile', 'error' => 'New passwords do not match.']);
                 return;
@@ -155,6 +166,8 @@ class ProfileController
                 return;
             }
             \RetroBB\Core\Auth::rotate();
+            \RetroBB\Core\Auth::refresh(User::find((int) $me['id']));
+            \RetroBB\Models\RememberToken::clearCookie();
             $_SESSION['flash_ok'] = 'Password changed.';
             redirect(\RetroBB\Core\Slug::memberUrl($user));
         }
@@ -168,7 +181,12 @@ class ProfileController
             $_SESSION['flash_ok'] = 'Avatar updated.';
             redirect(\RetroBB\Core\Slug::memberUrl(User::find((int) $me['id'])));
         }
-        $res = User::updateProfile((int) $me['id'], trim((string) ($_POST['email'] ?? '')), (string) ($_POST['bio'] ?? ''));
+        $newEmail = trim((string) ($_POST['email'] ?? ''));
+        // Only a real email change needs the factor; a bio-only edit does not.
+        if ($newEmail !== (string) $user['email']) {
+            MfaController::requireRecent('/settings/profile');
+        }
+        $res = User::updateProfile((int) $me['id'], $newEmail, (string) ($_POST['bio'] ?? ''));
         if (!$res['ok']) {
             \RetroBB\Core\View::render('profile/edit', ['edituser' => $user, 'pageTitle' => 'Edit profile', 'error' => $res['error']]);
             return;

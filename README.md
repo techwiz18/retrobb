@@ -18,7 +18,7 @@ tracks what's left. Known gaps:
 
 - **Not built yet:** email verification (registration is only as gated as your
   CAPTCHA), maintenance mode, per-forum permissions, mass moderation actions,
-  soft (recoverable) deletions, sub-forums, and MFA.
+  soft (recoverable) deletions, and sub-forums.
 - **Mobile** responsiveness is a work in progress
   ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 - **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
@@ -45,9 +45,14 @@ tracks what's left. Known gaps:
   (a 760px layout — still improving, see [#1](https://github.com/techwiz18/retrobb/issues/1))
 - Alerts, mentions, reactions, and private messages (with drafts, trash,
   and reply threading) — every one toggleable board-wide in AdminCP → Features
+- Opt-in **Remember me** (30 days, sliding) for your own device; ordinary
+  sessions keep their configured idle and absolute limits
 - Real "new post" markers: per-user read tracking, not just recent activity
 - Search across titles and bodies; importers from phpBB and SMF
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
+- Two-step verification (MFA): authenticator apps with recovery codes, optional
+  passkeys, and an opt-in enforcement policy for staff — see
+  [docs/ops/mfa.md](docs/ops/mfa.md)
 - Registration spam protection: invisible honeypot, built-in human check,
   or plug in Cloudflare Turnstile / hCaptcha / reCAPTCHA
 - Moderation done right: reports + mod queue, warnings, temp/perm bans,
@@ -91,6 +96,10 @@ so copy it first.
 in your MySQL details (or set the `RETROBB_MYSQL_*` environment variables),
 then run `php bin/migrate.php --seed`.
 
+**Behind nginx or another reverse proxy?** See
+[docs/reverse-proxy.md](docs/reverse-proxy.md) for the trust model, the
+`trusted_proxy_ips` setting, and a worked nginx example.
+
 ---
 
 ## 🧭 First steps after installing
@@ -121,6 +130,40 @@ then run `php bin/migrate.php --seed`.
 
 ---
 
+## 🔐 Two-step verification (MFA)
+
+MFA is optional per member and off board-wide until you change the policy. An
+account can enroll an authenticator-app (TOTP) credential, keep ten single-use
+recovery codes, and optionally add passkeys. Sign-in is still password plus a
+factor; passkeys are a second factor, not passwordless sign-in.
+
+- **Enroll:** click your name → *Edit profile* → *Authenticator apps and
+  recovery codes* → **Add authenticator app**. Enter the shown key in your app
+  and confirm a live code. Ten recovery codes appear once — store them.
+- **Sign in:** enter your password, then a code from your app, a recovery code,
+  or an enrolled passkey. Five bad proofs in fifteen minutes pause the
+  challenge for fifteen minutes.
+- **Passkeys** need HTTPS or localhost as the **Board URL** (AdminCP →
+  Settings). On a plain-HTTP board the Security page says so and authenticator
+  apps keep working.
+- **Staff enforcement** is off by default. AdminCP → **Security** (super
+  admins) can require MFA for administrators or for all staff. An unenrolled
+  staffer is sent to their security page, kept off staff pages until they
+  enroll, and sees a reminder banner everywhere.
+- **Lost device?** Use a recovery code. With none left, a super admin uses
+  **Reset MFA** in AdminCP → Users — logged in the mod log and never against
+  their own account. A password reset never clears MFA.
+- **Upgrading?** A fresh install gets an `app_key` automatically. An existing
+  board must add one to `config.php` (or set `RETROBB_APP_KEY`) before anyone
+  can enroll; without it enrollment is refused and the rest of the board,
+  including password-only sign-in, is unaffected.
+- **Sole super admin?** Keep your recovery codes off the board: nobody can
+  reset your MFA for you.
+
+Setup, recovery and policy details: **[docs/ops/mfa.md](docs/ops/mfa.md)**.
+
+---
+
 ## ❓ FAQ
 
 **Is it really free?** Yes — MIT license. Use it, modify it, sell hosting for
@@ -139,13 +182,23 @@ covers the basics, but responsiveness is still being worked on — topic titles
 can run too wide on narrow screens
 ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 
+**Will members stay signed in?** Ordinary sessions last the configured idle
+window (30 minutes by default) and never longer than the absolute limit
+(7 days). Ticking **Remember me** keeps that one browser signed in for 30 days
+of activity, reissuing the cookie on each visit; the box is unchecked by
+default, so a shared computer is never remembered by accident. Signing out,
+changing the password, resetting it by email, or being banned revokes the
+remembered browsers. Reuse of a rotated cookie revokes them all. Sessions live
+in `storage/sessions`, so keep `storage/` writable by the web server.
+
 **How do I update?** Back up first (database dump + a copy of `config.php`),
 then delete everything **except** `config.php`, `storage/`, `plugins/`, and
 `public/avatars/` — your plugins, uploaded avatars, and stored data live in
 those. Upload the new release over what remains, then update the database:
-one click in AdminCP → Dashboard (“Database updates”), or `php bin/migrate.php`
+one click in AdminCP → Maintenance (“Database updates”), or `php bin/migrate.php`
 over SSH. Your posts, users, and settings stay put: migrations only ever add,
-and the settings seeder never overwrites.
+and the settings seeder never overwrites. The full backup, verification and
+rollback sequence is in [Upgrading an existing board](docs/ops/upgrade.md).
 
 **Something broke?** Check that `storage/` is writable by the web server, and
 look at the PHP error log. Still stuck?
@@ -166,14 +219,34 @@ retrobb/
   plugins/     Drop-in extensions
 ```
 
-**Plugins in 30 seconds** — add a folder in `plugins/` with `plugin.json` and
-`bootstrap.php`:
+**Plugins in 30 seconds** — add a folder in `plugins/` whose `plugin.json`
+declares an `id` equal to the folder name, plus a `bootstrap.php`:
+
+```json
+{
+  "id": "my-plugin",
+  "version": "0.1",
+  "description": "What it does",
+  "author": "you"
+}
+```
 
 ```php
 use RetroBB\Core\Hooks;
 Hooks::add_action('footer', fn() => print('Hello from my plugin!'));
 Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
+// Batch-preload per-user data once per page (contexts: home, forum, topic,
+// members, search, messages) before the rows render:
+Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
 ```
+
+`id` is required and must match the folder name exactly; a renamed copy fails
+validation instead of loading twice. New folders stay disabled until a super
+administrator enables them in AdminCP, and a valid plugin's migrations still
+run while it is disabled, so enabling takes effect immediately. Existing
+plugins stay enabled after the one-time database backfill. A manifest without
+a matching `id` (for example, one written for beta) now stages as disabled
+with a plain-language reason in AdminCP rather than loading.
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.
@@ -190,6 +263,13 @@ leaves your real boards alone; point the suites elsewhere with
 `RETROBB_TEST_BASE` (and `RETROBB_TEST_DB` for the DB-truth checks). CI
 (`.github/workflows/ci.yml`) runs the same suite plus PHP lint, the docs check,
 and the main/live branch invariant on every push and pull request.
+
+Every route is classified by who may reach it in the
+[route and authorization matrix](docs/security/route-matrix.md). A new route
+adds a row there and, when it changes state, a probe to
+`scripts/authzcheck.py` — the suite fails if a POST route has no probe. The
+1.0 surface was reviewed in the [1.0 security audit](docs/security/audit-1.0.md):
+scope, findings with status, residual risk and the go/no-go decision.
 
 ---
 
@@ -211,12 +291,18 @@ Plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod queue,
 mobile finish (360px, last-post cells), and the audit hardening below.
 Drop-in upgrade — run the database updates from AdminCP after uploading.
 
+The next pre-release adds two-step verification (MFA): authenticator apps,
+recovery codes, optional passkeys, step-up on sensitive changes, and the
+off/admins/staff staff policy. Existing boards need an app_key before
+enrollment (the installer supplies one on fresh installs); see
+[docs/ops/mfa.md](docs/ops/mfa.md).
+
 **Planned**
 
 - **v0.6** — moderation remainder (per-forum permissions, mass actions, soft
-  deletions, MFA via TOTP, email verification, maintenance mode) plus structure
-  and look: sub-forums, appearance customization beyond the shipped skins,
-  more visual breakup, optional homepage link in the nav
+  deletions, email verification, maintenance mode) plus structure and look:
+  sub-forums, appearance customization beyond the shipped skins, more visual
+  breakup, optional homepage link in the nav
 - **v0.7** — platform: plugin directory, API, translations, post signatures
 - **v1.0** — the stable, masses-ready release 🎉
 

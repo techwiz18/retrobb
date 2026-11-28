@@ -13,7 +13,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
 <?php if (!empty($canonical)): ?><link rel="canonical" href="<?= e($canonical) ?>"><?php endif; ?>
 <meta property="og:title" content="<?= e($title) ?>">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="<?= e(url('/assets/style-retro.css') . '?v=' . (int) @filemtime(dirname(__DIR__) . '/public/assets/style-retro.css')) ?>">
+<link rel="stylesheet" href="<?= e(url('/assets/style-retro.css') . '?v=' . (int) @filemtime(dirname(__DIR__) . '/public/assets/style-retro.css')) ?>"><?= \RetroBB\Core\Theme::overrideStyle() ?>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='4' width='26' height='25' rx='2' fill='%233A6EA5'/%3E%3Crect x='9' y='4' width='14' height='9' fill='%23c9d2e4'/%3E%3Crect x='19' y='4' width='4' height='9' fill='%23232c40'/%3E%3Crect x='6' y='17' width='20' height='9' rx='1' fill='%23f4f6fb'/%3E%3Crect x='9' y='20' width='14' height='2' fill='%2398a5b3'/%3E%3C/svg%3E">
 <?php \RetroBB\Core\Hooks::do_action('head'); ?>
 <?php $avaCol = (function () { try { $l = avatar_limits(); return max(170, min((int) $l['width'] + 20, 320)); } catch (\Throwable) { return 170; } })(); ?>
@@ -25,7 +25,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
 <div class="page-wrap">
   <?php if (\RetroBB\Core\Hooks::apply_filters('show_default_header', true)): ?>
   <div class="topbar">
-    <div class="logo"><a href="<?= e(url('/')) ?>"><svg class="floppy" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="25" rx="2" fill="#3A6EA5"/><rect x="9" y="4" width="14" height="9" fill="#c9d2e4"/><rect x="19" y="4" width="4" height="9" fill="#232c40"/><rect x="6" y="17" width="20" height="9" rx="1" fill="#f4f6fb"/><rect x="9" y="20" width="14" height="2" fill="#98a5b3"/></svg> <?= e(board_name()) ?></a> <span class="tagline"><?= e(setting('board_tagline', '')) ?></span></div>
+    <div class="logo"><a href="<?= e(url('/')) ?>"><?php if (($logoSrc = board_logo_url()) !== ''): ?><img src="<?= e($logoSrc) ?>" alt="<?= e(board_name()) ?>" style="height:22px;vertical-align:-4px"><?php else: ?><svg class="floppy" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="25" rx="2" fill="#3A6EA5"/><rect x="9" y="4" width="14" height="9" fill="#c9d2e4"/><rect x="19" y="4" width="4" height="9" fill="#232c40"/><rect x="6" y="17" width="20" height="9" rx="1" fill="#f4f6fb"/><rect x="9" y="20" width="14" height="2" fill="#98a5b3"/></svg><?php endif; ?> <?= e(board_name()) ?></a> <span class="tagline"><?= e(setting('board_tagline', '')) ?></span></div>
     <div class="userbox">
       <?php if ($user): ?>
         <?php $showAlerts = feature('alerts'); $showPms = feature('pms'); ?>
@@ -53,7 +53,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
             // double-submit token (Csrf::anonField) because guests get no session.
             // The current value stays a label. ?>
       <?php if (feature('skin_selector')): ?>Skin:
-        <?php $curSkin = skin(); foreach (['classic' => 'Classic', 'midnight' => 'Midnight', 'silver' => 'Silver'] as $sk => $label): ?><?php if ($sk === $curSkin): ?><b class="on"><?= $label ?></b><?php else: ?><form method="post" action="<?= e(url('/skin/' . $sk)) ?>" class="switchform"><?= \RetroBB\Core\Csrf::anonField() ?><button class="switchbtn" type="submit"><?= $label ?></button></form><?php endif; ?> <?php endforeach; ?>
+        <?php $curSkin = skin(); foreach (skin_labels() as $sk => $label): ?><?php if ($sk === $curSkin): ?><b class="on"><?= e($label) ?></b><?php else: ?><form method="post" action="<?= e(url('/skin/' . $sk)) ?>" class="switchform"><?= \RetroBB\Core\Csrf::anonField() ?><button class="switchbtn" type="submit"><?= e($label) ?></button></form><?php endif; ?> <?php endforeach; ?>
       <?php endif; ?>
       <?php if (feature('skin_selector') && count($allowedThemes) > 1): ?> · <?php endif; ?>
       <?php if (count($allowedThemes) > 1): ?>Theme:
@@ -67,6 +67,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
   <?php if (!empty($_SESSION['flash_error'])): ?><div class="flash-error"><?= e($_SESSION['flash_error']); unset($_SESSION['flash_error']); ?></div><?php endif; ?>
   <?php if (!empty($_SESSION['flash_ok'])): ?><div class="flash-ok"><?= e($_SESSION['flash_ok']); unset($_SESSION['flash_ok']); ?></div><?php endif; ?>
   <?php if ($user && ($wc = \RetroBB\Models\Moderation::warningCount((int) $user['id'])) > 0): ?><div class="flash-error">⚠ You have <?= $wc ?> warning<?= $wc === 1 ? '' : 's' ?> on record. <a href="<?= e(\RetroBB\Core\Slug::memberUrl($user)) ?>">View your profile</a> for details.</div><?php endif; ?>
+  <?php if (\RetroBB\Models\Mfa::enrollmentRequired($user)): ?><div class="flash-error">Two-step verification is required for staff. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep your staff access.</div><?php endif; ?>
 
   <main><?= $content ?></main>
 

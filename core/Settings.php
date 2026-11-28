@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace RetroBB\Core;
 
+require_once __DIR__ . '/Theme.php';
+
 /**
  * One definition per setting (issue #44): the default a fresh board seeds
  * plus the coercion/validation every reader and writer shares. Adding a
@@ -17,7 +19,7 @@ final class Settings
 {
     public const DEFS = [
         'board_name' => ['page' => 'settings', 'default' => 'RetroBB', 'text' => 80],
-        'board_tagline' => ['page' => 'settings', 'default' => 'An old-school forum for the modern web', 'text' => 200],
+        'board_tagline' => ['page' => 'theme', 'default' => 'An old-school forum for the modern web', 'text' => 200],
         'board_url' => ['page' => 'settings', 'default' => '', 'url' => true],
         'default_skin' => ['page' => 'features', 'default' => 'classic', 'enum' => ['classic', 'midnight', 'silver']],
         'default_theme' => ['page' => 'features', 'default' => 'auto', 'enum' => ['light', 'dark', 'auto']],
@@ -43,6 +45,16 @@ final class Settings
         'theme_light' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_dark' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_auto' => ['page' => 'features', 'default' => '1', 'bool' => true],
+        'mfa_policy' => ['page' => 'security', 'default' => 'off', 'enum' => ['off', 'admins', 'staff']],
+        'theme_overrides' => ['page' => 'theme', 'default' => '', 'theme_doc' => true],
+        'skin_label_classic' => ['page' => 'theme', 'default' => '', 'text' => 24],
+        'skin_label_midnight' => ['page' => 'theme', 'default' => '', 'text' => 24],
+        'skin_label_silver' => ['page' => 'theme', 'default' => '', 'text' => 24],
+        'board_logo' => ['page' => 'theme', 'default' => '', 'text' => 100],
+        // Internal regime marker (issue #28): the plugin backfill in
+        // bin/migrate.php sets it, so every migrated board has "1". No AdminCP
+        // page owns it, so the settings forms can never write it.
+        'plugins_backfill_done' => ['default' => '1'],
     ];
 
     /** Keys one AdminCP page owns: the only rows its form may write. */
@@ -88,6 +100,14 @@ final class Settings
         }
         if (isset($def['enum'])) {
             return in_array($raw, $def['enum'], true) ? $raw : null;
+        }
+        if (!empty($def['theme_doc'])) {
+            // Only a validated override document may be stored — never raw text.
+            if ($raw === '') {
+                return '';
+            }
+            $doc = Theme::parse($raw);
+            return $doc === null ? null : Theme::encode($doc);
         }
         if (isset($def['text'])) {
             return mb_substr($raw, 0, $def['text']);

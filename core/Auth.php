@@ -5,6 +5,9 @@ namespace RetroBB\Core;
 
 class Auth
 {
+    /** How long a password-verified, factor-pending sign-in may wait. */
+    public const MFA_PENDING_TTL = 300;
+
     /**
      * Start the session. With $create=false (lazy mode) no session or cookie
      * is created for first-time guests — the session only resumes when the
@@ -18,20 +21,44 @@ class Auth
         if (!$create && empty($_COOKIE[session_name()])) {
             return false;
         }
+        self::configureSession();
         // Harden the session cookie (no JS access, same-site only).
         // Path follows the install: subpath boards scope it to the prefix.
         // Secure goes on automatically under HTTPS (never force it: plain-HTTP
         // dev installs would silently lose their sessions).
-        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
         session_set_cookie_params([
             'lifetime' => 0,
             'path' => \base_path() ?: '/',
             'httponly' => true,
             'samesite' => 'Lax',
-            'secure' => $https,
+            'secure' => \request_is_https(),
         ]);
         session_start();
         return true;
+    }
+
+    /**
+     * Point PHP's file handler at a board-owned directory outside the web
+     * root and align the GC lifetime with the absolute session limit, so a
+     * host's stock collector (often 24 minutes) cannot delete a live session
+     * before the idle window. Hosts that forbid it keep the current defaults.
+     */
+    private static function configureSession(): void
+    {
+        [, $abs] = self::sessionLimits();
+        $dir = dirname(__DIR__) . '/storage/sessions';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+        if (is_dir($dir) && is_writable($dir)) {
+            @ini_set('session.save_path', $dir);
+        }
+        // Reject session ids the app did not mint, and never accept one from
+        // the URL. Both are PHP defaults on hardened hosts, not every host.
+        @ini_set('session.use_strict_mode', '1');
+        @ini_set('session.use_only_cookies', '1');
+        // 0 disables the absolute limit: keep files until the app decides.
+        @ini_set('session.gc_maxlifetime', (string) ($abs > 0 ? $abs : 2147483647));
     }
 
     public static function user(): ?array
@@ -68,6 +95,11 @@ class Auth
         // Start both clocks here: validateSession() enforces them from now on.
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
+        $_SESSION['credential'] = self::credential($user);
+        unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
+            $_SESSION['webauthn_challenge']);
+        // A new sign-in has not proven a factor yet; the challenge marks it.
+        unset($_SESSION['mfa_recent_at']);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -77,13 +109,38 @@ class Auth
             'is_super' => (int) ($user['is_super'] ?? 0),
             'super_known' => array_key_exists('is_super', $user),
         ];
+        // An MFA reset bumps the account epoch; validateSession() signs out a
+        // session whose epoch no longer matches the live row.
+        $_SESSION['mfa_epoch'] = (int) ($user['mfa_epoch'] ?? 0);
     }
 
-    public static function logout(): void
+    /** $forgetDevice also deletes the presented remember-me token (sign-out, ban). */
+    public static function logout(bool $forgetDevice = false): void
     {
         self::startSession();
-        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at']);
+        if ($forgetDevice) {
+            \RetroBB\Models\RememberToken::revokePresented();
+        }
+        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential'],
+            $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'],
+            $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch']);
         session_regenerate_id(true);
+    }
+
+    /**
+     * Record that a factor was just proven (sign-in challenge or step-up).
+     * The step-up window is measured from here.
+     */
+    public static function markMfaRecent(): void
+    {
+        self::startSession();
+        $_SESSION['mfa_recent_at'] = time();
+    }
+
+    /** Unix time of the last factor proof in this session, or 0. */
+    public static function mfaRecentAt(): int
+    {
+        return self::startSession(false) ? (int) ($_SESSION['mfa_recent_at'] ?? 0) : 0;
     }
 
     /** New session id, same data: call after privilege changes (password change). */
@@ -133,6 +190,34 @@ class Auth
             $_SESSION['user']['username'] = $freshUser['username'];
             $_SESSION['user']['is_super'] = (int) ($freshUser['is_super'] ?? 0);
             $_SESSION['user']['super_known'] = array_key_exists('is_super', $freshUser);
+            if (array_key_exists('password_hash', $freshUser)) {
+                $_SESSION['credential'] = self::credential($freshUser);
+            }
+        }
+    }
+
+    /** Fingerprint of the credential the session was minted with. */
+    private static function credential(array $user): string
+    {
+        return hash('sha256', (string) ($user['password_hash'] ?? ''));
+    }
+
+    /**
+     * Drop a half-finished sign-in unless this request is the challenge
+     * itself. A pending user is never signed in, and any other navigation
+     * (or waiting past the TTL) ends the attempt.
+     */
+    private static function expireMfaPending(): void
+    {
+        $pending = $_SESSION['mfa_pending'];
+        $path = Router::currentPath();
+        $onChallenge = $path === '/login/mfa' || Router::stripBase($path) === '/login/mfa';
+        // Browsers fetch the favicon in the background, not as a navigation.
+        $background = $path === '/favicon.ico' || Router::stripBase($path) === '/favicon.ico';
+        if (!is_array($pending) || !isset($pending['uid'], $pending['at'])
+            || time() - (int) $pending['at'] > self::MFA_PENDING_TTL
+            || (!$onChallenge && !$background)) {
+            unset($_SESSION['mfa_pending']);
         }
     }
 
@@ -143,11 +228,24 @@ class Auth
      */
     public static function validateSession(): void
     {
+        // No session at all (or a guest session) but a remember-me cookie:
+        // restore a fresh ordinary session. Login is the only code that sets
+        // the user, so a token can only ever carry fully authenticated trust.
+        if (session_status() === PHP_SESSION_NONE && empty($_COOKIE[session_name()])) {
+            if (empty($_COOKIE[\RetroBB\Models\RememberToken::COOKIE]) || !self::rememberResume()) {
+                return;
+            }
+        }
         if (!self::startSession(false)) {
             return;
         }
+        if (!empty($_SESSION['mfa_pending'])) {
+            self::expireMfaPending();
+        }
         if (empty($_SESSION['user'])) {
-            return;
+            if (empty($_COOKIE[\RetroBB\Models\RememberToken::COOKIE]) || !self::rememberResume()) {
+                return;
+            }
         }
         $now = time();
         // Sessions minted before limits existed adopt the clock once, then
@@ -161,6 +259,12 @@ class Auth
         $seen = (int) ($_SESSION['seen_at'] ?? $started);
         if (($absLimit > 0 && $now - $started > $absLimit)
             || ($idleLimit > 0 && $now - $seen > $idleLimit)) {
+            // A remembered browser survives the ordinary limits: the token
+            // mints a fresh session and both clocks restart. Everyone else
+            // keeps today's sign-out.
+            if (self::rememberResume()) {
+                return;
+            }
             self::logout();
             $_SESSION['flash_error'] = 'Your session expired. Please log in again.';
             return;
@@ -173,7 +277,26 @@ class Auth
             return;
         }
         if (!$fresh) {
+            self::logout(true);
+            return;
+        }
+        // A password change or reset must evict every other ordinary session.
+        // Sessions minted before this fingerprint existed adopt it once, so an
+        // upgrade does not sign everyone out.
+        $credential = self::credential($fresh);
+        if (!isset($_SESSION['credential'])) {
+            $_SESSION['credential'] = $credential;
+        } elseif (!hash_equals($_SESSION['credential'], $credential)) {
+            self::logout(true);
+            $_SESSION['flash_error'] = 'Your password changed. Please log in again.';
+            return;
+        }
+        // An MFA reset bumped the account epoch: a session minted before it is
+        // dead even if the cookie survived. Pre-migration rows/sessions both
+        // read as 0, so existing sign-ins are unaffected.
+        if ((int) ($fresh['mfa_epoch'] ?? 0) !== (int) ($_SESSION['mfa_epoch'] ?? 0)) {
             self::logout();
+            $_SESSION['flash_error'] = 'Your security settings changed. Please log in again.';
             return;
         }
         $_SESSION['user']['username'] = $fresh['username'];
@@ -186,10 +309,40 @@ class Auth
             $ban = null;
         }
         if ($ban) {
-            self::logout();
+            \RetroBB\Models\RememberToken::revokeAll($id);
+            self::logout(true);
             $_SESSION['flash_error'] = 'Your account has been banned'
                 . (!empty($ban['expires_at']) ? ' until ' . $ban['expires_at'] : ' permanently')
                 . '. Reason: ' . $ban['reason'];
         }
+    }
+
+    /**
+     * Restore a fully authenticated session from the remember-me token.
+     * Revalidates the account at the same trust level as a password sign-in:
+     * missing/banned owners are refused and their tokens revoked.
+     */
+    private static function rememberResume(): bool
+    {
+        $id = \RetroBB\Models\RememberToken::resume();
+        if ($id === null || $id <= 0) {
+            return false;
+        }
+        try {
+            $user = \RetroBB\Models\User::find($id);
+            $ban = \RetroBB\Models\Moderation::activeBan($id);
+        } catch (\Throwable) {
+            \RetroBB\Models\RememberToken::clearCookie();
+            return false;
+        }
+        if (!$user || $ban) {
+            \RetroBB\Models\RememberToken::revokeAll($id);
+            \RetroBB\Models\RememberToken::clearCookie();
+            return false;
+        }
+        // login() snapshots group and super status from the live row and
+        // starts both clocks; no factor state is cached in the token.
+        self::login($user);
+        return true;
     }
 }

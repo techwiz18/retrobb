@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli' && !defined('RETROBB_INTERNAL_MIGRATE')) {
 $root = dirname(__DIR__);
 require_once $root . '/core/Db.php';
 require_once $root . '/core/Settings.php';
+require_once $root . '/core/Plugins.php';
 
 use RetroBB\Core\Db;
 
@@ -50,13 +51,23 @@ foreach ($migrations as $file) {
     $applySqlFile($file);
 }
 
+// One-time plugin default flip (issue #28): run the backfill before anything
+// seeds or reads the marker, so an upgraded board keeps every currently
+// installed plugin enabled. Directories added after this run stage disabled.
+\RetroBB\Core\Plugins::backfill();
+
 // Plugin migrations (issue #20): plugins/<name>/migrations/*.sql, tracked
-// per-plugin in plugin_migrations so each file runs once. Covers every
+// per-plugin in plugin_migrations so each file runs once. Covers every valid
 // plugin dir present (not just enabled ones) so enabling later never meets
-// missing tables. Runs inside the same migrator, so AdminCP database updates
-// and the installer pick plugin tables up with no extra step.
+// missing tables. Invalid dirs are skipped entirely (issue #28). Runs inside
+// the same migrator, so AdminCP database updates and the installer pick
+// plugin tables up with no extra step.
 $pfiles = glob($root . '/plugins/*/migrations/*.sql') ?: [];
 sort($pfiles);
+$pfiles = array_values(array_filter(
+    $pfiles,
+    fn(string $file): bool => \RetroBB\Core\Plugins::inspect(dirname($file, 2))['valid']
+));
 if ($pfiles !== []) {
     $applied = [];
     foreach ($pdo->query('SELECT `plugin`, `file` FROM plugin_migrations')->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -115,7 +126,7 @@ foreach ($defaults as $k => $v) {
 //   are UTF-8 and survive the trip byte-identical.
 try {
     $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
-    $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets'];
+    $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes'];
     $nonMb4 = $pdo->query(
         "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=" . $pdo->quote($dbName)
     )->fetchAll(PDO::FETCH_ASSOC);

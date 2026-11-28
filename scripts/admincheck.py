@@ -1,16 +1,11 @@
-import os, re, subprocess, sys, urllib.request, urllib.parse, http.cookiejar
+import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BASE as base, session, login, csrf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
-cj = http.cookiejar.CookieJar()
-op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-
-html = op.open(base + '/login').read().decode()
-tok = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-op.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
-    {'csrf': tok, 'login': 'admin', 'password': 'admin123', 'next': '/'}).encode()))
+op = session()
+login(op, 'admin', 'admin123')
 
 check('dashboard renders', 'Dashboard' in op.open(base + '/admin').read().decode())
 struct = op.open(base + '/admin/structure').read().decode()
@@ -21,9 +16,6 @@ check('modlog page renders', 'Mod log' in op.open(base + '/admin/modlog').read()
 check('bans page renders', 'Bans' in op.open(base + '/admin/bans').read().decode())
 
 # --- settings registry contract (issue #45) ------------------------------
-def csrf(html):
-    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-
 def field(html, name):
     m = re.search(r'name="%s"[^>]*value="([^"]*)"' % re.escape(name), html)
     return m.group(1) if m else None
@@ -47,7 +39,7 @@ def selected(html, name):
 
 prior_src = op.open(base + '/admin/settings').read().decode()
 PRIOR = {k: field(prior_src, k) for k in
-         ('board_name', 'board_tagline', 'posts_per_page',
+         ('board_name', 'posts_per_page',
           'flood_seconds', 'edit_window_mins', 'delete_window_mins')}
 PRIOR_PROVIDER = selected(op.open(base + '/admin/spam').read().decode(), 'captcha_provider')
 PRIOR_FEATURES = op.open(base + '/admin/features').read().decode()
@@ -72,9 +64,8 @@ check('features save cannot alter the board name', settings_field('board_name') 
 # the captured values go back at the end of the suite.
 
 # Validation comes from the definition: clamps, truncation, allowlists.
-save_settings({'return': 'settings', 'posts_per_page': '9999', 'board_tagline': 'x' * 250})
+save_settings({'return': 'settings', 'posts_per_page': '9999'})
 check('settings save clamps through the registry', settings_field('posts_per_page') == '50', settings_field('posts_per_page'))
-check('settings save truncates through the registry', len(settings_field('board_tagline') or '') == 200, len(settings_field('board_tagline') or ''))
 # Existing boards keep a value above an hour (the old code had no upper bound).
 save_settings({'return': 'settings', 'flood_seconds': '7200', 'edit_window_mins': '7200', 'delete_window_mins': '7200'})
 windows = [settings_field(k) for k in ('flood_seconds', 'edit_window_mins', 'delete_window_mins')]
@@ -90,6 +81,230 @@ check('spam save rejects a provider outside the registry allowlist',
 save_settings(dict(PRIOR, **{'return': 'settings'}))
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': PRIOR_PROVIDER})
 submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
+# --- theme customization contract (issue #15) ----------------------------
+# Tagline is edited on the theme page now; capture it there and restore below.
+theme_src = op.open(base + '/admin/theme').read().decode()
+prior_tagline = field(theme_src, 'board_tagline') or ''
+
+def post_theme(fields):
+    page = op.open(base + '/admin/theme').read().decode()
+    data = dict(fields, csrf=csrf(page))
+    try:
+        return op.open(urllib.request.Request(base + '/admin/theme/save',
+            data=urllib.parse.urlencode(data).encode())).read().decode(), 200
+    except urllib.error.HTTPError as e:
+        return '', e.code
+
+def reset_theme(path):
+    page = op.open(base + '/admin/theme').read().decode()
+    op.open(urllib.request.Request(base + path, data=urllib.parse.urlencode({'csrf': csrf(page)}).encode()))
+
+post_theme({'skin': 'classic', 'mode': 'light', 'board_name': 'HIJACKED_15',
+            'tok[classic][light][bg]': '#112233', 'label[classic]': 'X' * 40})
+home_now = op.open(base + '/').read().decode()
+check('theme save writes only its own keys', 'HIJACKED_15' not in home_now)
+check('unknown token names never persist through the page form',
+      '--bg:#112233' in home_now and '--evil' not in home_now)
+lab = field(op.open(base + '/admin/theme').read().decode(), 'label[classic]')
+check('skin labels truncate to the registry maximum', lab is not None and len(lab) <= 24, lab)
+
+# The override setting is never stored as unvalidated text: coerce accepts
+# only the strict colour-grammar document (canonical, lowercased) or null.
+php = r'''
+require "/app/core/Settings.php";
+$cases = [
+  ["", ""],
+  ['{"classic":{"light":{"bg":"#DFE6F0"}}}', '{"classic":{"light":{"bg":"#dfe6f0"}}}'],
+  ['{"classic":{"light":{"bg":"#abc"}}}', '{"classic":{"light":{"bg":"#abc"}}}'],
+  ['{"classic":{"light":{"bg":"url(#fff)"}}}', null],
+  ['{"classic":{"light":{"bg":"#fff}"}}}', null],
+  ['{"classic":{"light":{"bg":"expression(#fff)"}}}', null],
+  ['{"classic":{"light":{"bg":"red"}}}', null],
+  ['{"classic":{"light":{"bg":"' . str_repeat('#a', 40) . '"}}}', null],
+  ['{"classic":{"light":{"evil":"#fff"}}}', null],
+  ['{"nope":{"light":{"bg":"#fff"}}}', null],
+  ['{"classic":{"nope":{"bg":"#fff"}}}', null],
+  ["garbage", null],
+  ['{"classic":{"light":{"bg":"#fff"}},"midnightX":{}}', null],
+];
+$bad = 0;
+foreach ($cases as [$in, $want]) {
+  $got = \RetroBB\Core\Settings::coerce('theme_overrides', $in);
+  if ($got !== $want) {
+    $bad++;
+    fwrite(STDERR, "coerce(" . $in . ") = " . var_export($got, true) . " want " . var_export($want, true) . "\n");
+  }
+}
+exit($bad ? 1 : 0);
+'''
+r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/app',
+                    'retrobb-php', 'php', '-r', php],
+                   capture_output=True, text=True)
+check('theme_overrides registry validation is strict', r.returncode == 0,
+      (r.stdout + r.stderr).strip()[:200])
+
+# A non-super admin POST gets 403 (the promoted member, per the fixture note).
+submit('/admin/users', '/admin/user/3/group', {'group': 'admin'})
+member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+lp = member.open(base + '/login').read().decode()
+member.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
+    {'csrf': csrf(lp), 'login': 'dialup_dan', 'password': 'password123'}).encode()))
+def try_post(opener, path, fields):
+    try:
+        opener.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(fields).encode())).read()
+        return 200
+    except urllib.error.HTTPError as e:
+        return e.code
+
+c = try_post(member, '/admin/theme/save',
+             {'skin': 'classic', 'mode': 'light', 'tok[classic][light][bg]': '#101010'})
+check('non-super admin POST to theme save gets 403', c == 403, c)
+c = try_post(member, '/admin/theme/reset-all', {})
+check('non-super admin POST to theme reset gets 403', c == 403, c)
+c = try_post(member, '/admin/theme/reset/classic', {})
+check('non-super admin POST to per-skin reset gets 403', c == 403, c)
+check('theme page is hidden from the non-super nav',
+      '/admin/theme' not in member.open(base + '/admin').read().decode())
+
+# Maintenance is super-only: page, both POST actions, and the nav/card entry.
+def try_get(opener, path):
+    try:
+        opener.open(base + path).read()
+        return 200
+    except urllib.error.HTTPError as e:
+        return e.code
+
+check('non-super admin blocked from the maintenance page',
+      try_get(member, '/admin/maintenance') == 403)
+check('non-super admin cannot run database updates',
+      try_post(member, '/admin/migrate', {}) == 403)
+check('non-super admin cannot rebuild content',
+      try_post(member, '/admin/repair-html', {'op': 'run'}) == 403)
+check('maintenance entry is hidden from the non-super dashboard and nav',
+      '/admin/maintenance' not in member.open(base + '/admin').read().decode())
+submit('/admin/users', '/admin/user/3/group', {'group': 'member'})
+
+# --- AdminCP Maintenance area (issue #16) --------------------------------
+# The dashboard keeps one link; the ops forms and their result flags live on
+# the super-only Maintenance page.
+maint = op.open(base + '/admin/maintenance').read().decode()
+check('maintenance page renders', 'AdminCP — Maintenance' in maint)
+check('maintenance page has the database-updates card', 'Run database updates' in maint)
+check('maintenance page has the rebuild card', 'Rebuild post/PM HTML' in maint)
+check('rebuild copy says it is on demand only',
+      'after a renderer or formatter change' in maint and 'not a routine action' in maint)
+check('rebuild offers preview and run submits',
+      'name="op" value="preview"' in maint and 'name="op" value="run"' in maint)
+check('maintenance nav entry is active',
+      re.search(r'<a href="[^"]*/admin/maintenance" class="on">Maintenance</a>', maint) is not None)
+check('maintenance page posts to the existing ops actions',
+      '/admin/migrate' in maint and '/admin/repair-html' in maint)
+dash = op.open(base + '/admin').read().decode()
+cards = [c for c in re.findall(r'<a class="dash-card" href="([^"]*)"', dash)
+         if c.endswith('/admin/maintenance')]
+check('dashboard keeps exactly one Maintenance card', len(cards) == 1, cards)
+check('dashboard has no inline ops forms or targets',
+      '/admin/migrate' not in dash and '/admin/repair-html' not in dash)
+check('database-updates result renders on the maintenance page',
+      'Database updates ran clean'
+      in op.open(base + '/admin/maintenance?migrated=1').read().decode())
+
+def sql(q):
+    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
+                       cwd=ROOT,
+                       env=dict(os.environ,
+                                RETROBB_TEST_DB=os.environ.get('RETROBB_TEST_DB', 'retrobb_test')))
+    return r.stdout.strip()
+
+mmark = 'maintcheck-%d' % os.getpid()
+sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) VALUES "
+    "(1,1,'NEW-RENDER %s','<p>OLD-RENDER %s</p>',NOW())" % (mmark, mmark))
+mid = int(sql("SELECT id FROM posts WHERE body_bbcode='NEW-RENDER %s' ORDER BY id DESC LIMIT 1" % mmark))
+check('maintenance fixture inserted', mid > 0)
+try:
+    original = sql('SELECT body_html FROM posts WHERE id=%d' % mid)
+    preview = submit('/admin/maintenance', '/admin/repair-html', {'op': 'preview'})
+    low = preview.lower()
+    check('preview reports scanned/would-rebuild/skipped/conflicted/failed counts',
+          all(k in low for k in ('scanned', 'would rebuild', 'skipped', 'conflicted', 'failed')))
+    check('preview says nothing was written', 'nothing was written' in low)
+    check('preview writes nothing',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid) == original)
+    check('preview leaves the resume state alone',
+          'Continue rebuild' not in op.open(base + '/admin/maintenance').read().decode())
+
+    first = submit('/admin/maintenance', '/admin/repair-html', {'op': 'run', 'scan': '1'})
+    check('bounded run stops with the resume prompt',
+          'run again to continue' in first.lower(), first[-200:])
+    page = op.open(base + '/admin/maintenance').read().decode()
+    check('bounded run stores the resume cursor',
+          'Continue rebuild' in page and 'rebuild is in progress' in page.lower())
+    second = submit('/admin/maintenance', '/admin/repair-html', {'op': 'run', 'scan': '2'})
+    check('second run resumes after the stored cursor',
+          'scanned 2' in second.lower(), second[-200:])
+    final = submit('/admin/maintenance', '/admin/repair-html', {'op': 'run', 'scan': '50000'})
+    check('final run reports completion without a resume prompt',
+          'run again to continue' not in final.lower())
+    check('final run clears the resume cursor',
+          'Continue rebuild' not in op.open(base + '/admin/maintenance').read().decode())
+    check('rebuild re-renders rows the suspicious-only scan skipped',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid) == '<p>NEW-RENDER ' + mmark + '</p>',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid)[:100])
+
+    # A stale token refuses through the shared page, keeps the chosen action,
+    # and writes nothing (DB truth).
+    def post_stale(path, fields):
+        return op.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(dict(fields, csrf='stale')).encode())).read().decode()
+
+    sql("UPDATE posts SET body_html='<p>OLD-RENDER %s</p>' WHERE id=%d" % (mmark, mid))
+    stale_before = sql('SELECT body_html FROM posts WHERE id=%d' % mid)
+    refused = post_stale('/admin/repair-html', {'op': 'run', 'scan': '1'})
+    check('stale CSRF on rebuild refuses with a message', 'session expired' in refused.lower())
+    check('stale CSRF on rebuild preserves the chosen action and bound',
+          'name="op"' in refused and 'value="run"' in refused and 'name="scan"' in refused)
+    check('stale CSRF on rebuild writes nothing',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid) == stale_before)
+    check('stale CSRF on rebuild sets no resume cursor',
+          'Continue rebuild' not in op.open(base + '/admin/maintenance').read().decode())
+    before_log = sql("SELECT COUNT(*) FROM modlog WHERE action='migrate'")
+    refused = post_stale('/admin/migrate', {})
+    check('stale CSRF on database updates refuses with a message',
+          'session expired' in refused.lower())
+    check('stale CSRF on database updates writes nothing',
+          sql("SELECT COUNT(*) FROM modlog WHERE action='migrate'") == before_log)
+
+    guest = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    check('guest gets the shared 403 page for maintenance',
+          try_get(guest, '/admin/maintenance') == 403)
+    check('guest cannot post maintenance actions',
+          try_post(guest, '/admin/migrate', {}) == 403
+          and try_post(guest, '/admin/repair-html', {'op': 'run'}) == 403)
+finally:
+    sql('DELETE FROM posts WHERE id=%d' % mid)
+
+# A stale CSRF token saves nothing.
+def theme_post_raw(fields):
+    try:
+        return op.open(urllib.request.Request(base + '/admin/theme/save',
+            data=urllib.parse.urlencode(fields).encode())).read().decode()
+    except urllib.error.HTTPError as e:
+        return e.read().decode()
+
+refused = theme_post_raw({'csrf': 'stale', 'skin': 'classic', 'mode': 'light',
+                          'tok[classic][light][bg]': '#0bad0d'})
+check('stale CSRF on theme save refuses with a message', 'session expired' in refused.lower())
+check('stale CSRF on theme save saves nothing',
+      '--bg:#0bad0d' not in op.open(base + '/').read().decode())
+
+# Leave the board shipped: clear theme state, put the tagline back.
+reset_theme('/admin/theme/reset-all')
+post_theme({'skin': 'classic', 'mode': 'light', 'board_tagline': prior_tagline})
+check('theme state cleared for the next suite',
+      '--bg:' not in op.open(base + '/').read().decode())
+
 # --- shared refusal seam (issue #36) -------------------------------------
 # A stale token must render the board's own page with a message, not bounce
 # to the dashboard and lose what was typed.
@@ -179,14 +394,15 @@ EXPECTED = {
         'renameForum', 'deleteForum',
     },
     'Admin\\UsersAdminController': {
-        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban',
+        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
     },
     'Admin\\PluginsAdminController': {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',
     },
     'Admin\\MaintenanceAdminController': {
-        'index', 'settingsPage', 'featuresPage', 'spamPage', 'saveSettings',
-        'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
+        'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
+        'securityPage', 'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml',
+        'runMigrate', 'themePage', 'saveTheme', 'resetSkin', 'resetAll',
     },
 }
 
