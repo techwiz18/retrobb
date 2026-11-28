@@ -1,6 +1,24 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Added
+- `page_users` action (issue #23): fires once per page render, after the
+  page's collections load and before the view, with the page context
+  (`home`, `forum`, `topic`, `members`, `search`, `messages`) and the
+  distinct, guest-free user ids that page will display — so plugins can
+  batch-preload per-user data in one query instead of per row. Additive;
+  existing per-row hooks (`post_username_html`, `postbit_user`) are
+  unchanged. Documented in `plugins/hello-world/bootstrap.php`; covered by
+  the `hookcheck` suite.
+
+### Added
+- Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
+  super administrator enables it in AdminCP. Manifests now require an `id`
+  equal to the folder name; invalid or renamed copies are listed with a
+  plain-language reason and never load, while a one-time upgrade backfill
+  keeps existing plugins enabled and still runs valid plugins' migrations
+  while they are disabled. After upgrading, run database updates (AdminCP or
+  `php bin/migrate.php`) and check the plugins page for new reason strings.
 
 ## [0.6.0-beta.2] — 2026-11-08 (pre-release)
 

@@ -50,6 +50,10 @@ final class Settings
         'skin_label_midnight' => ['page' => 'theme', 'default' => '', 'text' => 24],
         'skin_label_silver' => ['page' => 'theme', 'default' => '', 'text' => 24],
         'board_logo' => ['page' => 'theme', 'default' => '', 'text' => 100],
+        // Internal regime marker (issue #28): the plugin backfill in
+        // bin/migrate.php sets it, so every migrated board has "1". No AdminCP
+        // page owns it, so the settings forms can never write it.
+        'plugins_backfill_done' => ['default' => '1'],
     ];
 
     /** Keys one AdminCP page owns: the only rows its form may write. */

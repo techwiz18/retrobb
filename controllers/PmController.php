@@ -29,6 +29,7 @@ class PmController
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $data = Pm::inbox($me, $page);
         $pages = max(1, (int) ceil($data['total'] / 25));
+        page_users('messages', array_column($data['items'], 'sender_id'));
         View::render('pm/index', [
             'items' => $data['items'], 'total' => $data['total'],
             'page' => $page, 'pages' => $pages, 'tabs' => $this->tabs($me),
@@ -44,6 +45,7 @@ class PmController
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $data = Pm::outbox($me, $page);
         $pages = max(1, (int) ceil($data['total'] / 25));
+        page_users('messages', array_column($data['items'], 'recipient_id'));
         View::render('pm/sent', [
             'items' => $data['items'], 'total' => $data['total'],
             'page' => $page, 'pages' => $pages, 'tabs' => $this->tabs($me),
@@ -59,6 +61,12 @@ class PmController
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $data = Pm::trash($me, $page);
         $pages = max(1, (int) ceil($data['total'] / 25));
+        $visible = [];
+        foreach ($data['items'] as $m) {
+            // The trash row shows the other party, same rule the view uses.
+            $visible[] = (int) $m['sender_id'] === $me ? $m['recipient_id'] : $m['sender_id'];
+        }
+        page_users('messages', $visible);
         View::render('pm/trash', [
             'items' => $data['items'], 'total' => $data['total'],
             'page' => $page, 'pages' => $pages, 'tabs' => $this->tabs($me), 'me' => $me,
@@ -83,8 +91,14 @@ class PmController
             $parent = Pm::findFor((int) $pm['reply_to_id'], $me);
         }
         $otherName = (int) $pm['sender_id'] === $me ? $pm['recipient_name'] : $pm['sender_name'];
+        $replies = Pm::replies($id, $me);
+        page_users('messages', array_merge(
+            [$pm['sender_id'], $pm['recipient_id']],
+            $parent ? [$parent['sender_id']] : [],
+            array_column($replies, 'sender_id'),
+        ));
         View::render('pm/show', [
-            'pm' => $pm, 'parent' => $parent, 'replies' => Pm::replies($id, $me), 'otherName' => $otherName,
+            'pm' => $pm, 'parent' => $parent, 'replies' => $replies, 'otherName' => $otherName,
             'pageTitle' => 'PM — ' . board_name(),
         ]);
     }

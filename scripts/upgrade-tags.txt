@@ -1,0 +1,6 @@
+# Upgrade matrix for scripts/upgradetest.py — oldest first.
+# Release checklist step: append each newly published tag and drop the
+# oldest, keeping the two most recent tags. Only list tags whose GitHub
+# pre-release has the retrobb-<tag>.zip asset.
+v0.6.0-beta.1
+v0.6.0-beta.2
