@@ -130,7 +130,8 @@ try:
     # Fixture plugin: observes only, changes no output (issue #23 test rig).
     os.makedirs(pdir)
     with open(os.path.join(pdir, 'plugin.json'), 'w') as f:
-        f.write('{"name":"%s","version":"0","description":"page_users probe","author":"test"}' % plugname)
+        f.write('{"id":"%s","name":"%s","version":"0","description":"page_users probe","author":"test"}'
+                % (plugname, plugname))
     with open(os.path.join(pdir, 'bootstrap.php'), 'w') as f:
         f.write("""<?php
 declare(strict_types=1);
@@ -151,6 +152,8 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
 """)
     with open(os.path.join(pdir, 'postbit.php'), 'w') as f:
         f.write("<?php $rec = fn(array $row) => file_put_contents(ZZ23_LOG, json_encode($row) . \"\\n\", FILE_APPEND | LOCK_EX); $rec(['h' => 'postbit']);\n")
+    # Issue #28 stages new plugin dirs disabled, so the fixture needs its row.
+    sql("INSERT INTO plugins (name, enabled) VALUES ('%s', 1) ON DUPLICATE KEY UPDATE enabled=1" % plugname)
 
     # Fixture loads and a page with a no-listener plugin still renders: the
     # fixture echoes nothing, so the page HTML is exactly core's.
