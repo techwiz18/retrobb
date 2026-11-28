@@ -177,12 +177,23 @@ pdir = os.path.join(ROOT, 'plugins', plugname)
 admin, member = session(), session()
 login(admin, 'admin', 'admin123')
 probe_id = 0
+admin_id = 0
+forum_id = 0
 tid = 0
 flood_before = sql("SELECT `value` FROM settings WHERE `key`='flood_seconds'") or '30'
 per_page = int(sql("SELECT `value` FROM settings WHERE `key`='topics_per_page'") or 25)
 
 try:
     preclean()
+    # Discover the fixture forum and admin from the board itself: never depend
+    # on the seed layout (AGENTS.md, issue #9). The admin id comes from the
+    # topic this suite creates, further down.
+    forum_id = int(sql("SELECT id FROM forums ORDER BY id LIMIT 1") or 0)
+    forum_slug = sql("SELECT slug FROM forums WHERE id=%d" % forum_id) if forum_id else ''
+    check('fixture forum discovered', forum_id > 0 and forum_slug != '',
+          'id=%r slug=%r' % (forum_id, forum_slug))
+    if not forum_id or not forum_slug:
+        finish()
     probe_id = make_member()
     check('fixture member created', probe_id > 0)
     if not probe_id:
@@ -228,10 +239,16 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
     check('fixture records without changing the page', 'Board Index' in get(admin, '/'))
 
     # --- topic page: starter + post authors, repeat authors deduplicated ----
-    post_ok(admin, '/new-topic/2', '/new-topic/2',
+    post_ok(admin, '/new-topic/%d' % forum_id, '/new-topic/%d' % forum_id,
             {'title': 'page_users fixture xylophone-zz23', 'body': 'First post about xylophone-zz23.'},
             'fixture topic created')
-    tid = int(sql("SELECT MAX(id) FROM topics WHERE user_id=1"))
+    tid = int(sql("SELECT id FROM topics WHERE title='page_users fixture xylophone-zz23'"
+                  " ORDER BY id DESC LIMIT 1") or 0)
+    check('fixture topic discovered', tid > 0)
+    if not tid:
+        finish()
+    admin_id = int(sql("SELECT user_id FROM topics WHERE id=%d" % tid) or 0)
+    check('fixture admin id discovered from its own topic', admin_id > 0, admin_id)
     slug = sql("SELECT slug FROM topics WHERE id=%d" % tid)
     post_ok(member, '/topic/%s.t%d' % (slug, tid), '/topic/%s.t%d/reply' % (slug, tid),
             {'body': 'Reply from the probe member.'}, 'fixture reply by the member')
@@ -246,11 +263,11 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
 
     # --- forum page: topic starters and last-post authors -------------------
     forum_rows = sql_ids(
-        "SELECT t.user_id FROM topics t WHERE t.forum_id=2 ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT %d"
-        % per_page) + sql_ids(
-        "SELECT t.last_post_user_id FROM topics t WHERE t.forum_id=2 ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT %d"
-        % per_page)
-    forum_url = sql("SELECT CONCAT(slug, '.f', id) FROM forums WHERE id=2")
+        "SELECT t.user_id FROM topics t WHERE t.forum_id=%d ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT %d"
+        % (forum_id, per_page)) + sql_ids(
+        "SELECT t.last_post_user_id FROM topics t WHERE t.forum_id=%d ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT %d"
+        % (forum_id, per_page))
+    forum_url = '%s.f%d' % (forum_slug, forum_id)
     expect_page('forum', admin, '/forum/%s' % forum_url, 'forum', forum_rows)
 
     # --- board index: last-post authors of the listed forums -----------------
@@ -286,7 +303,7 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
     expect_page('pm inbox', member, '/pm', 'messages',
                 sql_ids("SELECT sender_id FROM pms WHERE recipient_id=%d AND recipient_deleted=0 ORDER BY id DESC LIMIT 25" % probe_id))
     expect_page('pm sent', admin, '/pm/sent', 'messages',
-                sql_ids("SELECT recipient_id FROM pms WHERE sender_id=1 AND sender_deleted=0 ORDER BY id DESC LIMIT 25"))
+                sql_ids("SELECT recipient_id FROM pms WHERE sender_id=%d AND sender_deleted=0 ORDER BY id DESC LIMIT 25" % admin_id))
     expect_page('pm thread', member, '/pm/%d' % pm_id, 'messages',
                 sql_ids("SELECT sender_id FROM pms WHERE id=%d" % pm_id)
                 + sql_ids("SELECT recipient_id FROM pms WHERE id=%d" % pm_id))
