@@ -183,6 +183,9 @@ declares an `id` equal to the folder name, plus a `bootstrap.php`:
 use RetroBB\Core\Hooks;
 Hooks::add_action('footer', fn() => print('Hello from my plugin!'));
 Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
+// Batch-preload per-user data once per page (contexts: home, forum, topic,
+// members, search, messages) before the rows render:
+Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
 ```
 
 `id` is required and must match the folder name exactly; a renamed copy fails

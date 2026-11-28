@@ -39,6 +39,7 @@ SUITES = [
     'vulntest',
     'supertest',
     'plugincheck',
+    'hookcheck',
     'backlogcheck',
     'queuecheck',
     'modflow',

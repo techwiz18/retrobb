@@ -21,8 +21,10 @@ class ProfileController
         if ($page > $pages) {
             $page = $pages;
         }
+        $users = User::paginate($page, $perPage);
+        page_users('members', array_column($users, 'id'));
         View::render('profile/index', [
-            'users' => User::paginate($page, $perPage),
+            'users' => $users,
             'page' => $page,
             'pages' => $pages,
             'pageTitle' => 'Members — ' . board_name(),
