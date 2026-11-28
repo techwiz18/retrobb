@@ -122,6 +122,114 @@ function config_value(string $key, mixed $default = null): mixed
     return $cfg[$key] ?? $default;
 }
 
+/** Configured forwarded-header name (env wins over config.php). */
+function proxy_header_name(): string
+{
+    $name = getenv('RETROBB_PROXY_HEADER');
+    return trim((string) ($name === false ? config_value('trusted_proxy_header', '') : $name));
+}
+
+/**
+ * Parsed trusted_proxy_ips ranges, once per request. A bare address is its
+ * own /32 or /128. Null means the list is malformed: one bad entry must fail
+ * the whole list closed, never be skipped — skipping is how a typo ends up
+ * trusting everyone instead of nobody.
+ *
+ * @internal Use proxy_list_valid() or canonical_host_exempt(), not this.
+ * @return array<int, array{0: string, 1: int}>|null
+ */
+function proxy_ranges(): ?array
+{
+    static $done = false;
+    static $ranges = [];
+    if ($done) {
+        return $ranges;
+    }
+    $done = true;
+    $raw = getenv('RETROBB_TRUSTED_PROXY_IPS');
+    $raw = trim((string) ($raw === false ? config_value('trusted_proxy_ips', '') : $raw));
+    if ($raw === '') {
+        return $ranges;
+    }
+    $ranges = [];
+    foreach (explode(',', $raw) as $entry) {
+        $entry = trim($entry);
+        $bits = null;
+        $addr = $entry;
+        if (str_contains($entry, '/')) {
+            [$addr, $bits] = explode('/', $entry, 2);
+        }
+        $bin = @inet_pton($addr);
+        $max = $bin === false ? -1 : strlen($bin) * 8;
+        if ($bin === false || ($bits !== null && (!ctype_digit($bits) || (int) $bits > $max))) {
+            error_log('RetroBB: trusted_proxy_ips entry "' . $entry
+                . '" is not a valid IP address or CIDR range — no proxy is trusted.');
+            $ranges = null;
+            return null;
+        }
+        $ranges[] = [$bin, $bits === null ? $max : (int) $bits];
+    }
+    return $ranges;
+}
+
+/** True when trusted_proxy_ips is non-empty and every entry parses. */
+function proxy_list_valid(): bool
+{
+    return (bool) proxy_ranges();
+}
+
+/** Whether $ip (binary) falls inside the binary range started at $net. */
+function proxy_range_matches(string $net, string $ip, int $bits): bool
+{
+    if (strlen($net) !== strlen($ip)) {
+        return false;
+    }
+    if ($bits === 0) {
+        return true;
+    }
+    $bytes = intdiv($bits, 8);
+    if (substr($net, 0, $bytes) !== substr($ip, 0, $bytes)) {
+        return false;
+    }
+    $remainder = $bits % 8;
+    if ($remainder === 0) {
+        return true;
+    }
+    $mask = (0xFF << (8 - $remainder)) & 0xFF;
+    return (ord($net[$bytes]) & $mask) === (ord($ip[$bytes]) & $mask);
+}
+
+/**
+ * One request-level trust decision for the canonical-host 301 (issue #8):
+ * true only when the direct peer is in trusted_proxy_ips AND the configured
+ * forwarded header is present. A forwarded header alone is not proof — any
+ * direct client can send one. Client IPs are deliberately not rewritten:
+ * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
+ */
+function canonical_host_exempt(): bool
+{
+    static $exempt = null;
+    if ($exempt !== null) {
+        return $exempt;
+    }
+    $exempt = false;
+    $header = proxy_header_name();
+    if ($header === '' || empty($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))])) {
+        return false;
+    }
+    $ranges = proxy_ranges();
+    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if (!$ranges || $peer === false) {
+        return false;
+    }
+    foreach ($ranges as [$net, $bits]) {
+        if (proxy_range_matches($net, $peer, $bits)) {
+            return $exempt = true;
+        }
+    }
+    return false;
+}
+
 /**
  * True when the request already addresses the canonical URL. Compares
  * base-relative paths (subpath deploys) and ignores pagination suffixes,

@@ -15,10 +15,17 @@ return [
     'base_path' => getenv('RETROBB_BASE_PATH') ?: '',
     // Canonical-host enforcement (e.g. subdomain → hub-subpath
     // consolidation): 301s foreign-Host requests to board_url. Off by
-    // default. Requests carrying the trusted proxy header are exempt
-    // (presence = "already routed by the proxy" — yours must send it).
+    // default. A request is exempt only when it carries the trusted proxy
+    // header AND its direct peer is listed in trusted_proxy_ips (below);
+    // the header alone proves nothing. See docs/reverse-proxy.md.
     'force_board_host' => (bool) (getenv('RETROBB_FORCE_BOARD_HOST') ?: false),
     'trusted_proxy_header' => getenv('RETROBB_PROXY_HEADER') ?: '',
+    // Reverse proxies allowed to use trusted_proxy_header: a comma-separated
+    // list of IPv4/IPv6 addresses or CIDR ranges, e.g. '127.0.0.1, ::1'.
+    // Empty or malformed trusts nobody (fail closed). Only the direct peer
+    // is checked: forwarded chains are not parsed and client IPs are not
+    // rewritten. See docs/reverse-proxy.md.
+    'trusted_proxy_ips' => getenv('RETROBB_TRUSTED_PROXY_IPS') ?: '',
     // Session lifetimes in seconds. Idle is how long a session survives
     // without a request; absolute is the hard age limit. 0 disables either.
     'session_idle_seconds' => (int) (getenv('RETROBB_SESSION_IDLE') ?: 1800),

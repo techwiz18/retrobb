@@ -91,6 +91,10 @@ so copy it first.
 in your MySQL details (or set the `RETROBB_MYSQL_*` environment variables),
 then run `php bin/migrate.php --seed`.
 
+**Behind nginx or another reverse proxy?** See
+[docs/reverse-proxy.md](docs/reverse-proxy.md) for the trust model, the
+`trusted_proxy_ips` setting, and a worked nginx example.
+
 ---
 
 ## 🧭 First steps after installing
