@@ -83,6 +83,25 @@ document.addEventListener('click', (ev) => {
   ta.focus();
   document.getElementById('reply')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
+// Shared caret insertion (issue #29): formatting buttons wrap the selection,
+// the emoji path replaces it. Missing selection APIs append at the end of the
+// existing value — it never replaces or clears it. The caret lands just after
+// the inserted text, and an input event keeps the compose guard observing.
+function insertAtCaret(ta, beforeText, afterText, keepSelection) {
+  const val = ta.value || '';
+  const hasSel = ta.selectionStart !== null && ta.selectionStart !== undefined &&
+    ta.selectionEnd !== null && ta.selectionEnd !== undefined;
+  const start = hasSel ? ta.selectionStart : val.length;
+  const end = hasSel ? ta.selectionEnd : val.length;
+  const sel = keepSelection ? val.slice(start, end) : '';
+  ta.value = val.slice(0, start) + beforeText + sel + afterText + val.slice(end);
+  const caret = start + beforeText.length + sel.length + afterText.length;
+  ta.focus();
+  try {
+    ta.selectionStart = ta.selectionEnd = caret;
+  } catch (err) { /* older browsers: caret stays where focus put it */ }
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
 document.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-bb]');
   if (!btn) return;
@@ -91,14 +110,194 @@ document.addEventListener('click', (ev) => {
   if (!ta) return;
   const snippet = btn.getAttribute('data-bb') || '';
   const half = Math.floor(snippet.length / 2);
-  const start = ta.selectionStart ?? ta.value.length;
-  const end = ta.selectionEnd ?? ta.value.length;
-  const before = ta.value.slice(0, start);
-  const sel = ta.value.slice(start, end);
-  const after = ta.value.slice(end);
-  // insert snippet around selection
-  const open = snippet.slice(0, half);
-  const close = snippet.slice(half);
-  ta.value = before + open + (sel || '') + close + after;
+  insertAtCaret(ta, snippet.slice(0, half), snippet.slice(half), true);
+});
+// Emoji picker (issue #29): the toggle, category row and grids come from one
+// shared partial per composer; every lookup is scoped to the nearest
+// toolbar/form so a page with several composers stays unique. A textarea
+// keeps its selection while unfocused, so the caret normally survives the
+// blur of opening the panel; the snapshot covers browsers that drop it.
+let emojiSnap = null;
+function emojiBar(el) {
+  return el.closest('.bbtoolbar');
+}
+function emojiPanelFor(bar) {
+  return bar ? bar.querySelector('.emoji-panel') : null;
+}
+function emojiToggleFor(bar) {
+  return bar ? bar.querySelector('.emojibtn') : null;
+}
+function emojiTaFor(bar) {
+  const form = bar ? bar.closest('form') : null;
+  return form ? form.querySelector('textarea') : null;
+}
+function emojiGridButtons(grid) {
+  return Array.from(grid.querySelectorAll('[data-emoji]'));
+}
+function emojiActiveGrid(panel) {
+  return panel.querySelector('.emoji-grid:not([hidden])') || panel.querySelector('.emoji-grid');
+}
+function emojiRove(grid, btn) {
+  emojiGridButtons(grid).forEach((b) => { b.tabIndex = (b === btn) ? 0 : -1; });
+}
+function emojiFocusTa(bar) {
+  const ta = emojiTaFor(bar);
+  if (!ta) return;
   ta.focus();
+  try {
+    if ((ta.selectionStart === null || ta.selectionStart === undefined) && emojiSnap && emojiSnap.ta === ta) {
+      ta.selectionStart = ta.selectionEnd = emojiSnap.start;
+    }
+  } catch (err) { /* older browsers */ }
+}
+function emojiCloseBar(bar) {
+  const panel = emojiPanelFor(bar);
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  const toggle = emojiToggleFor(bar);
+  if (toggle) toggle.setAttribute('aria-expanded', 'false');
+}
+function emojiOpenBar(bar) {
+  const panel = emojiPanelFor(bar);
+  const toggle = emojiToggleFor(bar);
+  const ta = emojiTaFor(bar);
+  if (!panel || !toggle || !ta) return;
+  document.querySelectorAll('.emoji-panel').forEach((p) => {
+    if (p !== panel && !p.hidden) emojiCloseBar(emojiBar(p));
+  });
+  try {
+    emojiSnap = { ta, start: ta.selectionStart, end: ta.selectionEnd, top: ta.scrollTop };
+  } catch (err) { emojiSnap = null; }
+  panel.hidden = false;
+  toggle.setAttribute('aria-expanded', 'true');
+  const grid = emojiActiveGrid(panel);
+  const first = grid ? emojiGridButtons(grid)[0] : null;
+  if (first && grid) {
+    emojiRove(grid, first);
+    first.focus();
+  }
+}
+function emojiActivate(btn, viaKeyboard) {
+  const bar = emojiBar(btn);
+  const ta = emojiTaFor(bar);
+  if (!ta) return;
+  const glyph = btn.getAttribute('data-emoji') || '';
+  // Emoji never goes through the formatting attribute: that handler halves
+  // the string to find its closing half, which would cut a surrogate pair.
+  // Restore the open-time snapshot first when this browser dropped selection.
+  let usedSnap = false;
+  try {
+    if ((ta.selectionStart === null || ta.selectionStart === undefined) && emojiSnap && emojiSnap.ta === ta) {
+      ta.selectionStart = emojiSnap.start;
+      ta.selectionEnd = emojiSnap.end;
+      usedSnap = true;
+    }
+  } catch (err) { /* older browsers */ }
+  insertAtCaret(ta, glyph, '', false);
+  try {
+    if (usedSnap && emojiSnap) ta.scrollTop = emojiSnap.top;
+    emojiSnap = { ta, start: ta.selectionStart, end: ta.selectionEnd, top: ta.scrollTop };
+  } catch (err) { /* older browsers */ }
+  if (viaKeyboard) {
+    const grid = btn.closest('.emoji-grid');
+    if (grid) emojiRove(grid, btn);
+    btn.focus();
+  }
+  // pointer picks return focus to the textarea via insertAtCaret; the panel
+  // stays open either way so several emoji can be picked in a row.
+}
+function emojiMove(btn, key) {
+  const grid = btn.closest('.emoji-grid');
+  const btns = emojiGridButtons(grid);
+  const idx = btns.indexOf(btn);
+  if (idx < 0) return;
+  let target = null;
+  if (key === 'Home') {
+    target = btns[0];
+  } else if (key === 'End') {
+    target = btns[btns.length - 1];
+  } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const rowTop = btn.offsetTop;
+    const row = btns.filter((b) => b.offsetTop === rowTop);
+    const at = row.indexOf(btn);
+    target = row[(at + (key === 'ArrowRight' ? 1 : row.length - 1)) % row.length];
+  } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const top = btns[0].offsetTop;
+    let cols = 0;
+    while (cols < btns.length && btns[cols].offsetTop === top) cols++;
+    cols = Math.max(1, cols);
+    target = btns[Math.min(btns.length - 1, Math.max(0, idx + (key === 'ArrowDown' ? cols : -cols)))];
+  }
+  if (target) {
+    emojiRove(grid, target);
+    target.focus();
+  }
+}
+document.addEventListener('click', (ev) => {
+  const toggle = ev.target.closest('.emojibtn');
+  if (toggle) {
+    const bar = emojiBar(toggle);
+    const panel = emojiPanelFor(bar);
+    if (panel && panel.hidden) emojiOpenBar(bar);
+    else if (bar) emojiCloseBar(bar);
+    return;
+  }
+  const cat = ev.target.closest('[data-emoji-cat]');
+  if (cat) {
+    const panel = cat.closest('.emoji-panel');
+    if (!panel) return;
+    panel.querySelectorAll('[data-emoji-cat]').forEach((b) => {
+      b.setAttribute('aria-pressed', b === cat ? 'true' : 'false');
+    });
+    panel.querySelectorAll('.emoji-grid').forEach((g) => {
+      g.hidden = g.getAttribute('data-emoji-category') !== cat.getAttribute('data-emoji-cat');
+    });
+    const grid = emojiActiveGrid(panel);
+    const first = grid ? emojiGridButtons(grid)[0] : null;
+    if (first && grid) emojiRove(grid, first);
+    return; // focus stays on the category button
+  }
+  const pick = ev.target.closest('[data-emoji]');
+  if (pick) emojiActivate(pick, false);
+});
+// A pointer press outside the panel (other than on the toggle) closes it:
+// focus that was inside the panel moves to the textarea, otherwise the
+// press's own target keeps focus so tapping the textarea just types.
+document.addEventListener('pointerdown', (ev) => {
+  if (ev.target.closest('.emoji-panel') || ev.target.closest('.emojibtn')) return;
+  document.querySelectorAll('.emoji-panel').forEach((panel) => {
+    if (panel.hidden) return;
+    const bar = emojiBar(panel);
+    const hadFocus = panel.contains(document.activeElement);
+    emojiCloseBar(bar);
+    if (hadFocus) emojiFocusTa(bar);
+  });
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    document.querySelectorAll('.emoji-panel').forEach((panel) => {
+      if (panel.hidden) return;
+      const bar = emojiBar(panel);
+      emojiCloseBar(bar);
+      emojiFocusTa(bar);
+    });
+    return;
+  }
+  const panel = ev.target.closest ? ev.target.closest('.emoji-panel') : null;
+  if (!panel) return;
+  if (ev.key === 'Tab') {
+    emojiCloseBar(emojiBar(panel)); // not trapped: focus leaves, panel shuts
+    return;
+  }
+  const btn = ev.target.closest('[data-emoji]');
+  if (!btn) return;
+  if (ev.key === 'Enter' || ev.key === ' ') {
+    ev.preventDefault();
+    emojiActivate(btn, true);
+  } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' ||
+    ev.key === 'ArrowUp' || ev.key === 'ArrowDown' ||
+    ev.key === 'Home' || ev.key === 'End') {
+    ev.preventDefault();
+    emojiMove(btn, ev.key);
+  }
 });
