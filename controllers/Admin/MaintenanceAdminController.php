@@ -36,9 +36,14 @@ class MaintenanceAdminController
             // canonicals fall back to relative URLs, the sitemap omits locs,
             // and password-reset mail refuses to send. Always warn.
             'canonicalUnset' => setting('board_url', '') === '',
-            // An empty list keeps the legacy header exemption, so only a
-            // malformed list (every entry rejected, fail closed) needs a fix.
-            'proxyHeaderIgnored' => proxy_header_name() !== '' && proxy_ranges() === null,
+            // A configured header needs a usable trust method: a secret +
+            // its header, or a non-empty proxy list. The legacy flag is an
+            // explicit one-release opt-in, so it suppresses the warning.
+            'proxyHeaderIgnored' => proxy_header_name() !== ''
+                && (proxy_secret() !== ''
+                    ? proxy_secret_header_name() === ''
+                    : (proxy_ranges() === null
+                        || (proxy_ranges() === [] && !proxy_legacy_header_allowed()))),
             'pageTitle' => 'AdminCP — ' . board_name(),
         ]);
     }

@@ -19,7 +19,7 @@ class Plugins
 
     /** One directory's verdict, shared by the loader and AdminCP. Validation
      *  reads plugin.json only; it never includes code to decide validity.
-     *  @return array{name:string,dir:string,valid:bool,reason:string,version:string,description:string,author:string} */
+     *  @return array{name:string,dir:string,valid:bool,legacy:bool,reason:string,version:string,description:string,author:string} */
     public static function inspect(string $dir): array
     {
         $name = basename($dir);
@@ -27,6 +27,7 @@ class Plugins
             'name' => $name,
             'dir' => $dir,
             'valid' => false,
+            'legacy' => false,
             'reason' => '',
             'version' => '',
             'description' => '',
@@ -51,13 +52,15 @@ class Plugins
             $value = $data->$field ?? null;
             $out[$field] = is_scalar($value) ? (string) $value : '';
         }
-        // Legacy manifests predate the id field: the folder name is their
-        // identity, so a missing id is valid instead of breaking old plugins.
-        $id = $data->id ?? $name;
+        // shortcut: a missing id is accepted as the folder name for one
+        // release so beta plugins keep loading; require the id next release.
+        $declared = isset($data->id);
+        $id = $declared ? $data->id : $name;
         if (!is_string($id) || trim($id) === '') {
             $out['reason'] = 'plugins/' . $name . ': plugin.json needs a non-empty string "id".';
             return $out;
         }
+        $out['legacy'] = !$declared;
         if ($id !== $name) {
             $out['reason'] = 'plugins/' . $name . ': manifest id "' . $id
                 . '" does not match folder name "' . $name

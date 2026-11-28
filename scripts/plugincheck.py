@@ -187,8 +187,11 @@ try:
     # --- a beta manifest without id still uses the folder name -------------
     write_plugin(noid, '{"name":"%s","version":"0","description":"beta probe","author":"test"}' % noid,
                  footer(noid_marker))
-    _, row = listing(noid)
+    page, row = listing(noid)
     check('manifest without id falls back to the folder name', '[off]' in row, row)
+    check('id-less manifest is flagged as legacy',
+          'Legacy manifest' in block(page, noid) and noid in block(page, noid),
+          block(page, noid))
     post(super_s, '/admin/plugins', '/admin/plugin/' + noid)
     home, _ = get(super_s, '/')
     check('id-less plugin enables and loads',

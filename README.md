@@ -98,7 +98,7 @@ then run `php bin/migrate.php --seed`.
 
 **Behind nginx or another reverse proxy?** See
 [docs/reverse-proxy.md](docs/reverse-proxy.md) for the trust model, the
-`trusted_proxy_ips` setting, and a worked nginx example.
+`trusted_proxy_ips` and proxy-credential settings, and a worked nginx example.
 
 ---
 
@@ -220,8 +220,8 @@ retrobb/
 ```
 
 **Plugins in 30 seconds** — add a folder in `plugins/` with a `plugin.json`
-and a `bootstrap.php`. The manifest may declare an `id` equal to the folder
-name (recommended); beta manifests without one use the folder name:
+and a `bootstrap.php`. The manifest declares an `id` equal to the folder
+name:
 
 ```json
 {
@@ -241,10 +241,10 @@ Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
 Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
 ```
 
-When present, `id` must match the folder name exactly; a renamed copy of a
-manifest that declares one fails validation instead of loading twice. A
-manifest without `id` is treated as the folder's identity, so existing beta
-plugins keep working. New folders stay disabled until a super administrator
+`id` must match the folder name exactly; a renamed copy fails validation
+instead of loading twice. A manifest without `id` is accepted for one release
+only, uses the folder name and is flagged as legacy in AdminCP — add the field
+before the next release. New folders stay disabled until a super administrator
 enables them in AdminCP, and a valid plugin's migrations still run while it is
 disabled, so enabling takes effect immediately. Existing plugins stay enabled
 after the one-time database backfill.
