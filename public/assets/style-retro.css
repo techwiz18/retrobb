@@ -104,6 +104,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .form.narrow input { width:100%; }
 /* Search/composer inputs never widen the page (mobile issue #1). */
 .form input, .replybox textarea { max-width:100%; }
+.form input.remember { width:20px; height:20px; vertical-align:middle; }
 .bbtoolbar { position:relative; }
 .bbtoolbar button { border:1px solid var(--border); background:#fff; border-radius:3px; padding:2px 8px; margin:0 2px 6px 0; cursor:pointer; }
 /* ---- Emoji picker (issue #29). Overlay on wide screens, normal flow on

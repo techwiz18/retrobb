@@ -30,6 +30,7 @@ require_once $root . '/models/Post.php';
 require_once $root . '/models/Report.php';
 require_once $root . '/models/Moderation.php';
 require_once $root . '/models/PasswordReset.php';
+require_once $root . '/models/RememberToken.php';
 require_once $root . '/models/Search.php';
 require_once $root . '/models/TopicRead.php';
 require_once $root . '/models/Notification.php';

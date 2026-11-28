@@ -210,6 +210,8 @@ class User
             // Pre-011 tables lack the scheme columns.
             Db::pdo()->prepare('UPDATE users SET password_hash=? WHERE id=?')->execute([password_hash_safe($new), $id]);
         }
+        // A new password invalidates every browser that was remembered.
+        RememberToken::revokeAll($id);
         return ['ok' => true];
     }
 }
