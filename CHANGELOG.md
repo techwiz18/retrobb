@@ -26,6 +26,23 @@
   while they are disabled. After upgrading, run database updates (AdminCP or
   `php bin/migrate.php`) and check the plugins page for new reason strings.
 
+### Added
+- Opt-in **Remember me** on sign-in (issue #27): a 30-day sliding cookie that
+  keeps one browser signed in. The token rotates on every restore; only a
+  SHA-256 hash of the validator is stored. Sign-out, password change, email
+  reset and bans revoke it, and replaying a rotated cookie revokes every
+  remembered browser for that member. Unchecked by default; registration never
+  sets it.
+
+### Fixed
+- Sessions now actually last their configured idle and absolute limits. The
+  board keeps session files in `storage/sessions` (outside the web root and
+  the shared system temp dir) and aligns PHP's GC lifetime with the absolute
+  limit, so a host's short stock collector cannot delete a live session early.
+- HTTPS detection for the session and remember-me cookies shares one helper:
+  direct HTTPS, or a forwarded protocol from a peer on `trusted_proxy_ips`
+  (issue #8's allowlist). Cookies are never marked Secure on plain HTTP.
+
 ## [0.6.0-beta.2] — 2026-11-08 (pre-release)
 
 ### Added

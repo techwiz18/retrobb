@@ -99,6 +99,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .replybox textarea { width:100%; }
 .form.narrow { max-width:420px; }
 .form.narrow input { width:100%; }
+.form input.remember { width:20px; height:20px; vertical-align:middle; }
 .bbtoolbar { position:relative; }
 .bbtoolbar button { border:1px solid var(--border); background:#fff; border-radius:3px; padding:2px 8px; margin:0 2px 6px 0; cursor:pointer; }
 /* ---- Emoji picker (issue #29). Overlay on wide screens, normal flow on

@@ -157,6 +157,7 @@ class ProfileController
                 return;
             }
             \RetroBB\Core\Auth::rotate();
+            \RetroBB\Models\RememberToken::clearCookie();
             $_SESSION['flash_ok'] = 'Password changed.';
             redirect(\RetroBB\Core\Slug::memberUrl($user));
         }
