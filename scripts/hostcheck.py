@@ -191,6 +191,15 @@ try:
     check('trusted peer with the forwarded header is served',
           code == 200 and 'evil.example' not in page, '%s %s' % (code, loc))
 
+    # A proxy that mirrors the client Host into the header exempts only when
+    # that value is the board's canonical host (issue #13 M4).
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': evil.example'])
+    check('trusted peer with a forged forwarded value still gets the 301',
+          code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example, evil.example'])
+    check('the first forwarded value is the one compared',
+          code == 200, '%s %s' % (code, loc))
+
     code, loc, _ = inner('/login', ['Host: evil.example'])
     check('trusted peer without the forwarded header still gets the 301',
           code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))

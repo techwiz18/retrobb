@@ -65,12 +65,9 @@ class Router
                 }
                 if (preg_match($pattern, $try, $matches)) {
                     array_shift($matches);
-                    // Route captures are strings; cast pure digits to int so
-                    // strict_types=1 controller signatures (int $id) work.
-                    $matches = array_map(
-                        fn($m) => is_string($m) && preg_match('/^\d+$/', $m) ? (int) $m : $m,
-                        array_values($matches)
-                    );
+                    // Route captures are strings; give int-typed handler
+                    // parameters an int (strict_types=1 signatures need it).
+                    $matches = self::captureArgs($handler, $matches);
                     if (is_array($handler)) {
                         [$class, $fn] = $handler;
                         (new $class)->$fn(...array_values($matches));
@@ -82,6 +79,24 @@ class Router
             }
         }
         Guard::notFound($path);
+    }
+
+    /** Cast pure-digit captures only where the handler parameter is int. */
+    private static function captureArgs(callable|array $handler, array $matches): array
+    {
+        $matches = array_values($matches);
+        $ref = is_array($handler)
+            ? new \ReflectionMethod($handler[0], $handler[1])
+            : new \ReflectionFunction($handler);
+        $params = $ref->getParameters();
+        foreach ($matches as $i => $m) {
+            $type = isset($params[$i]) ? $params[$i]->getType() : null;
+            if (is_string($m) && preg_match('/^\d+$/', $m)
+                && $type instanceof \ReflectionNamedType && $type->getName() === 'int') {
+                $matches[$i] = (int) $m;
+            }
+        }
+        return $matches;
     }
 
     public static function currentPath(): string

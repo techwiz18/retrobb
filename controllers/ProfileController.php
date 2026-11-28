@@ -121,7 +121,13 @@ class ProfileController
         Guard::requireModerator();
         Guard::csrf('/members');
         $unbannedId = \RetroBB\Models\Moderation::unban($banId, (int) \RetroBB\Core\Auth::user()['id'], (string) ($_POST['reason'] ?? ''));
-        $_SESSION['flash_ok'] = 'Ban lifted.';
+        if ($unbannedId < 0) {
+            $_SESSION['flash_error'] = 'Only super admins can lift staff bans.';
+        } elseif ($unbannedId > 0) {
+            $_SESSION['flash_ok'] = 'Ban lifted.';
+        } else {
+            $_SESSION['flash_error'] = 'That ban no longer exists.';
+        }
         // Land on the member profile: mods can see it, while /admin/bans
         // is admin-only (bouncing a mod there is a 403).
         $banUser = $unbannedId > 0 ? User::find($unbannedId) : null;
@@ -157,6 +163,7 @@ class ProfileController
                 return;
             }
             \RetroBB\Core\Auth::rotate();
+            \RetroBB\Core\Auth::refresh(User::find((int) $me['id']));
             \RetroBB\Models\RememberToken::clearCookie();
             $_SESSION['flash_ok'] = 'Password changed.';
             redirect(\RetroBB\Core\Slug::memberUrl($user));

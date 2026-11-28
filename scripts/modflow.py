@@ -159,6 +159,27 @@ def can(html, pid, verb):
 def blocks(html):
     return re.findall(r'id="p(\d+)" data-username="([^"]*)"', html)
 
+# --- staff-topic shield on merge/split (issue #13 M1) ---------------------
+# delete already reserves another staffer's topic for supers; merge/split must
+# use the same rule or a mod can absorb/gut it.
+s_url, s_tid, s_pid = mk_topic(1, 'Staff merge shield ' + stamp, now)
+s_reply = mk_post(s_tid, 1, now)
+sql("UPDATE topics SET posts_count=2 WHERE id=%d" % s_tid)
+m_url, m_tid, m_pid = mk_topic(4, 'Member merge source ' + stamp, now)
+t_url, t_tid, t_pid = mk_topic(4, 'Member merge target ' + stamp, now)
+
+b, code = post(mod, s_url[len(base):], '/topic/%d/merge' % s_tid, {'target': str(t_tid)})
+check('mod cannot merge another staffer\'s topic', code == 403 and 'super admins can merge staff topics' in b.lower(), code)
+check('staff topic survives the refused merge', sql('SELECT COUNT(*) FROM topics WHERE id=%d' % s_tid) == '1')
+b, code = post(mod, s_url[len(base):], '/topic/%d/split' % s_tid, {'title': 'Staff split ' + stamp, 'post_ids': [s_pid]})
+check('mod cannot split another staffer\'s topic', code == 403 and 'super admins can split staff topics' in b.lower(), code)
+check('staff topic keeps its posts after the refused split',
+      sql('SELECT COUNT(*) FROM posts WHERE topic_id=%d' % s_tid) == '2')
+b, code = post(mod, m_url[len(base):], '/topic/%d/merge' % m_tid, {'target': str(t_tid)})
+check('mod can still merge a member topic', code is None, code)
+check('member source merged away', sql('SELECT COUNT(*) FROM topics WHERE id=%d' % m_tid) == '0')
+check('member posts moved to the target', sql('SELECT COUNT(*) FROM posts WHERE topic_id=%d' % t_tid) == '2')
+
 # inside the window: author sees both actions
 a_url, a_tid, a_pid = mk_topic(4, 'Policy window ' + stamp, now)
 a_html = session()
@@ -315,7 +336,8 @@ check('no moderation log for staff replies', ('Locked staff note %s' % stamp) no
 post(admin, e_path, '/topic/%d/delete' % e_tid, {})
 sql("DELETE FROM notifications WHERE topic_id=%d" % e_tid)
 
-for u, tid in [(a_url, a_tid), (b_url, b_tid), (c_url, c_tid), (d_url, d_tid)]:
+for u, tid in [(a_url, a_tid), (b_url, b_tid), (c_url, c_tid), (d_url, d_tid),
+               (s_url, s_tid), (t_url, t_tid)]:
     post(admin, u[len(base):], '/topic/%d/delete' % tid, {})
 
 ml = admin.open(base + '/admin/modlog').read().decode()
@@ -396,4 +418,23 @@ for _ in range(10):
         break
     post(mod, '/mod/reports', '/mod/report/%s/handle' % ids[0], {'status': 'dismissed', 'note': ''})
 check('queue left clean', 'Queue is clear' in mod.open(base + '/mod/reports').read().decode())
+
+# --- super-issued staff bans cannot be lifted by another mod (issue #13 M2) --
+# ban/warn already protect staff targets; unban must use the same rule. Leave
+# PixelMod unbanned and Guest_2003 a member: both are fixtures for later suites.
+body, code = post(admin, '/members/pixelmod.u2', '/members/2/ban',
+                  {'reason': 'staff unban shield ' + stamp, 'days': '1'})
+check('super can ban a mod', code is None, code)
+ban_id = sql("SELECT id FROM bans WHERE user_id=2 AND reason='staff unban shield %s' ORDER BY id DESC LIMIT 1" % stamp)
+check('super-issued mod ban recorded', ban_id != '')
+post(admin, '/admin/users', '/admin/user/4/group', {'group': 'mod'})
+mod2 = session()
+login(mod2, 'Guest_2003', 'password123')
+b, code = post(mod2, '/mod/bans', '/members/unban/%s' % ban_id, {})
+check('another mod cannot lift a super-issued staff ban',
+      'only super admins can lift staff bans' in b.lower(), code)
+check('refused lift leaves the ban in force', sql('SELECT lifted_at FROM bans WHERE id=%s' % ban_id) == 'NULL')
+post(admin, '/admin/bans', '/admin/unban/%s' % ban_id, {})
+check('super can lift a staff ban', sql('SELECT lifted_at FROM bans WHERE id=%s' % ban_id) != 'NULL')
+post(admin, '/admin/users', '/admin/user/4/group', {'group': 'member'})
 finish()

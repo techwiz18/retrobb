@@ -136,6 +136,9 @@ class AuthController
             } catch (\Throwable) {
                 // Pre-011 tables: keep the legacy hash, it still verifies.
             }
+            // Auth::login() fingerprints the credential: use the stored row so
+            // a just-upgraded hash does not invalidate the fresh session.
+            $user = User::find((int) $user['id']) ?? $user;
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {

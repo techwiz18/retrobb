@@ -79,6 +79,7 @@ set_exception_handler(function (Throwable $e) {
 
 // Baseline security headers (CSP deliberately left to site owners: external
 // CAPTCHA providers need their own script allowlists).
+header_remove('X-Powered-By');
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');

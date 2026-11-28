@@ -172,10 +172,7 @@ class TopicController
             Guard::notFound('/topic/' . $id . '/delete');
         }
         Guard::csrf(Slug::topicUrl($topic));
-        if ((int) ($topic['user_id'] ?? 0) !== (int) Auth::user()['id']
-            && ($topic['author_group'] ?? 'member') !== 'member' && !Auth::isSuper()) {
-            Guard::forbidden('Only super admins can delete staff topics.');
-        }
+        self::staffTopicGuard($topic, 'delete');
         Topic::delete($id);
         \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'delete', 'topic', $id, mb_substr($topic['title'], 0, 150));
         redirect(Slug::forumUrl(['id' => $topic['forum_id'], 'name' => $topic['forum_name']]));
@@ -236,6 +233,7 @@ class TopicController
             Guard::notFound('/topic/' . $id . '/split');
         }
         Guard::csrf(Slug::topicUrl($topic));
+        self::staffTopicGuard($topic, 'split');
         $ids = array_map('intval', (array) ($_POST['post_ids'] ?? []));
         $res = Topic::split($id, $ids, (string) ($_POST['title'] ?? ''), (int) Auth::user()['id']);
         if (!$res['ok']) {
@@ -273,6 +271,7 @@ class TopicController
             Guard::notFound('/topic/' . $id . '/merge');
         }
         Guard::csrf(Slug::topicUrl($topic));
+        self::staffTopicGuard($topic, 'merge');
         // Accept a topic id or a full/partial URL containing ".t123".
         $raw = (string) ($_POST['target'] ?? '');
         $targetId = 0;
@@ -366,5 +365,15 @@ class TopicController
         }
         $topic = Topic::find($topicId);
         redirect(($topic ? Slug::topicUrl($topic) : '/') . '#reply');
+    }
+
+    /** Another staffer's topic is super-admin territory for every destructive
+        action: delete, merge and split share this one rule. */
+    private static function staffTopicGuard(array $topic, string $verb): void
+    {
+        if ((int) ($topic['user_id'] ?? 0) !== (int) Auth::user()['id']
+            && ($topic['author_group'] ?? 'member') !== 'member' && !Auth::isSuper()) {
+            Guard::forbidden('Only super admins can ' . $verb . ' staff topics.');
+        }
     }
 }
