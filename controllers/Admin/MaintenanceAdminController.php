@@ -44,6 +44,20 @@ class MaintenanceAdminController
         ]);
     }
 
+    /**
+     * Super-only Maintenance area (issue #16): database updates and content
+     * rebuilds live here, so the dashboard stays a dashboard. Each item is one
+     * card in the view; new items need no dashboard or router-shape change.
+     */
+    public function maintenancePage(): void
+    {
+        Guard::requireSuper();
+        View::render('admin/maintenance', [
+            'resume' => !empty($_SESSION['html_repair_cursor']),
+            'pageTitle' => 'Maintenance — AdminCP',
+        ]);
+    }
+
     public function settingsPage(): void
     {
         Guard::requireSuper();
@@ -378,52 +392,80 @@ class MaintenanceAdminController
     /**
      * Super-only: re-render stored post/PM HTML from BBCode (C1 remediation).
      * The live board deploys through cPanel without guaranteed SSH, so this is
-     * the no-CLI path to `php bin/rebuild-html.php`. Resumable: the scan cursor
+     * the no-CLI path to `php bin/rebuild-html.php`. Full-render mode: after a
+     * renderer/formatter change every stored body is reconsidered, not only
+     * the rows the old injection heuristic flagged. Resumable: the scan cursor
      * lives in the session, so repeated clicks continue where the last stopped.
+     * `op=preview` runs the same scan with writes disabled.
      * Plugins were loaded by the front controller, so `post_body_html` filters
      * apply exactly as on the web.
      */
     public function repairHtml(): void
     {
         Guard::requireSuper();
-        Guard::csrf('/admin');
+        Guard::csrf('/admin/maintenance');
+        $preview = ($_POST['op'] ?? '') === 'preview';
+        // Advanced ops knob: bound one scan so a large board cannot time out.
+        // Blank, zero or junk keeps the default; anything else is clamped.
+        $scan = (int) ($_POST['scan'] ?? 0);
+        $scan = $scan > 0 ? min(50000, $scan) : 2000;
         try {
             @set_time_limit(120);
             $cursors = $_SESSION['html_repair_cursor'] ?? [];
-            $stats = \RetroBB\Core\HtmlRepair::run(0, false, false, 500, 2000, is_array($cursors) ? $cursors : []);
-            if (!empty($stats['next']['done'])) {
-                unset($_SESSION['html_repair_cursor']);
-            } else {
-                $_SESSION['html_repair_cursor'] = $stats['next'];
-            }
-            $msg = sprintf(
-                'Re-rendered %d stored post/PM %s (scanned %d, skipped %d, conflicted %d).',
-                $stats['changed'],
-                $stats['changed'] === 1 ? 'body' : 'bodies',
-                $stats['scanned'],
-                $stats['skipped'],
-                $stats['conflicted']
+            $stats = \RetroBB\Core\HtmlRepair::run(
+                0,
+                $preview,
+                true,
+                500,
+                $scan,
+                $preview ? [] : (is_array($cursors) ? $cursors : [])
             );
-            if (!empty($stats['more'])) {
-                $msg .= ' Click again to continue.';
+            if ($preview) {
+                $msg = sprintf(
+                    'Preview: scanned %d stored post/PM %s — would rebuild %d, skipped %d, conflicted %d, failed %d. Nothing was written.',
+                    $stats['scanned'],
+                    $stats['scanned'] === 1 ? 'body' : 'bodies',
+                    $stats['changed'],
+                    $stats['skipped'],
+                    $stats['conflicted'],
+                    $stats['failed']
+                );
+            } else {
+                if (!empty($stats['next']['done'])) {
+                    unset($_SESSION['html_repair_cursor']);
+                } else {
+                    $_SESSION['html_repair_cursor'] = $stats['next'];
+                }
+                $msg = sprintf(
+                    'Rebuilt %d stored post/PM %s (scanned %d, skipped %d, conflicted %d, failed %d).',
+                    $stats['changed'],
+                    $stats['changed'] === 1 ? 'body' : 'bodies',
+                    $stats['scanned'],
+                    $stats['skipped'],
+                    $stats['conflicted'],
+                    $stats['failed']
+                );
+                if (!empty($stats['more'])) {
+                    $msg .= ' Run again to continue.';
+                }
             }
             if ($stats['failed'] > 0) {
-                $_SESSION['flash_error'] = $msg . sprintf(' %d row(s) failed — see the PHP error log.', $stats['failed']);
+                $_SESSION['flash_error'] = $msg . ' See the PHP error log for the failed rows.';
             } else {
                 $_SESSION['flash_ok'] = $msg;
             }
         } catch (\Throwable $t) {
             error_log('RetroBB html repair failed: ' . $t->getMessage());
-            $_SESSION['flash_error'] = 'Repair failed — see the PHP error log.';
+            $_SESSION['flash_error'] = 'Rebuild failed — see the PHP error log.';
         }
-        redirect('/admin');
+        redirect('/admin/maintenance');
     }
 
     /** One-click database updates after a file upgrade (mirrors bin/migrate.php). */
     public function runMigrate(): void
     {
         Guard::requireSuper();
-        Guard::csrf('/admin');
+        Guard::csrf('/admin/maintenance');
         try {
             @set_time_limit(120);
             if (!defined('RETROBB_INTERNAL_MIGRATE')) {
@@ -438,9 +480,9 @@ class MaintenanceAdminController
         } catch (\Throwable $t) {
             ob_end_clean();
             error_log('RetroBB web migrate failed: ' . $t->getMessage());
-            Guard::flashThenReturn('/admin', 'Database updates failed — see the PHP error log, or run php bin/migrate.php by hand.');
+            Guard::flashThenReturn('/admin/maintenance', 'Database updates failed — see the PHP error log, or run php bin/migrate.php by hand.');
         }
         \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'migrate', 'board', 0, 'database updates via AdminCP');
-        redirect('/admin?migrated=1');
+        redirect('/admin/maintenance?migrated=1');
     }
 }

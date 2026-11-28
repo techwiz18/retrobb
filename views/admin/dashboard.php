@@ -19,13 +19,7 @@
   <a class="dash-card" href="<?= e(url('/admin/modlog')) ?>"><b>📜 Mod log</b><small>Every moderation action</small></a>
   <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/import')) ?>"><b>📥 Import</b><small>From phpBB / SMF</small></a><?php endif; ?>
   <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/plugins')) ?>"><b>🧩 Plugins</b><small>Enable / disable extensions</small></a><?php endif; ?>
+  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/maintenance')) ?>"><b>🛠 Maintenance</b><small>Database updates, content rebuilds</small></a><?php endif; ?>
   <?php \RetroBB\Core\Hooks::render_template_hook('admin_dashboard', []); ?>
 </div>
 <div class="statsbar"><b><?= (int) $stats['topics'] ?></b> topics · <b><?= (int) $stats['posts'] ?></b> posts · <b><?= (int) $stats['users'] ?></b> members · newest: <b><?= e($stats['newest']) ?></b></div>
-<?php if (isset($_GET['migrated'])): ?><div class="flash-ok">Database updates ran clean.</div><?php endif; ?>
-<?php if (\RetroBB\Core\Auth::isSuper()): ?><div class="cat-row">Database</div>
-<p class="muted">After uploading a new release, run the database updates here (same as <code>php bin/migrate.php</code>). Safe to run any time — updates only ever add.</p>
-<form method="post" action="<?= e(url('/admin/migrate')) ?>"><?= \RetroBB\Core\Csrf::field() ?><button class="btn" type="submit">Run database updates</button></form>
-<div class="cat-row">Maintenance</div>
-<p class="muted">Re-render stored post and PM HTML from its BBCode. Run once after upgrading a board that predates the link-sanitising fix; only affected rows change, and it is safe to repeat.</p>
-<form method="post" action="<?= e(url('/admin/repair-html')) ?>"><?= \RetroBB\Core\Csrf::field() ?><button class="btn" type="submit">Repair rendered posts</button></form><?php endif; ?>
