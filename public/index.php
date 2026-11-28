@@ -213,6 +213,7 @@ $r->post('#^/members/(\d+)/warn$#', [\RetroBB\Controllers\ProfileController::cla
 $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::class, 'ban']);
 $r->post('#^/members/unban/(\d+)$#', [\RetroBB\Controllers\ProfileController::class, 'unban']);
 $r->get('#^/admin$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'index']);
+$r->get('#^/admin/maintenance$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'maintenancePage']);
 $r->get('#^/admin/settings$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'settingsPage']);
 $r->get('#^/admin/theme$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'themePage']);
 $r->post('#^/admin/theme/save$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveTheme']);

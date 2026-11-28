@@ -57,11 +57,15 @@ try:
     tok = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
     op.open(urllib.request.Request(BASE + '/login', data=urllib.parse.urlencode(
         {'csrf': tok, 'login': 'admin', 'password': 'admin123'}).encode()))
-    html = op.open(BASE + '/admin').read().decode()
+    # The ops forms live on the Maintenance page (issue #16); the POST path is
+    # unchanged and now lands back there.
+    html = op.open(BASE + '/admin/maintenance').read().decode()
     tok = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
     resp = op.open(urllib.request.Request(BASE + '/admin/migrate', data=urllib.parse.urlencode(
         {'csrf': tok}).encode()))
-    check('AdminCP database updates still run', 'Database updates ran clean' in resp.read().decode())
+    body = resp.read().decode()
+    check('AdminCP database updates still run', 'Database updates ran clean' in body)
+    check('AdminCP database updates land on Maintenance', 'AdminCP — Maintenance' in body)
 finally:
     sh('docker', 'rm', '-f', NAME)
 
