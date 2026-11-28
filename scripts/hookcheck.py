@@ -5,7 +5,12 @@ renders (stored truth), never against core internals.
 Cases: topic (dedup, starter included), forum, board index, member list with
 pagination (current page only), search, messages, an empty page firing once
 with [], AdminCP firing nothing, and page_users landing before the first
-per-row callback of the request."""
+per-row callback of the request.
+
+The member posts and receives messages through a probe account this suite
+creates and removes, never a shared seed user: a warning inherited from an
+earlier suite renders the same `flash-error` banner and used to fail the
+fixture reply (audit M5, issue #13)."""
 import glob, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request, urllib.error, http.cookiejar
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -14,8 +19,11 @@ from _harness import check, finish
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
+NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 TESTCFG = os.path.join(ROOT, 'storage', 'test-config.php')
 LOG = os.path.join(ROOT, 'storage', 'zz23-pageusers.jsonl')
+MEMBER = 'zz23_pageuser'
+MEMBER_PW = 'password123'
 
 
 def session():
@@ -60,6 +68,55 @@ def sql(q):
 def sql_ids(q):
     """Run a one-column query and return the ids as a sorted distinct int list."""
     return sorted({int(x) for x in sql(q).splitlines() if x.strip() and x.strip() != 'NULL'})
+
+
+def drop_member(uid):
+    """Remove the probe member and every row a reply/PM may have left."""
+    uid = uid or int(sql("SELECT id FROM users WHERE username='%s'" % MEMBER) or 0)
+    if not uid:
+        return
+    sql("DELETE FROM warnings WHERE user_id=%d" % uid)
+    sql("DELETE FROM bans WHERE user_id=%d" % uid)
+    sql("DELETE FROM notifications WHERE user_id=%d OR actor_id=%d" % (uid, uid))
+    sql("DELETE FROM pm_drafts WHERE user_id=%d" % uid)
+    sql("DELETE FROM pms WHERE sender_id=%d OR recipient_id=%d" % (uid, uid))
+    sql("DELETE FROM post_reactions WHERE user_id=%d" % uid)
+    sql("DELETE FROM users WHERE id=%d" % uid)
+
+
+def recount_forums():
+    """Put the counters back after a raw fixture delete."""
+    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM (SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
+    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM (SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM (SELECT p.topic_id, p.id FROM posts) p JOIN (SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+
+
+def preclean():
+    """Remove what a previous run (or a crashed one) may have left behind."""
+    drop_member(0)
+    sql("DELETE FROM users WHERE username LIKE 'zz23u%'")
+    sql("DELETE FROM pms WHERE subject='zz23 ping'")
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.title LIKE '%xylophone-zz23%'")
+    sql("DELETE FROM topics WHERE title LIKE '%xylophone-zz23%'")
+    sql("DELETE FROM plugins WHERE name LIKE 'zz23-pageusers-%'")
+    for stale in glob.glob(os.path.join(ROOT, 'plugins', 'zz23-pageusers-*')):
+        shutil.rmtree(stale, ignore_errors=True)
+    recount_forums()
+
+
+def make_member():
+    """A fresh probe account: no inherited warning banner, no shared fixture."""
+    drop_member(0)
+    r = subprocess.run(
+        ['docker', 'exec', NAME, 'php', '-r',
+         'require "/app/core/helpers.php"; echo password_hash_safe("%s");' % MEMBER_PW],
+        capture_output=True, text=True)
+    h = (r.stdout or '').strip()
+    if r.returncode != 0 or not h.startswith('$'):
+        return 0
+    sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
+        "VALUES ('%s', '%s@example.com', '%s', 'member', NOW())" % (MEMBER, MEMBER, h))
+    return int(sql("SELECT id FROM users WHERE username='%s'" % MEMBER) or 0)
 
 
 def record():
@@ -117,16 +174,26 @@ def expect_page(name, op, path, context, expected_ids):
 
 plugname = 'zz23-pageusers-%d' % os.getpid()
 pdir = os.path.join(ROOT, 'plugins', plugname)
-admin, dan = session(), session()
+admin, member = session(), session()
 login(admin, 'admin', 'admin123')
-login(dan, 'dialup_dan', 'password123')
-
-# The seed's own posts trip flood control on a just-built board (the fixture
-# posts land seconds after seeding). Disable for this suite, restore in finally.
-sql("UPDATE settings SET `value`='0' WHERE `key`='flood_seconds'")
+probe_id = 0
+tid = 0
+flood_before = sql("SELECT `value` FROM settings WHERE `key`='flood_seconds'") or '30'
 per_page = int(sql("SELECT `value` FROM settings WHERE `key`='topics_per_page'") or 25)
 
 try:
+    preclean()
+    probe_id = make_member()
+    check('fixture member created', probe_id > 0)
+    if not probe_id:
+        finish()
+    login(member, MEMBER, MEMBER_PW)
+    check('fixture member signed in', 'Log out' in get(member, '/'))
+
+    # The seed's own posts trip flood control on a just-built board (the fixture
+    # posts land seconds after seeding). Disable for this suite, restore in finally.
+    sql("UPDATE settings SET `value`='0' WHERE `key`='flood_seconds'")
+
     # Fixture plugin: observes only, changes no output (issue #23 test rig).
     os.makedirs(pdir)
     with open(os.path.join(pdir, 'plugin.json'), 'w') as f:
@@ -166,8 +233,8 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
             'fixture topic created')
     tid = int(sql("SELECT MAX(id) FROM topics WHERE user_id=1"))
     slug = sql("SELECT slug FROM topics WHERE id=%d" % tid)
-    post_ok(dan, '/topic/%s.t%d' % (slug, tid), '/topic/%s.t%d/reply' % (slug, tid),
-            {'body': 'Reply from dan.'}, 'fixture reply by dan')
+    post_ok(member, '/topic/%s.t%d' % (slug, tid), '/topic/%s.t%d/reply' % (slug, tid),
+            {'body': 'Reply from the probe member.'}, 'fixture reply by the member')
     post_ok(admin, '/topic/%s.t%d' % (slug, tid), '/topic/%s.t%d/reply' % (slug, tid),
             {'body': 'Second admin post — same author as the starter.'}, 'fixture reply by admin')
     topic_authors = sql_ids("SELECT DISTINCT p.user_id FROM posts p WHERE p.topic_id=%d" % tid)
@@ -210,22 +277,22 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
 
     # --- search results: the result authors ---------------------------------
     hits = sql_ids("SELECT DISTINCT t.user_id FROM topics t WHERE t.title LIKE '%%xylophone-zz23%%'")
-    expect_page('search', dan, '/search?q=xylophone-zz23', 'search', hits)
+    expect_page('search', member, '/search?q=xylophone-zz23', 'search', hits)
 
     # --- messages: conversation list and thread ------------------------------
     post(admin, '/pm/new', '/pm/new',
-         {'to': 'dialup_dan', 'subject': 'zz23 ping', 'body': 'page_users fixture message'})
+         {'to': MEMBER, 'subject': 'zz23 ping', 'body': 'page_users fixture message'})
     pm_id = int(sql("SELECT MAX(id) FROM pms"))
-    expect_page('pm inbox', dan, '/pm', 'messages',
-                sql_ids("SELECT sender_id FROM pms WHERE recipient_id=3 AND recipient_deleted=0 ORDER BY id DESC LIMIT 25"))
+    expect_page('pm inbox', member, '/pm', 'messages',
+                sql_ids("SELECT sender_id FROM pms WHERE recipient_id=%d AND recipient_deleted=0 ORDER BY id DESC LIMIT 25" % probe_id))
     expect_page('pm sent', admin, '/pm/sent', 'messages',
                 sql_ids("SELECT recipient_id FROM pms WHERE sender_id=1 AND sender_deleted=0 ORDER BY id DESC LIMIT 25"))
-    expect_page('pm thread', dan, '/pm/%d' % pm_id, 'messages',
+    expect_page('pm thread', member, '/pm/%d' % pm_id, 'messages',
                 sql_ids("SELECT sender_id FROM pms WHERE id=%d" % pm_id)
                 + sql_ids("SELECT recipient_id FROM pms WHERE id=%d" % pm_id))
 
     # --- an empty page still fires, once, with an empty list -----------------
-    expect_page('empty search', dan, '/search?q=zz23nothingmatches', 'search', [])
+    expect_page('empty search', member, '/search?q=zz23nothingmatches', 'search', [])
 
     # --- AdminCP fires nothing ------------------------------------------------
     events = page_events(admin, '/admin/plugins')
@@ -257,16 +324,14 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
     check("do_action('page_users') only on the documented page controllers",
           set(fired_in) <= allowed, sorted(set(fired_in) - allowed))
 finally:
-    sql("UPDATE settings SET `value`='30' WHERE `key`='flood_seconds'")
+    sql("UPDATE settings SET `value`='%s' WHERE `key`='flood_seconds'" % flood_before)
     sql("DELETE FROM users WHERE username LIKE 'zz23u%'")
     sql("DELETE FROM pms WHERE subject='zz23 ping'")
-    sql("DELETE t, p FROM topics t JOIN posts p ON p.topic_id=t.id WHERE t.id=%d" % tid)
-    # Recompute the counters the raw delete staled (last_topic_id especially:
-    # the board index would emit a link to the deleted topic).
-    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM (SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
-    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM (SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
-    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM (SELECT p.topic_id, p.id FROM posts) p JOIN (SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+    if tid:
+        sql("DELETE t, p FROM topics t JOIN posts p ON p.topic_id=t.id WHERE t.id=%d" % tid)
+    recount_forums()
     sql("DELETE FROM plugins WHERE name='%s'" % plugname)
+    drop_member(probe_id)
     shutil.rmtree(pdir, ignore_errors=True)
     fresh_log()
 
