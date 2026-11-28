@@ -45,7 +45,7 @@ overwrite your configuration or uploads. Do not copy the new release's
 
 Pick one — both run the same migrator:
 
-- **AdminCP:** sign in as an admin, then **Dashboard → Database updates**.
+- **AdminCP:** sign in as a super admin, then **Maintenance → Database updates**.
 - **SSH:** from the board root:
 
   ```sh
@@ -58,6 +58,12 @@ install. The upgrade path is migrate-only.
 The migrator is safe to run again if an update is interrupted — it applies
 missing changes and ignores the ones already there. Running it twice in a row
 must end with `Migrations done.` both times (the upgrade test asserts this).
+
+AdminCP → **Maintenance → Rebuild post/PM HTML** re-renders stored post and PM
+HTML from its BBCode source. It is on demand only: run it after a renderer or
+formatter change, never as routine maintenance. **Preview** scans and reports
+what would change without writing anything; **Run** writes in bounded batches
+and asks you to run again until the scan is complete.
 
 ## 4. Verify
 

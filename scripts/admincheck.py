@@ -174,7 +174,124 @@ c = try_post(member, '/admin/theme/reset/classic', {})
 check('non-super admin POST to per-skin reset gets 403', c == 403, c)
 check('theme page is hidden from the non-super nav',
       '/admin/theme' not in member.open(base + '/admin').read().decode())
+
+# Maintenance is super-only: page, both POST actions, and the nav/card entry.
+def try_get(opener, path):
+    try:
+        opener.open(base + path).read()
+        return 200
+    except urllib.error.HTTPError as e:
+        return e.code
+
+check('non-super admin blocked from the maintenance page',
+      try_get(member, '/admin/maintenance') == 403)
+check('non-super admin cannot run database updates',
+      try_post(member, '/admin/migrate', {}) == 403)
+check('non-super admin cannot rebuild content',
+      try_post(member, '/admin/repair-html', {'op': 'run'}) == 403)
+check('maintenance entry is hidden from the non-super dashboard and nav',
+      '/admin/maintenance' not in member.open(base + '/admin').read().decode())
 submit('/admin/users', '/admin/user/3/group', {'group': 'member'})
+
+# --- AdminCP Maintenance area (issue #16) --------------------------------
+# The dashboard keeps one link; the ops forms and their result flags live on
+# the super-only Maintenance page.
+maint = op.open(base + '/admin/maintenance').read().decode()
+check('maintenance page renders', 'AdminCP — Maintenance' in maint)
+check('maintenance page has the database-updates card', 'Run database updates' in maint)
+check('maintenance page has the rebuild card', 'Rebuild post/PM HTML' in maint)
+check('rebuild copy says it is on demand only',
+      'after a renderer or formatter change' in maint and 'not a routine action' in maint)
+check('rebuild offers preview and run submits',
+      'name="op" value="preview"' in maint and 'name="op" value="run"' in maint)
+check('maintenance nav entry is active',
+      re.search(r'<a href="[^"]*/admin/maintenance" class="on">Maintenance</a>', maint) is not None)
+check('maintenance page posts to the existing ops actions',
+      '/admin/migrate' in maint and '/admin/repair-html' in maint)
+dash = op.open(base + '/admin').read().decode()
+cards = [c for c in re.findall(r'<a class="dash-card" href="([^"]*)"', dash)
+         if c.endswith('/admin/maintenance')]
+check('dashboard keeps exactly one Maintenance card', len(cards) == 1, cards)
+check('dashboard has no inline ops forms or targets',
+      '/admin/migrate' not in dash and '/admin/repair-html' not in dash)
+check('database-updates result renders on the maintenance page',
+      'Database updates ran clean'
+      in op.open(base + '/admin/maintenance?migrated=1').read().decode())
+
+def sql(q):
+    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
+                       cwd=ROOT,
+                       env=dict(os.environ,
+                                RETROBB_TEST_DB=os.environ.get('RETROBB_TEST_DB', 'retrobb_test')))
+    return r.stdout.strip()
+
+mmark = 'maintcheck-%d' % os.getpid()
+sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) VALUES "
+    "(1,1,'NEW-RENDER %s','<p>OLD-RENDER %s</p>',NOW())" % (mmark, mmark))
+mid = int(sql("SELECT id FROM posts WHERE body_bbcode='NEW-RENDER %s' ORDER BY id DESC LIMIT 1" % mmark))
+check('maintenance fixture inserted', mid > 0)
+try:
+    original = sql('SELECT body_html FROM posts WHERE id=%d' % mid)
+    preview = submit('/admin/maintenance', '/admin/repair-html', {'op': 'preview'})
+    low = preview.lower()
+    check('preview reports scanned/would-rebuild/skipped/conflicted/failed counts',
+          all(k in low for k in ('scanned', 'would rebuild', 'skipped', 'conflicted', 'failed')))
+    check('preview says nothing was written', 'nothing was written' in low)
+    check('preview writes nothing',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid) == original)
+    check('preview leaves the resume state alone',
+          'Continue rebuild' not in op.open(base + '/admin/maintenance').read().decode())
+
+    first = submit('/admin/maintenance', '/admin/repair-html', {'op': 'run', 'scan': '1'})
+    check('bounded run stops with the resume prompt',
+          'run again to continue' in first.lower(), first[-200:])
+    page = op.open(base + '/admin/maintenance').read().decode()
+    check('bounded run stores the resume cursor',
+          'Continue rebuild' in page and 'rebuild is in progress' in page.lower())
+    second = submit('/admin/maintenance', '/admin/repair-html', {'op': 'run', 'scan': '2'})
+    check('second run resumes after the stored cursor',
+          'scanned 2' in second.lower(), second[-200:])
+    final = submit('/admin/maintenance', '/admin/repair-html', {'op': 'run', 'scan': '50000'})
+    check('final run reports completion without a resume prompt',
+          'run again to continue' not in final.lower())
+    check('final run clears the resume cursor',
+          'Continue rebuild' not in op.open(base + '/admin/maintenance').read().decode())
+    check('rebuild re-renders rows the suspicious-only scan skipped',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid) == '<p>NEW-RENDER ' + mmark + '</p>',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid)[:100])
+
+    # A stale token refuses through the shared page, keeps the chosen action,
+    # and writes nothing (DB truth).
+    def post_stale(path, fields):
+        return op.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(dict(fields, csrf='stale')).encode())).read().decode()
+
+    sql("UPDATE posts SET body_html='<p>OLD-RENDER %s</p>' WHERE id=%d" % (mmark, mid))
+    stale_before = sql('SELECT body_html FROM posts WHERE id=%d' % mid)
+    refused = post_stale('/admin/repair-html', {'op': 'run', 'scan': '1'})
+    check('stale CSRF on rebuild refuses with a message', 'session expired' in refused.lower())
+    check('stale CSRF on rebuild preserves the chosen action and bound',
+          'name="op"' in refused and 'value="run"' in refused and 'name="scan"' in refused)
+    check('stale CSRF on rebuild writes nothing',
+          sql('SELECT body_html FROM posts WHERE id=%d' % mid) == stale_before)
+    check('stale CSRF on rebuild sets no resume cursor',
+          'Continue rebuild' not in op.open(base + '/admin/maintenance').read().decode())
+    before_log = sql("SELECT COUNT(*) FROM modlog WHERE action='migrate'")
+    refused = post_stale('/admin/migrate', {})
+    check('stale CSRF on database updates refuses with a message',
+          'session expired' in refused.lower())
+    check('stale CSRF on database updates writes nothing',
+          sql("SELECT COUNT(*) FROM modlog WHERE action='migrate'") == before_log)
+
+    guest = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    check('guest gets the shared 403 page for maintenance',
+          try_get(guest, '/admin/maintenance') == 403)
+    check('guest cannot post maintenance actions',
+          try_post(guest, '/admin/migrate', {}) == 403
+          and try_post(guest, '/admin/repair-html', {'op': 'run'}) == 403)
+finally:
+    sql('DELETE FROM posts WHERE id=%d' % mid)
 
 # A stale CSRF token saves nothing.
 def theme_post_raw(fields):
@@ -291,8 +408,8 @@ EXPECTED = {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',
     },
     'Admin\\MaintenanceAdminController': {
-        'index', 'settingsPage', 'featuresPage', 'spamPage', 'saveSettings',
-        'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
+        'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
+        'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
         'themePage', 'saveTheme', 'resetSkin', 'resetAll',
     },
 }
