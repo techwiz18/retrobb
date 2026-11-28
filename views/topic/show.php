@@ -73,6 +73,7 @@
       <button type="button" data-bb="[url][/url]">url</button>
       <button type="button" data-bb="[quote][/quote]">quote</button>
       <button type="button" data-bb="[code][/code]">code</button>
+      <?php \RetroBB\Core\View::partial('partials/emoji'); ?>
     </div>
     <textarea id="replybox-ta" name="body" rows="6" required placeholder="Write like it's 2003... (BBCode supported)"></textarea>
     <button class="btn" type="submit">Submit reply</button>

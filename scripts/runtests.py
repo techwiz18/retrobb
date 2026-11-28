@@ -30,7 +30,8 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 # Order is incidental — suites are self-contained (they seed/discover ids and
 # clean up shared state) so they pass in any order.
 #
-# Deliberately NOT here: installflow (drives the web installer against its own
+# Deliberately NOT here: upgradetest (needs the published release zips, so it
+# is invoked explicitly), installflow (drives the web installer against its own
 # empty DBs/board, not this fixture), avatartest (needs an image-capable PHP —
 # the dev image has no GD), and v2test (superseded by v22test/v23test).
 SUITES = [
@@ -55,6 +56,7 @@ SUITES = [
     'viewstrict',
     'rebuildcheck',
     'postbodycheck',
+    'emojicheck',
     'hostcheck',
     'installcheck',
     'bincheck',
