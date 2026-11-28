@@ -70,6 +70,9 @@ return [
     'mysql_db' => '$DB',
     'mysql_user' => 'retrobb',
     'mysql_pass' => 'retrobb',
+    // Test-only MFA key: enrolment refuses without one (spec #49). Fixed so
+    // every run of the suite can encrypt/decrypt; never use this on a board.
+    'app_key' => '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 ];
 PHP
 

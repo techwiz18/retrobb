@@ -60,6 +60,7 @@ SUITES = [
     'subpathcheck',
     'guardcheck',
     'cryptocheck',
+    'mfatest',
 ]
 
 
