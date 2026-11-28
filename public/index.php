@@ -118,11 +118,12 @@ Plugins::load();
 // configured board_url to compare against — with board_url blank there is no
 // trusted host, so enforcement is inert and the dashboard warns. When on,
 // requests whose Host differs from board_url's host get a 301 to the board
-// URL — except requests carrying the trusted proxy header (the reverse
-// proxy must send it; presence means "I already routed this"). Lives in
-// PHP rather than .htaccess so site owners never lose it to a re-upload,
-// and canonical_url() keeps prefixed paths from doubling (/forum/x stays
-// /forum/x instead of becoming /forum/forum/x).
+// URL — except a request whose direct peer is a configured trusted proxy AND
+// which carries the configured forwarded header (issue #8: the header alone
+// proves nothing, anyone reaching the origin can send one). Lives in PHP
+// rather than .htaccess so site owners never lose it to a re-upload, and
+// canonical_url() keeps prefixed paths from doubling (/forum/x stays /forum/x
+// instead of becoming /forum/forum/x).
 $forceHost = getenv('RETROBB_FORCE_BOARD_HOST');
 if ($forceHost === false) {
     try {
@@ -135,18 +136,8 @@ if ($forceHost === false) {
 if (PHP_SAPI !== 'cli' && $forceHost !== '' && $forceHost !== '0' && isset($_SERVER['HTTP_HOST'])) {
     $boardUrl = setting('board_url', '');
     $parts = ($boardUrl !== '' && preg_match('#^https?://#i', $boardUrl)) ? parse_url($boardUrl) : null;
-    $proxyName = getenv('RETROBB_PROXY_HEADER');
-    if ($proxyName === false) {
-        try {
-            $cfgProxy = require $root . '/config.php';
-            $proxyName = $cfgProxy['trusted_proxy_header'] ?? '';
-        } catch (Throwable) {
-            $proxyName = '';
-        }
-    }
-    $proxied = $proxyName !== '' && !empty($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', (string) $proxyName))]);
     $curHost = strtolower(explode(':', (string) $_SERVER['HTTP_HOST'])[0]);
-    if ($parts !== null && !$proxied && strcasecmp($curHost, strtolower($parts['host'] ?? '')) !== 0) {
+    if ($parts !== null && strcasecmp($curHost, strtolower($parts['host'] ?? '')) !== 0 && !canonical_host_exempt()) {
         $target = canonical_url(Router::currentPath());
         $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
         redirect($target . ($qs !== '' ? '?' . $qs : ''), 301);

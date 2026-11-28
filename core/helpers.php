@@ -149,61 +149,139 @@ function config_value(string $key, mixed $default = null): mixed
     return $cfg[$key] ?? $default;
 }
 
+/** Configured forwarded-header name (env wins over config.php). */
+function proxy_header_name(): string
+{
+    $name = getenv('RETROBB_PROXY_HEADER');
+    return trim((string) ($name === false ? config_value('trusted_proxy_header', '') : $name));
+}
+
+/**
+ * Parsed trusted_proxy_ips ranges, once per request. A bare address is its
+ * own /32 or /128. Null means the list is malformed: one bad entry must fail
+ * the whole list closed, never be skipped — skipping is how a typo ends up
+ * trusting everyone instead of nobody.
+ *
+ * @internal Use proxy_list_valid() or canonical_host_exempt(), not this.
+ * @return array<int, array{0: string, 1: int}>|null
+ */
+function proxy_ranges(): ?array
+{
+    static $done = false;
+    static $ranges = [];
+    if ($done) {
+        return $ranges;
+    }
+    $done = true;
+    $raw = getenv('RETROBB_TRUSTED_PROXY_IPS');
+    $raw = trim((string) ($raw === false ? config_value('trusted_proxy_ips', '') : $raw));
+    if ($raw === '') {
+        return $ranges;
+    }
+    $ranges = [];
+    foreach (explode(',', $raw) as $entry) {
+        $entry = trim($entry);
+        $bits = null;
+        $addr = $entry;
+        if (str_contains($entry, '/')) {
+            [$addr, $bits] = explode('/', $entry, 2);
+        }
+        $bin = @inet_pton($addr);
+        $max = $bin === false ? -1 : strlen($bin) * 8;
+        // Canonical prefix only: no sign, no leading zeros, no oversized value.
+        if ($bin === false
+            || ($bits !== null && (!preg_match('/^(?:0|[1-9][0-9]*)$/', $bits) || (int) $bits > $max))) {
+            error_log('RetroBB: trusted_proxy_ips entry "' . $entry
+                . '" is not a valid IP address or CIDR range — no proxy is trusted.');
+            $ranges = null;
+            return null;
+        }
+        $ranges[] = [$bin, $bits === null ? $max : (int) $bits];
+    }
+    return $ranges;
+}
+
+/** True when trusted_proxy_ips is non-empty and every entry parses. */
+function proxy_list_valid(): bool
+{
+    return (bool) proxy_ranges();
+}
+
+/** Whether $ip (binary) falls inside the binary range started at $net. */
+function proxy_range_matches(string $net, string $ip, int $bits): bool
+{
+    if (strlen($net) !== strlen($ip)) {
+        return false;
+    }
+    if ($bits === 0) {
+        return true;
+    }
+    $bytes = intdiv($bits, 8);
+    if (substr($net, 0, $bytes) !== substr($ip, 0, $bytes)) {
+        return false;
+    }
+    $remainder = $bits % 8;
+    if ($remainder === 0) {
+        return true;
+    }
+    $mask = (0xFF << (8 - $remainder)) & 0xFF;
+    return (ord($net[$bytes]) & $mask) === (ord($ip[$bytes]) & $mask);
+}
+
+/**
+ * One request-level trust decision for the canonical-host 301 (issue #8):
+ * true only when the direct peer is in trusted_proxy_ips AND the configured
+ * forwarded header is present. A forwarded header alone is not proof — any
+ * direct client can send one. Client IPs are deliberately not rewritten:
+ * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
+ */
+function canonical_host_exempt(): bool
+{
+    static $exempt = null;
+    if ($exempt !== null) {
+        return $exempt;
+    }
+    $exempt = false;
+    $header = proxy_header_name();
+    if ($header === '' || empty($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))])) {
+        return false;
+    }
+    $ranges = proxy_ranges();
+    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if (!$ranges || $peer === false) {
+        return false;
+    }
+    foreach ($ranges as [$net, $bits]) {
+        if (proxy_range_matches($net, $peer, $bits)) {
+            return $exempt = true;
+        }
+    }
+    return false;
+}
+
 /**
  * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
  * only speak for the protocol when its direct peer is on the configured
  * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
- * header changes nothing, exactly like the direct check it replaces.
+ * header changes nothing, exactly like the direct check it replaces. Uses
+ * the same strict parser as the canonical-host exemption: one malformed
+ * entry invalidates the whole list, for every consumer.
  */
 function request_is_https(): bool
 {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
         return true;
     }
-    $proxies = getenv('RETROBB_TRUSTED_PROXY_IPS');
-    if ($proxies === false) {
-        $proxies = (string) config_value('trusted_proxy_ips', '');
-    }
-    $peer = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
     $proto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
-    if ($peer === '' || $proto !== 'https' || trim((string) $proxies) === '') {
+    $ranges = $proto === 'https' ? proxy_ranges() : null;
+    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if (!$ranges || $peer === false) {
         return false;
     }
-    $peerBin = @inet_pton($peer);
-    if ($peerBin === false) {
-        return false;
-    }
-    foreach (explode(',', (string) $proxies) as $entry) {
-        $entry = trim($entry);
-        if ($entry === '') {
-            continue;
+    foreach ($ranges as [$net, $bits]) {
+        if (proxy_range_matches($net, $peer, $bits)) {
+            return true;
         }
-        $parts = explode('/', $entry, 2);
-        $netBin = @inet_pton($parts[0]);
-        if ($netBin === false || strlen($netBin) !== strlen($peerBin)) {
-            continue;
-        }
-        $max = strlen($netBin) * 8;
-        if (count($parts) === 2 && !preg_match('/^\d{1,3}$/', $parts[1])) {
-            // Malformed prefix length: trust nothing from this entry.
-            continue;
-        }
-        $bits = count($parts) === 2 ? (int) $parts[1] : $max;
-        if ($bits < 0 || $bits > $max) {
-            continue;
-        }
-        $bytes = intdiv($bits, 8);
-        if ($bytes > 0 && substr($peerBin, 0, $bytes) !== substr($netBin, 0, $bytes)) {
-            continue;
-        }
-        $rem = $bits % 8;
-        if ($rem > 0) {
-            $mask = (0xFF << (8 - $rem)) & 0xFF;
-            if ((ord($peerBin[$bytes]) & $mask) !== (ord($netBin[$bytes]) & $mask)) {
-                continue;
-            }
-        }
-        return true;
     }
     return false;
 }
