@@ -104,6 +104,10 @@ class PasswordReset
                 return ['ok' => false, 'error' => 'Could not save the new password.'];
             }
         }
+        // Regaining the account also signs out every remembered browser, so a
+        // stolen cookie does not survive the reset.
+        RememberToken::revokeAll((int) $row['user_id']);
+        RememberToken::clearCookie();
         return ['ok' => true, 'user_id' => (int) $row['user_id']];
     }
 }

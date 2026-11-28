@@ -21,8 +21,10 @@ class ProfileController
         if ($page > $pages) {
             $page = $pages;
         }
+        $users = User::paginate($page, $perPage);
+        page_users('members', array_column($users, 'id'));
         View::render('profile/index', [
-            'users' => User::paginate($page, $perPage),
+            'users' => $users,
             'page' => $page,
             'pages' => $pages,
             'pageTitle' => 'Members — ' . board_name(),
@@ -155,6 +157,7 @@ class ProfileController
                 return;
             }
             \RetroBB\Core\Auth::rotate();
+            \RetroBB\Models\RememberToken::clearCookie();
             $_SESSION['flash_ok'] = 'Password changed.';
             redirect(\RetroBB\Core\Slug::memberUrl($user));
         }

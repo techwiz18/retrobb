@@ -18,30 +18,23 @@ class PluginsAdminController
         View::render('admin/plugins', ['plugins' => $this->pluginList(), 'pageTitle' => 'Plugins — AdminCP']);
     }
 
-    /** @return array{name,version,description,author,enabled}[] */
+    /** @return array{name:string,version:string,description:string,author:string,valid:bool,reason:string,enabled:int}[] */
     private function pluginList(): array
     {
         $states = \RetroBB\Core\Plugins::states();
+        $backfilled = \RetroBB\Core\Plugins::backfilled();
         $out = [];
-        foreach (glob(dirname(__DIR__, 2) . '/plugins/*', GLOB_ONLYDIR) ?: [] as $dir) {
-            $name = basename($dir);
-            $meta = ['version' => '', 'description' => '', 'author' => ''];
-            $json = @file_get_contents($dir . '/plugin.json');
-            if (is_string($json)) {
-                $decoded = json_decode($json, true);
-                if (is_array($decoded)) {
-                    $meta = array_merge($meta, $decoded);
-                }
-            }
+        foreach (\RetroBB\Core\Plugins::inventory() as $p) {
             $out[] = [
-                'name' => $name,
-                'version' => (string) ($meta['version'] ?? ''),
-                'description' => (string) ($meta['description'] ?? ''),
-                'author' => (string) ($meta['author'] ?? ''),
-                'enabled' => \RetroBB\Core\Plugins::isEnabled($name, $states) ? 1 : 0,
+                'name' => $p['name'],
+                'version' => $p['version'],
+                'description' => $p['description'],
+                'author' => $p['author'],
+                'valid' => $p['valid'],
+                'reason' => $p['reason'],
+                'enabled' => $p['valid'] && \RetroBB\Core\Plugins::isEnabled($p['name'], $states, $backfilled) ? 1 : 0,
             ];
         }
-        usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
         return $out;
     }
 
@@ -50,7 +43,16 @@ class PluginsAdminController
         Guard::requireSuper();
         Guard::csrf('/admin');
         $name = preg_replace('/[^A-Za-z0-9_-]/', '', $name);
-        if ($name === '' || !is_dir(dirname(__DIR__, 2) . '/plugins/' . $name)) {
+        $dir = dirname(__DIR__, 2) . '/plugins/' . $name;
+        if ($name === '' || !is_dir($dir)) {
+            redirect('/admin/plugins');
+        }
+        $info = \RetroBB\Core\Plugins::inspect($dir);
+        if (!$info['valid']) {
+            // An invalid identity can never be switched on; refuse and log it
+            // like any other state failure (issue #28).
+            $_SESSION['flash_error'] = 'Could not save plugin state. ' . $info['reason'];
+            error_log('RetroBB plugin toggle refused: ' . $info['reason']);
             redirect('/admin/plugins');
         }
         try {

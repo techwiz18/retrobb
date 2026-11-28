@@ -1,11 +1,11 @@
-import os, re, subprocess, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
+import atexit, hashlib, os, re, subprocess, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 
 def session():
     cj = http.cookiejar.CookieJar()
@@ -220,4 +220,303 @@ for name in ['AuthController', 'PmController', 'ProfileController', 'ReactionCon
     src = open(os.path.join(ROOT, 'controllers', name + '.php')).read()
     check('refusal goes through the shared module: ' + name,
           'CSRF mismatch' not in src and '419' not in src and 'Csrf::verify' not in src)
+
+# 8. Login persistence (issue #27). An opt-in remember-me cookie keeps the
+#    browser signed in for 30 days; the database stores only a hash of the
+#    validator half, never the cookie itself. Probe member: created and
+#    removed by this suite, so no fixture ids or leftover tokens.
+REMEMBER = 'retrobb_remember'
+PROBE = 'remember_probe'
+PROBE_PW = 'password123'
+
+def member_op():
+    cj = http.cookiejar.CookieJar()
+    return cj, urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+def login_as(op, user, pw, remember=False):
+    _, _, html = get(op, '/login')
+    fields = {'csrf': csrf(html), 'login': user, 'password': pw}
+    if remember:
+        fields['remember'] = '1'
+    return post(op, '/login', fields)[1]
+
+def cookie(cj, name):
+    for c in cj:
+        if c.name == name:
+            return c
+    return None
+
+def _cookie_domain():
+    # http.cookiejar rewrites single-label hosts to host.local.
+    host = urllib.parse.urlsplit(base).hostname or 'localhost'
+    return host if ('.' in host or ':' in host) else host + '.local'
+
+def cookie_from(value):
+    """A fresh browser jar holding only one remember-me cookie."""
+    cj = http.cookiejar.CookieJar()
+    cj.set_cookie(http.cookiejar.Cookie(0, REMEMBER, value, None, False, _cookie_domain(),
+                                        False, False, '/', True, False, None, False,
+                                        None, None, {}))
+    return cj, urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+def php(snippet, env=None):
+    args = ['docker', 'exec']
+    for k, v in (env or {}).items():
+        args += ['-e', '%s=%s' % (k, v)]
+    args += [NAME, 'php', '-r', snippet]
+    r = subprocess.run(args, capture_output=True, text=True)
+    return (r.stdout or '').strip(), r.returncode
+
+def token_rows(uid):
+    return int(sql('SELECT COUNT(*) FROM remember_tokens WHERE user_id=%d' % uid) or 0)
+
+def clear_tokens(uid):
+    sql('DELETE FROM remember_tokens WHERE user_id=%d' % uid)
+
+def create_probe(name):
+    sql("DELETE FROM users WHERE username='%s'" % name)
+    h, code = php('require "/app/core/helpers.php"; echo password_hash_safe("' + PROBE_PW + '");')
+    if code != 0 or not h.startswith('$'):
+        note('remember-me probes skipped: could not hash a password')
+        return 0
+    sql("INSERT INTO users (username,email,password_hash,user_group,created_at) "
+        "VALUES ('%s','%s@example.com','%s','member',NOW())" % (name, name, h))
+    return int(sql("SELECT id FROM users WHERE username='%s'" % name) or 0)
+
+probe_id = create_probe(PROBE)
+if probe_id == 0:
+    note('remember-me section skipped: probe member missing')
+else:
+    # Unchecked by default: the box exists, is not pre-ticked, and an
+    # ordinary sign-in stays exactly as before.
+    _, op = member_op()
+    form = get(op, '/login')[2]
+    check('login form offers an opt-in remember-me box',
+          re.search(r'<input[^>]*name="remember"', form) is not None
+          and re.search(r'<input[^>]*name="remember"[^>]*checked', form) is None)
+    check('remember-me box is labelled', 'Remember me' in form)
+
+    cj, op = member_op()
+    login_as(op, PROBE, PROBE_PW)
+    check('unticked sign-in sets no remember cookie', cookie(cj, REMEMBER) is None)
+    check('unticked sign-in writes no token row', token_rows(probe_id) == 0)
+    check('unticked sign-in is still logged in', logged_in(op))
+
+    # Ticked: one row, selector public, validator hashed, contract flags.
+    cj, op = member_op()
+    login_as(op, PROBE, PROBE_PW, remember=True)
+    c = cookie(cj, REMEMBER)
+    check('ticked sign-in sets the remember cookie', c is not None)
+    if c is not None:
+        value = c.value
+        m = re.match(r'^([0-9a-f]{32}):([0-9a-f]{64})$', value)
+        check('cookie carries selector:validator in hex', bool(m), value[:20])
+        selector, validator = m.group(1), m.group(2)
+        check('row stores the public selector', sql(
+            'SELECT selector FROM remember_tokens WHERE user_id=%d' % probe_id) == selector)
+        stored = sql('SELECT validator_hash FROM remember_tokens WHERE user_id=%d' % probe_id)
+        check('row stores the validator hash, never the raw value',
+              stored == hashlib.sha256(validator.encode()).hexdigest() and validator != stored)
+        check('remember cookie is HttpOnly', 'HttpOnly' in c._rest)
+        check('remember cookie is SameSite=Lax', c._rest.get('SameSite') == 'Lax')
+        check('remember cookie is path-scoped to the install', c.path == '/')
+        check('remember cookie lasts 30 days',
+              c.expires is not None and 29.9 <= (c.expires - time.time()) / 86400 <= 30.1,
+              c.expires)
+        check('remember cookie is not Secure on plain HTTP', not c.secure)
+        sess = cookie(cj, 'PHPSESSID')
+        check('ordinary session cookie stays a browser-session cookie',
+              sess is not None and sess.expires is None)
+
+        # A fresh browser (only the remember cookie, no session) is restored
+        # and the stored validator rotates on the way in.
+        old_hash = stored
+        cj2, op2 = cookie_from(value)
+        check('remembered browser is signed in with a fresh cookie jar', logged_in(op2))
+        check('restored visit creates an ordinary session', cookie(cj2, 'PHPSESSID') is not None)
+        rotated = cookie(cj2, REMEMBER)
+        check('restored visit reissues the remember cookie',
+              rotated is not None and rotated.value != value)
+        new_value = rotated.value if rotated is not None else ''
+        new_hash = sql('SELECT validator_hash FROM remember_tokens WHERE user_id=%d' % probe_id)
+        check('stored validator rotates on resume', new_hash != old_hash and new_hash != '')
+        check('rotation keeps one row per browser', token_rows(probe_id) == 1)
+
+        # A second restore rotates again. Then replaying the immediately
+        # superseded value is a theft signal once the overlap has passed.
+        cj3, op3 = cookie_from(new_value)
+        check('second fresh jar is restored too', logged_in(op3))
+        v3 = cookie(cj3, REMEMBER)
+        v3 = v3.value if v3 is not None else ''
+        check('second restore rotates again', v3 != '' and v3 != new_value)
+
+        # Inside the overlap a concurrent double-submit is accepted, not
+        # treated as theft, and does not rotate a third time.
+        cj4, op4 = cookie_from(new_value)
+        check('superseded validator still works inside the overlap', logged_in(op4))
+        check('overlap replay does not revoke the family', token_rows(probe_id) == 1)
+
+        time.sleep(6)
+        cj5, op5 = cookie_from(new_value)
+        check('superseded validator is refused after the overlap', not logged_in(op5))
+        check('reused token revokes every token for the member', token_rows(probe_id) == 0)
+        check('replayed cookie is cleared', cookie(cj5, REMEMBER) is None)
+        cj6, op6 = cookie_from(v3)
+        check('the current browser cookie is revoked with the family', not logged_in(op6))
+
+        # Garbage cookies stay guests and never count as failed sign-ins.
+        attempts_before = int(sql('SELECT COUNT(*) FROM login_attempts') or 0)
+        cj7, op7 = cookie_from('not-a-token')
+        check('malformed remember cookie signs nobody in', not logged_in(op7))
+        check('failed cookie validation is not a failed sign-in',
+              int(sql('SELECT COUNT(*) FROM login_attempts') or 0) == attempts_before)
+        check('malformed remember cookie is cleared', cookie(cj7, REMEMBER) is None)
+
+    # --- session lifetime actually matches the settings, and GC follows it ---
+    CFG = os.path.join(ROOT, 'storage', 'test-config.php')
+    ORIG_CFG = open(CFG).read() if os.path.isfile(CFG) else None
+
+    def set_session_limits(idle, abs_):
+        if ORIG_CFG is None:
+            return
+        extra = ("    'session_idle_seconds' => %d,\n"
+                 "    'session_absolute_seconds' => %d,\n"
+                 "    'trusted_proxy_ips' => '10.0.0.0/8',\n];" % (idle, abs_))
+        open(CFG, 'w').write(ORIG_CFG.replace('];', extra, 1))
+        time.sleep(3)  # opcache.revalidate_freq is 2s on the test board
+
+    def restore_config():
+        if ORIG_CFG is not None:
+            open(CFG, 'w').write(ORIG_CFG)
+            time.sleep(3)
+
+    # A failed assertion must not leave the disposable board on 1-second
+    # sessions for whichever suite runs next.
+    atexit.register(restore_config)
+
+    if ORIG_CFG is None:
+        note('session lifetime checks skipped: no disposable test config')
+    elif probe_id:
+        set_session_limits(60, 1234)
+        out, code = php('require "/app/core/helpers.php"; require "/app/core/Auth.php"; '
+                        r'session_id("gcprobe".bin2hex(random_bytes(4))); '
+                        r'\RetroBB\Core\Auth::startSession(true); '
+                        '$m=ini_get("session.gc_maxlifetime"); $p=ini_get("session.save_path"); '
+                        'session_destroy(); echo $m,"|",$p;')
+        check('GC lifetime follows the absolute session limit',
+              out.split('|')[0] == '1234', out)
+        check('sessions live in a board-owned storage directory',
+              out.split('|')[-1].rstrip('/').endswith('/storage/sessions'), out)
+
+        secure, _ = php('require "/app/core/helpers.php"; '
+                        '$_SERVER["HTTPS"]="on"; $a=request_is_https(); '
+                        '$_SERVER["HTTPS"]="off"; unset($_SERVER["HTTP_X_FORWARDED_PROTO"]); '
+                        '$b=request_is_https(); echo $a?"1":"0", $b?"1":"0";')
+        check('HTTPS is detected directly and never forced on plain HTTP', secure == '10', secure)
+        trusted, _ = php('require "/app/core/helpers.php"; '
+                         '$_SERVER["REMOTE_ADDR"]="10.1.2.3"; $_SERVER["HTTP_X_FORWARDED_PROTO"]="https"; '
+                         '$a=request_is_https(); $_SERVER["REMOTE_ADDR"]="192.0.2.9"; '
+                         '$b=request_is_https(); echo $a?"1":"0", $b?"1":"0";')
+        check('a trusted proxy may report HTTPS, an untrusted peer cannot',
+              trusted == '10', trusted)
+        bad, _ = php('require "/app/core/helpers.php"; '
+                     '$_SERVER["REMOTE_ADDR"]="10.1.2.3"; $_SERVER["HTTP_X_FORWARDED_PROTO"]="https"; '
+                     'echo request_is_https() ? "1" : "0";',
+                     env={'RETROBB_TRUSTED_PROXY_IPS': '10.0.0.0/abc'})
+        check('a malformed proxy allowlist fails closed', bad == '0', bad)
+
+        # Ordinary sessions still expire at the configured idle and absolute
+        # limits, with the same message as before.
+        set_session_limits(1, 600)
+        cjI, opI = member_op()
+        login_as(opI, PROBE, PROBE_PW)
+        time.sleep(2)
+        page = get(opI, '/')[2]
+        check('ordinary session expires at the idle limit', 'Log out' not in page)
+        check('idle expiry keeps the ordinary sign-in message',
+              'session expired' in page.lower(), page[:80])
+
+        set_session_limits(600, 1)
+        cjA, opA = member_op()
+        login_as(opA, PROBE, PROBE_PW)
+        time.sleep(2)
+        check('ordinary session expires at the absolute limit', not logged_in(opA))
+
+        # A remembered browser outlives both clocks: the token mints a fresh
+        # session and the visit continues without a message.
+        set_session_limits(1, 1)
+        cjR, opR = member_op()
+        login_as(opR, PROBE, PROBE_PW, remember=True)
+        time.sleep(2)
+        page = get(opR, '/')[2]
+        check('remembered browser survives the idle and absolute limits', 'Log out' in page)
+        check('token restore shows no session-expired message',
+              'session expired' not in page.lower(), page[:80])
+        restore_config()
+
+        # --- revocation paths ---
+        # Explicit sign-out forgets the browser immediately.
+        clear_tokens(probe_id)
+        cjS, opS = member_op()
+        login_as(opS, PROBE, PROBE_PW, remember=True)
+        vS = cookie(cjS, REMEMBER).value if cookie(cjS, REMEMBER) else ''
+        check('sign-out setup: one remembered browser', token_rows(probe_id) == 1)
+        post(opS, '/logout', {'csrf': csrf(get(opS, '/')[2])})
+        check('sign-out deletes the presented token', token_rows(probe_id) == 0)
+        check('sign-out clears the remember cookie', cookie(cjS, REMEMBER) is None)
+        cjS2, opS2 = cookie_from(vS)
+        check('a signed-out cookie cannot resume', not logged_in(opS2))
+
+        # Changing the password revokes every remembered browser.
+        clear_tokens(probe_id)
+        cjP, opP = member_op()
+        login_as(opP, PROBE, PROBE_PW, remember=True)
+        vP = cookie(cjP, REMEMBER).value if cookie(cjP, REMEMBER) else ''
+        post(opP, '/settings/profile', {
+            'csrf': csrf(get(opP, '/settings/profile')[2]),
+            'form': 'password', 'current': PROBE_PW,
+            'new': 'remember-newpass', 'new2': 'remember-newpass'})
+        check('password change revokes every remembered browser', token_rows(probe_id) == 0)
+        check('password change clears the local remember cookie',
+              cookie(cjP, REMEMBER) is None)
+        cjP2, opP2 = cookie_from(vP)
+        check('a cookie from before a password change cannot resume', not logged_in(opP2))
+
+        # A password reset by email does the same (the reset link is the
+        # account-recovery path, so a stolen cookie must die with it).
+        clear_tokens(probe_id)
+        cjRst, opRst = member_op()
+        login_as(opRst, PROBE, 'remember-newpass', remember=True)
+        vRst = cookie(cjRst, REMEMBER).value if cookie(cjRst, REMEMBER) else ''
+        reset_tok, _ = php('require "/app/core/Db.php"; require "/app/models/PasswordReset.php"; '
+                           'echo RetroBB\\Models\\PasswordReset::issue(%d);' % probe_id)
+        check('reset flow setup: token issued', len(reset_tok) == 64)
+        cjG, opG = member_op()
+        page = get(opG, '/reset-password?token=' + reset_tok)[2]
+        post(opG, '/reset-password', {'csrf': csrf(page), 'token': reset_tok,
+                                      'password': 'remember-resetpass',
+                                      'password2': 'remember-resetpass'})
+        check('password reset revokes every remembered browser', token_rows(probe_id) == 0)
+        cjRst2, opRst2 = cookie_from(vRst)
+        check('a cookie from before a password reset cannot resume', not logged_in(opRst2))
+
+        # A ban reaches remembered browsers too.
+        clear_tokens(probe_id)
+        cjB, opB = member_op()
+        login_as(opB, PROBE, 'remember-resetpass', remember=True)
+        vB = cookie(cjB, REMEMBER).value if cookie(cjB, REMEMBER) else ''
+        ban_page = get(admin, '/members/remember_probe.u%d' % probe_id)[2]
+        post(admin, '/members/%d/ban' % probe_id,
+             {'csrf': csrf(ban_page), 'reason': 'remember-me ban probe', 'days': '1'})
+        check('banned member is booted from the live session', not logged_in(opB))
+        check('ban revokes remembered browsers', token_rows(probe_id) == 0)
+        cjB2, opB2 = cookie_from(vB)
+        check('a banned member cannot resume from a cookie', not logged_in(opB2))
+
+    # cleanup: probe member rows cascade to tokens; bans have no FK.
+    if probe_id:
+        clear_tokens(probe_id)
+        sql('DELETE FROM bans WHERE user_id=%d' % probe_id)
+        sql("DELETE FROM users WHERE id=%d" % probe_id)
+
 finish()

@@ -1,6 +1,41 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Added
+- `page_users` action (issue #23): fires once per page render, after the
+  page's collections load and before the view, with the page context
+  (`home`, `forum`, `topic`, `members`, `search`, `messages`) and the
+  distinct, guest-free user ids that page will display — so plugins can
+  batch-preload per-user data in one query instead of per row. Additive;
+  existing per-row hooks (`post_username_html`, `postbit_user`) are
+  unchanged. Documented in `plugins/hello-world/bootstrap.php`; covered by
+  the `hookcheck` suite.
+
+### Added
+- Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
+  super administrator enables it in AdminCP. Manifests now require an `id`
+  equal to the folder name; invalid or renamed copies are listed with a
+  plain-language reason and never load, while a one-time upgrade backfill
+  keeps existing plugins enabled and still runs valid plugins' migrations
+  while they are disabled. After upgrading, run database updates (AdminCP or
+  `php bin/migrate.php`) and check the plugins page for new reason strings.
+
+### Added
+- Opt-in **Remember me** on sign-in (issue #27): a 30-day sliding cookie that
+  keeps one browser signed in. The token rotates on every restore; only a
+  SHA-256 hash of the validator is stored. Sign-out, password change, email
+  reset and bans revoke it, and replaying a rotated cookie revokes every
+  remembered browser for that member. Unchecked by default; registration never
+  sets it.
+
+### Fixed
+- Sessions now actually last their configured idle and absolute limits. The
+  board keeps session files in `storage/sessions` (outside the web root and
+  the shared system temp dir) and aligns PHP's GC lifetime with the absolute
+  limit, so a host's short stock collector cannot delete a live session early.
+- HTTPS detection for the session and remember-me cookies shares one helper:
+  direct HTTPS, or a forwarded protocol from a peer on `trusted_proxy_ips`
+  (issue #8's allowlist). Cookies are never marked Secure on plain HTTP.
 
 ### Security
 - Canonical-host enforcement now trusts the forwarded proxy header only from

@@ -30,6 +30,7 @@ require_once $root . '/models/Post.php';
 require_once $root . '/models/Report.php';
 require_once $root . '/models/Moderation.php';
 require_once $root . '/models/PasswordReset.php';
+require_once $root . '/models/RememberToken.php';
 require_once $root . '/models/Search.php';
 require_once $root . '/models/TopicRead.php';
 require_once $root . '/models/Notification.php';
@@ -204,6 +205,10 @@ $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::clas
 $r->post('#^/members/unban/(\d+)$#', [\RetroBB\Controllers\ProfileController::class, 'unban']);
 $r->get('#^/admin$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'index']);
 $r->get('#^/admin/settings$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'settingsPage']);
+$r->get('#^/admin/theme$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'themePage']);
+$r->post('#^/admin/theme/save$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveTheme']);
+$r->post('#^/admin/theme/reset/(classic|midnight|silver)$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetSkin']);
+$r->post('#^/admin/theme/reset-all$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetAll']);
 $r->get('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'featuresPage']);
 $r->post('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveFeatures']);
 $r->get('#^/admin/import$#', [\RetroBB\Controllers\ImportController::class, 'form']);

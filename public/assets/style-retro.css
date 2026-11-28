@@ -99,7 +99,16 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .replybox textarea { width:100%; }
 .form.narrow { max-width:420px; }
 .form.narrow input { width:100%; }
+.form input.remember { width:20px; height:20px; vertical-align:middle; }
+.bbtoolbar { position:relative; }
 .bbtoolbar button { border:1px solid var(--border); background:#fff; border-radius:3px; padding:2px 8px; margin:0 2px 6px 0; cursor:pointer; }
+/* ---- Emoji picker (issue #29). Overlay on wide screens, normal flow on
+   narrow ones so it scrolls above the textarea instead of covering it. ---- */
+.emoji-panel { position:absolute; left:0; top:100%; z-index:60; background:var(--panel); border:1px solid var(--border); border-radius:3px; box-shadow:0 4px 14px rgba(0,0,0,.3); padding:6px; width:min(360px, 100%); max-height:50vh; overflow-y:auto; }
+.emoji-cats { display:flex; flex-wrap:wrap; gap:2px; margin-bottom:6px; }
+.emoji-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(44px, 1fr)); gap:2px; }
+.emoji-grid button { min-height:44px; font-size:20px; line-height:1; padding:6px 0; margin:0; text-align:center; }
+.emoji-grid button:focus-visible, .emoji-cats button:focus-visible, .emojibtn:focus-visible { outline:2px solid var(--link); }
 .statsbar { margin-top:14px; border:1px solid var(--border); background:var(--bar-bg); padding:8px 10px; font-size:12px; }
 .footer { padding:12px; text-align:center; font-size:11px; color:var(--muted); border-top:1px solid var(--border); background:var(--bar-bg); }
 .flash-error { background:#fdd; border:1px solid #a00; color:#700; padding:8px 10px; margin-top:10px; }
@@ -155,6 +164,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
    instead of squeezing, and give pagination thumb-sized targets. The 760px
    block above already stacks grids; this only finishes the narrowest case. */
 @media (max-width:480px) {
+  .emoji-panel { position:static; width:auto; margin-bottom:6px; }
   .posthead, .postfoot { flex-wrap:wrap; row-gap:4px; }
   .profile-card { flex-wrap:wrap; }
   .pagination a, .pagination b { padding:6px 12px; margin:0 6px 6px 0; }

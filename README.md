@@ -45,6 +45,8 @@ tracks what's left. Known gaps:
   (a 760px layout — still improving, see [#1](https://github.com/techwiz18/retrobb/issues/1))
 - Alerts, mentions, reactions, and private messages (with drafts, trash,
   and reply threading) — every one toggleable board-wide in AdminCP → Features
+- Opt-in **Remember me** (30 days, sliding) for your own device; ordinary
+  sessions keep their configured idle and absolute limits
 - Real "new post" markers: per-user read tracking, not just recent activity
 - Search across titles and bodies; importers from phpBB and SMF
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
@@ -143,13 +145,23 @@ covers the basics, but responsiveness is still being worked on — topic titles
 can run too wide on narrow screens
 ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 
+**Will members stay signed in?** Ordinary sessions last the configured idle
+window (30 minutes by default) and never longer than the absolute limit
+(7 days). Ticking **Remember me** keeps that one browser signed in for 30 days
+of activity, reissuing the cookie on each visit; the box is unchecked by
+default, so a shared computer is never remembered by accident. Signing out,
+changing the password, resetting it by email, or being banned revokes the
+remembered browsers. Reuse of a rotated cookie revokes them all. Sessions live
+in `storage/sessions`, so keep `storage/` writable by the web server.
+
 **How do I update?** Back up first (database dump + a copy of `config.php`),
 then delete everything **except** `config.php`, `storage/`, `plugins/`, and
 `public/avatars/` — your plugins, uploaded avatars, and stored data live in
 those. Upload the new release over what remains, then update the database:
 one click in AdminCP → Dashboard (“Database updates”), or `php bin/migrate.php`
 over SSH. Your posts, users, and settings stay put: migrations only ever add,
-and the settings seeder never overwrites.
+and the settings seeder never overwrites. The full backup, verification and
+rollback sequence is in [Upgrading an existing board](docs/ops/upgrade.md).
 
 **Something broke?** Check that `storage/` is writable by the web server, and
 look at the PHP error log. Still stuck?
@@ -170,14 +182,34 @@ retrobb/
   plugins/     Drop-in extensions
 ```
 
-**Plugins in 30 seconds** — add a folder in `plugins/` with `plugin.json` and
-`bootstrap.php`:
+**Plugins in 30 seconds** — add a folder in `plugins/` whose `plugin.json`
+declares an `id` equal to the folder name, plus a `bootstrap.php`:
+
+```json
+{
+  "id": "my-plugin",
+  "version": "0.1",
+  "description": "What it does",
+  "author": "you"
+}
+```
 
 ```php
 use RetroBB\Core\Hooks;
 Hooks::add_action('footer', fn() => print('Hello from my plugin!'));
 Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
+// Batch-preload per-user data once per page (contexts: home, forum, topic,
+// members, search, messages) before the rows render:
+Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
 ```
+
+`id` is required and must match the folder name exactly; a renamed copy fails
+validation instead of loading twice. New folders stay disabled until a super
+administrator enables them in AdminCP, and a valid plugin's migrations still
+run while it is disabled, so enabling takes effect immediately. Existing
+plugins stay enabled after the one-time database backfill. A manifest without
+a matching `id` (for example, one written for beta) now stages as disabled
+with a plain-language reason in AdminCP rather than loading.
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.

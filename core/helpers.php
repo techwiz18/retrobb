@@ -79,6 +79,33 @@ function board_name(): string
 }
 
 /**
+ * The single source of displayed skin names (issue #15): shipped defaults
+ * merged with the per-skin label settings, truncated to the registry's short
+ * maximum. setting() degrades to the shipped names when no database exists
+ * yet (the installer's early steps), so this never needs a live board.
+ */
+function skin_labels(): array
+{
+    $labels = \RetroBB\Core\Theme::SHIPPED_LABELS;
+    foreach ($labels as $id => $shipped) {
+        $custom = trim(setting('skin_label_' . $id, ''));
+        if ($custom !== '') {
+            $labels[$id] = mb_substr($custom, 0, 24);
+        }
+    }
+    return $labels;
+}
+
+/** Uploaded masthead logo URL (issue #15); '' means the shipped mark. Only
+ *  names the app generated ever resolve, so the path cannot be steered. */
+function board_logo_url(): string
+{
+    $f = setting('board_logo', '');
+    return preg_match('/^logo_[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/', $f) === 1
+        ? url('/logos/' . $f) : '';
+}
+
+/**
  * Subpath deployment prefix (reverse-proxy setups): leading /, no trailing
  * slash, '' when the board serves from the domain root. Env wins over
  * config.php; never written by the installer.
@@ -226,6 +253,65 @@ function canonical_host_exempt(): bool
         if (proxy_range_matches($net, $peer, $bits)) {
             return $exempt = true;
         }
+    }
+    return false;
+}
+
+/**
+ * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
+ * only speak for the protocol when its direct peer is on the configured
+ * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
+ * header changes nothing, exactly like the direct check it replaces.
+ */
+function request_is_https(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        return true;
+    }
+    $proxies = getenv('RETROBB_TRUSTED_PROXY_IPS');
+    if ($proxies === false) {
+        $proxies = (string) config_value('trusted_proxy_ips', '');
+    }
+    $peer = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $proto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+    if ($peer === '' || $proto !== 'https' || trim((string) $proxies) === '') {
+        return false;
+    }
+    $peerBin = @inet_pton($peer);
+    if ($peerBin === false) {
+        return false;
+    }
+    foreach (explode(',', (string) $proxies) as $entry) {
+        $entry = trim($entry);
+        if ($entry === '') {
+            continue;
+        }
+        $parts = explode('/', $entry, 2);
+        $netBin = @inet_pton($parts[0]);
+        if ($netBin === false || strlen($netBin) !== strlen($peerBin)) {
+            continue;
+        }
+        $max = strlen($netBin) * 8;
+        if (count($parts) === 2 && !preg_match('/^\d{1,3}$/', $parts[1])) {
+            // Malformed prefix length: trust nothing from this entry.
+            continue;
+        }
+        $bits = count($parts) === 2 ? (int) $parts[1] : $max;
+        if ($bits < 0 || $bits > $max) {
+            continue;
+        }
+        $bytes = intdiv($bits, 8);
+        if ($bytes > 0 && substr($peerBin, 0, $bytes) !== substr($netBin, 0, $bytes)) {
+            continue;
+        }
+        $rem = $bits % 8;
+        if ($rem > 0) {
+            $mask = (0xFF << (8 - $rem)) & 0xFF;
+            if ((ord($peerBin[$bytes]) & $mask) !== (ord($netBin[$bytes]) & $mask)) {
+                continue;
+            }
+        }
+        return true;
     }
     return false;
 }
@@ -560,6 +646,25 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
     return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,55%)">' . e($initial) . '</span>';
+}
+
+/**
+ * Page-level hook (issue #23): announce, once per page render, the user ids
+ * that page is about to display. Fires after the page's collections load and
+ * before the view, so listeners can batch-load before the first row renders.
+ * Contexts are a closed set: home, forum, topic, members, search, messages.
+ * Ids arrive as distinct positive integers (guest id 0 dropped, order
+ * unspecified); listeners are observers and must not change the response.
+ */
+function page_users(string $context, array $ids): void
+{
+    $clean = [];
+    foreach ($ids as $id) {
+        if ((int) $id > 0) {
+            $clean[(int) $id] = true;
+        }
+    }
+    \RetroBB\Core\Hooks::do_action('page_users', $context, array_keys($clean));
 }
 
 /**
