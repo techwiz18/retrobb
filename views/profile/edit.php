@@ -38,4 +38,8 @@
   <label>Repeat new password<br><input type="password" name="new2" required></label><br><br>
   <button class="btn" type="submit">Change password</button>
 </form>
+<div class="form narrow">
+  <div class="maintitle">Security</div>
+  <p><a href="<?= e(url('/settings/security')) ?>">Authenticator apps and recovery codes</a></p>
+</div>
 </div>

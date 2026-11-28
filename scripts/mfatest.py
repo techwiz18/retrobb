@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""TOTP enrolment and recovery codes (ticket #52, spec #49).
+
+Drives the member-facing security page over real HTTP against the disposable
+board, then asserts the stored truth in the database: the credential row only
+exists after a live code confirms, the TOTP secret is an encrypted envelope,
+and the recovery codes are stored as SHA-256 hashes only.
+
+Codes are computed here with hmac/base32 (RFC 6238), independently of the PHP
+verifier, so the suite exercises the real algorithm rather than echoing it.
+A dedicated probe member is registered and removed; seeded fixtures never
+enrol.
+"""
+import base64
+import hashlib
+import hmac
+import http.cookiejar
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _harness import check, note, finish
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
+base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
+
+PROBE = 'mfa_probe'
+EMAIL = 'mfa_probe@example.test'
+PASS = 'probe-pass-123'
+
+
+def session():
+    cj = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+
+def get(op, path):
+    url = path if path.startswith('http') else base + path
+    try:
+        r = op.open(url)
+        return r.status, r.url, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, url, e.read().decode()
+
+
+def post(op, path, fields):
+    r = op.open(urllib.request.Request(base + path,
+                                       data=urllib.parse.urlencode(fields, doseq=True).encode()))
+    return r.url, r.read().decode()
+
+
+def csrf(html):
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+
+def sql(q):
+    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], cwd=ROOT, capture_output=True,
+                       text=True, env=dict(os.environ, RETROBB_TEST_DB=DB))
+    return r.stdout.strip()
+
+
+def probe_id():
+    out = sql("SELECT id FROM users WHERE username='%s'" % PROBE)
+    return out or '0'
+
+
+def count(table):
+    return sql('SELECT COUNT(*) FROM %s WHERE user_id=%s' % (table, probe_id()))
+
+
+def totp(secret, offset=0):
+    """RFC 6238 code for the current (or shifted) 30-second step."""
+    padded = secret + '=' * ((8 - len(secret) % 8) % 8)
+    key = base64.b32decode(padded)
+    counter = int(time.time() // 30) + offset
+    digest = hmac.new(key, struct.pack('>Q', counter), hashlib.sha1).digest()
+    o = digest[-1] & 0x0F
+    return '%06d' % ((struct.unpack('>I', digest[o:o + 4])[0] & 0x7FFFFFFF) % 1000000)
+
+
+def normalize(code):
+    return re.sub(r'[^a-z0-9]', '', code.lower())
+
+
+def enroll(op, label='Test phone'):
+    """Start enrolment; return the proposed secret from the page."""
+    _, _, page = get(op, '/settings/security')
+    _, page = post(op, '/settings/security/enroll', {'csrf': csrf(page), 'label': label})
+    m = re.search(r'id="totp-secret">([A-Z2-7]+)<', page)
+    return (m.group(1) if m else ''), page
+
+
+def confirm(op, code):
+    _, _, page = get(op, '/settings/security/enroll')
+    return post(op, '/settings/security/enroll/confirm', {'csrf': csrf(page), 'code': code})
+
+
+def login(op, user, pw):
+    _, _, html = get(op, '/login')
+    post(op, '/login', {'csrf': csrf(html), 'login': user, 'password': pw})
+
+
+def cleanup():
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % PROBE)
+    sql("DELETE FROM users WHERE username='%s'" % PROBE)
+
+
+cleanup()
+try:
+    # --- login-only page + enrolment surface -------------------------------
+    guest = session()
+    _, url, _ = get(guest, '/settings/security')
+    check('security page is login-only', '/login' in url and 'settings' in url, url)
+
+    probe = session()
+    _, _, html = get(probe, '/register')
+    post(probe, '/register', {'csrf': csrf(html), 'username': PROBE, 'email': EMAIL, 'password': PASS})
+    _, _, home = get(probe, '/')
+    check('probe member registered and signed in', 'Log out' in home)
+
+    _, _, profile = get(probe, '/settings/profile')
+    check('profile page links to the security page', '/settings/security' in profile)
+
+    status, _, page = get(probe, '/settings/security')
+    check('security page renders for a member', status == 200 and 'Add authenticator app' in page)
+
+    secret, page = enroll(probe)
+    check('enrolment shows a base32 secret', bool(re.fullmatch(r'[A-Z2-7]{16,64}', secret)), secret[:8])
+    check('enrolment shows an otpauth URI', 'otpauth://totp/' in page)
+    check('otpauth URI carries the proposed secret', secret in urllib.parse.unquote(page))
+    check('no credential row before a code is confirmed', count('mfa_credentials') == '0')
+
+    # --- confirm-before-store ---------------------------------------------
+    page = confirm(probe, totp(secret, offset=10))[1]
+    check('a wrong code is refused', 'did not match' in page)
+    check('a wrong code stores nothing', count('mfa_credentials') == '0')
+
+    page = confirm(probe, totp(secret, offset=-10))[1]
+    check('an expired code is refused', 'did not match' in page)
+    check('an expired code stores nothing', count('mfa_credentials') == '0')
+
+    # A stale form token must not echo a one-time code back into the page.
+    _, _, page = get(probe, '/settings/security/enroll')
+    r = probe.open(urllib.request.Request(
+        base + '/settings/security/enroll/confirm',
+        data=urllib.parse.urlencode({'csrf': 'stale', 'code': '123456'}).encode()))
+    refused = r.read().decode()
+    check('stale token refuses the confirmation', 'session expired' in refused.lower())
+    check('stale token does not echo the submitted code', '123456' not in refused)
+    check('stale token stores nothing', count('mfa_credentials') == '0')
+
+    url, page = confirm(probe, totp(secret))
+    check('confirming a live code lands on the security page',
+          url.endswith('/settings/security'), url)
+    check('activation warns the recovery codes are shown once',
+          'will not be shown again' in page)
+
+    # --- stored truth ------------------------------------------------------
+    row = sql("SELECT factor_type, label, secret_ciphertext, last_accepted_step"
+              " FROM mfa_credentials WHERE user_id=%s" % probe_id())
+    fields = row.split('\t')
+    check('one TOTP credential stored', len(fields) == 4 and fields[0] == 'totp', row[:80])
+    check('credential keeps its label', len(fields) > 1 and fields[1] == 'Test phone', row[:80])
+    cipher = fields[2] if len(fields) > 2 else ''
+    check('TOTP secret is stored as a v1 envelope', cipher.startswith('v1.'), cipher[:12])
+    check('stored secret is not the plaintext', secret not in cipher)
+    check('credential records the accepted time step',
+          len(fields) > 3 and int(fields[3] or 0) > 0, fields[3] if len(fields) > 3 else '')
+
+    m = re.search(r'id="recovery-codes"[^>]*>(.*?)</textarea>', page, re.S)
+    codes = m.group(1).strip().split() if m else []
+    check('ten recovery codes are shown once', len(codes) == 10, len(codes))
+    check('recovery codes are formatted for transcription',
+          all(re.fullmatch(r'[a-z0-9]{4}(-[a-z0-9]{4}){3}', c) for c in codes), codes[:2])
+    check('recovery codes are distinct', len(set(codes)) == 10)
+
+    hashes = set(sql('SELECT code_hash FROM mfa_recovery_codes WHERE user_id=%s' % probe_id()).splitlines())
+    expected = {hashlib.sha256(normalize(c).encode()).hexdigest() for c in codes}
+    check('exactly the shown codes are stored, as SHA-256', hashes == expected,
+          '%d stored, %d expected' % (len(hashes), len(expected)))
+    check('all recovery hashes are 64 hex chars',
+          all(re.fullmatch(r'[0-9a-f]{64}', h) for h in hashes))
+    dump = sql('SELECT code_hash, IFNULL(used_at, "") FROM mfa_recovery_codes WHERE user_id=%s' % probe_id())
+    check('no plaintext recovery code is persisted', not any(c in dump for c in codes))
+
+    # --- the secret appears only in the enrolment flow ---------------------
+    _, _, page = get(probe, '/settings/security')
+    check('secret is not shown on later page loads', secret not in page)
+    check('otpauth URI is not shown on later page loads', 'otpauth://' not in page)
+    check('recovery codes are not shown on later page loads', 'recovery-codes' not in page)
+    check('the enrolled credential is listed', 'Test phone' in page)
+
+    # --- adding another credential reuses enrolment ------------------------
+    secret2, page = enroll(probe, 'Backup app')
+    check('a second enrolment gets a fresh secret', secret2 and secret2 != secret)
+    check('second credential is not stored before confirmation', count('mfa_credentials') == '1')
+    for _ in range(5):
+        confirm(probe, totp(secret2, offset=10))
+    attempts = sql("SELECT attempts FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % PROBE)
+    check('five failed confirmations are counted', attempts == '5', attempts)
+    _, page = confirm(probe, totp(secret2))
+    check('a correct code is refused while throttled', 'Too many attempts' in page)
+    check('the throttled confirmation stores nothing', count('mfa_credentials') == '1')
+
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % PROBE)
+    confirm(probe, totp(secret2))
+    check('a second credential is stored after the throttle clears',
+          count('mfa_credentials') == '2')
+    check('a second credential does not mint another code set',
+          count('mfa_recovery_codes') == '10')
+    _, _, page = get(probe, '/settings/security')
+    check('both credentials are listed', 'Test phone' in page and 'Backup app' in page)
+
+    # --- the sign-in gate is ticket #4: password alone still works ---------
+    fresh = session()
+    login(fresh, PROBE, PASS)
+    _, _, home = get(fresh, '/')
+    check('password-only sign-in still works', 'Log out' in home)
+finally:
+    cleanup()
+
+finish()

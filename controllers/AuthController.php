@@ -10,8 +10,13 @@ use RetroBB\Models\User;
 
 class AuthController
 {
-    /** 10 failures in 15 minutes from one IP+account blocks it. Table may predate migration: fail open. */
-    private static function throttleKey(string $ip, string $login): string
+    /**
+     * 10 failures in 15 minutes from one IP+account blocks it (MFA enrolment
+     * passes its own lower limit). Shared with MfaController; the key's
+     * account half namespaces MFA attempts so they never block logins.
+     * Table may predate migration: fail open.
+     */
+    public static function throttleKey(string $ip, string $login): string
     {
         // Per-account, not per-IP alone: behind a shared proxy every visitor
         // is one REMOTE_ADDR, so a bare-IP bucket lets 10 bad guesses lock
@@ -22,7 +27,7 @@ class AuthController
         return mb_substr($ip . '|' . mb_strtolower(trim($login)), 0, 191);
     }
 
-    private static function loginBlocked(string $key): bool
+    public static function loginBlocked(string $key, int $max = 10): bool
     {
         try {
             $st = \RetroBB\Core\Db::pdo()->prepare('SELECT attempts, last_at FROM login_attempts WHERE ip=?');
@@ -35,13 +40,13 @@ class AuthController
                 \RetroBB\Core\Db::pdo()->prepare('DELETE FROM login_attempts WHERE ip=?')->execute([$key]);
                 return false;
             }
-            return (int) $row['attempts'] >= 10;
+            return (int) $row['attempts'] >= $max;
         } catch (\Throwable) {
             return false;
         }
     }
 
-    private static function loginFailed(string $key): void
+    public static function loginFailed(string $key): void
     {
         if ($key === '' || $key === '|') {
             return;
@@ -55,7 +60,7 @@ class AuthController
         }
     }
 
-    private static function loginCleared(string $key): void
+    public static function loginCleared(string $key): void
     {
         if ($key === '' || $key === '|') {
             return;
