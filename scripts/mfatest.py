@@ -43,7 +43,9 @@ NEW_EMAIL = 'mfa_probe2@example.test'
 ADMIN_PROBE = 'mfa_enforce_admin'
 MOD_PROBE = 'mfa_enforce_mod'
 MEMBER_PROBE = 'mfa_enforce_member'
-PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE]
+# Super-admin MFA reset target (ticket #56).
+RESET_TARGET = 'mfa_reset_target'
+PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET]
 BANNER = 'Two-step verification is required for staff'
 
 
@@ -137,6 +139,12 @@ def confirm(op, code):
 def cleanup():
     restore_stepup()
     restore_policy()
+    # Reset entries name the target in detail and the actor by id; clear both
+    # before the probe users (and their join targets) disappear.
+    names = ','.join("'%s'" % u for u in PROBE_USERS)
+    sql("DELETE m FROM modlog m LEFT JOIN users u ON u.id=m.actor_id"
+        " WHERE m.action='mfa_reset'"
+        " AND (m.detail IN (%s) OR u.username IN (%s))" % (names, names))
     for user in PROBE_USERS:
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % user)
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % user)
@@ -296,6 +304,12 @@ def reset_step_for(username):
     """Tear down the replay guard so a fresh TOTP step can be proven."""
     sql('UPDATE mfa_credentials SET last_accepted_step=0 WHERE user_id=%s'
         % uid(username))
+
+
+def mfa_reset(op, user_id, token_page='/admin/users'):
+    """POST the super-admin MFA reset; the token comes from any CSRF-bearing page."""
+    _, _, page = get(op, token_page)
+    return post_noredirect(op, '/admin/user/%s/mfa-reset' % user_id, {'csrf': csrf(page)})
 
 
 def credentials():
@@ -758,6 +772,85 @@ try:
     status, _, dash = get_noredirect(admin, '/admin')
     check('off: the unenrolled admin reaches the AdminCP again',
           status == 200 and 'Dashboard' in dash, status)
+
+    # --- super-admin MFA reset with modlog (ticket #56) --------------------
+    set_policy('off')
+    target_op = make_user(RESET_TARGET)
+    secret_t, _ = enroll(target_op)
+    confirm(target_op, totp(secret_t))
+    target_id = uid(RESET_TARGET)
+    admin_id = uid(ADMIN_PROBE)
+    check('reset target enrols a credential and codes',
+          count_for(RESET_TARGET, 'mfa_credentials') == '1'
+          and count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
+
+    _, _, users_page = get(probe_admin, '/admin/users')
+    check('the user list offers a reset for another member',
+          '/admin/user/%s/mfa-reset' % target_id in users_page)
+    check('the user list offers no reset on the actor own row',
+          '/admin/user/%s/mfa-reset' % admin_id not in users_page)
+
+    # Fresh recent proof for the enrolled super admin.
+    reset_step_for(ADMIN_PROBE)
+    status, loc, _ = step_up(probe_admin, {'code': totp(secret)}, '/admin/security')
+    check('the reset actor steps up', status == 302, loc)
+
+    reset_logs = lambda: sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_reset'")
+    before_logs = reset_logs()
+    status, loc, _ = mfa_reset(probe_admin, target_id)
+    check('a super admin reset redirects to the user list',
+          status == 302 and loc.endswith('/admin/users'), loc)
+    check('the reset clears the target credential',
+          count_for(RESET_TARGET, 'mfa_credentials') == '0')
+    check('the reset clears the target recovery codes',
+          count_for(RESET_TARGET, 'mfa_recovery_codes') == '0')
+    row = sql("SELECT actor_id, target_type, target_id, detail FROM modlog"
+              " WHERE action='mfa_reset' ORDER BY id DESC LIMIT 1")
+    check('the reset is modlogged against the target, naming the actor',
+          row.split('\t') == [admin_id, 'user', target_id, RESET_TARGET], row)
+    check('the reset writes exactly one modlog row', reset_logs() == str(int(before_logs) + 1),
+          '%s -> %s' % (before_logs, reset_logs()))
+    status, _, logpage = get_noredirect(probe_admin, '/admin/modlog')
+    check('the modlog page shows the reset', 'mfa_reset' in logpage and RESET_TARGET in logpage)
+
+    # Re-enrol: the remaining refusals must have something to protect.
+    secret_t, _ = enroll(target_op)
+    confirm(target_op, totp(secret_t))
+    check('the target re-enrols for the refusal checks',
+          count_for(RESET_TARGET, 'mfa_credentials') == '1'
+          and count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
+
+    before_logs = reset_logs()
+    status, loc, _ = mfa_reset(probe_admin, admin_id)
+    check('a self reset redirects without acting',
+          status == 302 and loc.endswith('/admin/users'), loc)
+    check('the self reset keeps the actor credential',
+          count_for(ADMIN_PROBE, 'mfa_credentials') == '1')
+    check('the self reset keeps the actor recovery codes',
+          count_for(ADMIN_PROBE, 'mfa_recovery_codes') == '10')
+    check('the self reset writes no modlog row', reset_logs() == before_logs)
+
+    set_stepup('1')
+    try:
+        time.sleep(2)
+        status, loc, _ = mfa_reset(probe_admin, target_id)
+        check('a reset without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('the refused reset leaves the target credential',
+              count_for(RESET_TARGET, 'mfa_credentials') == '1')
+        check('the refused reset leaves the target codes',
+              count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
+        check('the refused reset writes no modlog row', reset_logs() == before_logs)
+    finally:
+        restore_stepup()
+
+    status, loc, _ = mfa_reset(probe_mod, target_id, '/')
+    check('a mod reset is refused with 403', status == 403, status)
+    check('the refused mod reset leaves the target credential',
+          count_for(RESET_TARGET, 'mfa_credentials') == '1')
+    check('the refused mod reset leaves the target codes',
+          count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
+    check('the refused mod reset writes no modlog row', reset_logs() == before_logs)
 
 finally:
     cleanup()
