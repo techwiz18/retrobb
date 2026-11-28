@@ -48,8 +48,6 @@ page (or flashes and returns) and the action never runs.
 
 | # | Method | Path | Handler | Tier | CSRF | authzcheck |
 |---|--------|------|---------|------|------|------------|
-Counter({'member': 25, 'staff': 22, 'super': 20, 'public': 18, 'admin': 16, 'public/guest': 2})
-Counter({('GET', '—'): 51, ('POST', 'session'): 50, ('POST', 'anon'): 2})
 | 1 | GET | `/` | HomeController::index | public | — | — |
 | 2 | GET | `/forum/([^/]+)` | ForumController::show | public | — | — |
 | 3 | GET | `/topic/([^/]+?)(/page-\d+)?` | TopicController::show | public | — | — |

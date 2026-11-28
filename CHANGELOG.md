@@ -44,6 +44,15 @@
   (issue #8's allowlist). Cookies are never marked Secure on plain HTTP.
 
 ### Security
+- **1.0 security audit (issue #13):** the frozen surface at `f06a1427` was
+  reviewed end to end — 103 routes, authentication/sessions, authorization
+  seams, output encoding, input handling, CSRF, host and proxy trust, secrets,
+  abuse controls, response headers, dependencies and the installer. One High,
+  five Medium, nine Low and two follow-ups were recorded; the High and every
+  Medium are fixed, the accepted Lows are listed with reasons, and a
+  fresh-context reviewer retested the High and proxy fixes. Report:
+  `docs/security/audit-1.0.md`; maintained matrix:
+  `docs/security/route-matrix.md`.
 - Canonical-host enforcement now trusts the forwarded proxy header only from
   addresses listed in `trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`):
   IPv4/IPv6 addresses or CIDR ranges. A forwarded header on its own no longer

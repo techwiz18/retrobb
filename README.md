@@ -230,7 +230,9 @@ and the main/live branch invariant on every push and pull request.
 Every route is classified by who may reach it in the
 [route and authorization matrix](docs/security/route-matrix.md). A new route
 adds a row there and, when it changes state, a probe to
-`scripts/authzcheck.py` — the suite fails if a POST route has no probe.
+`scripts/authzcheck.py` — the suite fails if a POST route has no probe. The
+1.0 surface was reviewed in the [1.0 security audit](docs/security/audit-1.0.md):
+scope, findings with status, residual risk and the go/no-go decision.
 
 ---
 
