@@ -179,7 +179,7 @@ EXPECTED = {
         'renameForum', 'deleteForum',
     },
     'Admin\\UsersAdminController': {
-        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban',
+        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
     },
     'Admin\\PluginsAdminController': {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',

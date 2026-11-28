@@ -183,6 +183,28 @@ final class Mfa
     }
 
     /**
+     * Super-admin MFA reset: drop every credential and recovery code in one
+     * transaction, so the account lands in the unenrolled state with no
+     * half-cleared factor. The caller owns the authorisation and the modlog.
+     */
+    public static function resetForUser(int $userId): bool
+    {
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM mfa_credentials WHERE user_id=?')->execute([$userId]);
+            $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
+            $pdo->commit();
+            return true;
+        } catch (\Throwable) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return false;
+        }
+    }
+
+    /**
      * Replace every unused recovery code in one transaction. Used rows stay
      * behind as audit; nothing they hold can sign in. Returns the new
      * plaintext codes to show once, or [] when the write failed.

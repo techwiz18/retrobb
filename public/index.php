@@ -253,6 +253,7 @@ $r->post('#^/admin/add-forum$#', [\RetroBB\Controllers\Admin\StructureAdminContr
 $r->post('#^/admin/add-category$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'addCategory']);
 $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'setGroup']);
 $r->post('#^/admin/user/(\d+)/super$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'superToggle']);
+$r->post('#^/admin/user/(\d+)/mfa-reset$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'mfaReset']);
 $r->post('#^/admin/category/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveCategory']);
 $r->get('#^/admin/category/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editCategoryForm']);
 $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameCategory']);
