@@ -7,7 +7,6 @@
 <?= \RetroBB\Core\Csrf::field() ?>
 <input type="hidden" name="return" value="settings">
 <label>Board name<br><input name="board_name" value="<?= e($map['board_name'] ?? 'RetroBB') ?>" style="width:100%"></label><br><br>
-<label>Tagline<br><input name="board_tagline" value="<?= e($map['board_tagline'] ?? '') ?>" style="width:100%"></label><br><br>
 <label>Board URL (canonical address, optional)<br><input name="board_url" value="<?= e($map['board_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
 <label>Flood control (seconds between posts and PMs, 0 = off)<br><input type="number" name="flood_seconds" min="0" value="<?= e($map['flood_seconds'] ?? '30') ?>" style="width:120px"></label><br><br>
 <label>Edit window (minutes, 0 = no limit)<br><input type="number" name="edit_window_mins" min="0" value="<?= e($map['edit_window_mins'] ?? '30') ?>" style="width:120px"></label><br><br>

@@ -31,6 +31,10 @@ class ForumController
         $pages = (int) ceil($data['total'] / $perPage);
         $me = \RetroBB\Core\Auth::user();
         $unread = $me ? \RetroBB\Models\TopicRead::unreadMap((int) $me['id'], array_map(fn($t) => (int) $t['id'], $data['topics'])) : [];
+        page_users('forum', array_merge(
+            array_column($data['topics'], 'user_id'),
+            array_column($data['topics'], 'last_user_id'),
+        ));
         View::render('forum/show', [
             'forum' => $forum,
             'topics' => $data['topics'],

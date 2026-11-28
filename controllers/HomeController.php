@@ -13,6 +13,13 @@ class HomeController
         $cats = Board::index();
         $stats = Board::stats();
         $me = \RetroBB\Core\Auth::user();
+        $lastPosters = [];
+        foreach ($cats as $c) {
+            foreach ($c['forums'] as $f) {
+                $lastPosters[] = $f['last_user_id'] ?? null;
+            }
+        }
+        page_users('home', $lastPosters);
         View::render('home/index', [
             'cats' => $cats,
             'stats' => $stats,

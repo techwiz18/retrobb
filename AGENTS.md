@@ -10,6 +10,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   before any git operation.
 - The parent RandomProjects dir is a DIFFERENT repo. A past `git add -A` there
   caused a bad push — never stage/commit outside this repo.
+- **Security artifacts:** `docs/security/audit-1.0.md` (audit method, findings,
+  residual risk) and `docs/security/route-matrix.md` (every route; a new route
+  adds a row, a new POST adds an `authzcheck` probe).
 
 ## Running commands
 
@@ -81,27 +84,23 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `--allow-unrelated-histories`, would have given `live` a second root. Run
   `git fetch --unshallow` on any fresh clone; check with `ls .git/shallow`.
 
-## Current state (2026-11-28)
+## Current state
 
-- **`v0.6.0-beta.2`** (`RETROBB_VERSION` in `core/helpers.php:7`, tagged +
-  published as GitHub pre-release with `/tmp/opencode/retrobb-v0.6.0-beta.2.zip`
-  from `scripts/package-release.sh`). Adds to beta.1: plugin API (display +
-  postbit + routes + lifecycle hooks, `username_html()` everywhere, confirmed
-  uninstall), AdminCP-kept mod queue, mobile finish, audit hardening (races,
-  transactions, throttle, double-submit).
+Pointers, not snapshots — these change every release:
+
+- **Release:** `CHANGELOG.md` (Unreleased) and `git tag --sort=-v:refname | head -1`;
+  the running version is `RETROBB_VERSION` in `core/helpers.php`.
+- **Open work:** `gh issue list --state open` — the v1.0 milestone is the gate.
+- **Suites:** the authoritative list is `SUITES` in `scripts/runtests.py`, which
+  `gate.sh` runs. Deliberately not default: `installflow`, `avatartest`, `v2test`.
+- Remaining roadmap work is in README (v0.4→v0.7); changelog Ideas is the raw
+  backlog.
+
+Durable facts:
+
 - `live` = `main` + site-only files (`.cpanel.yml`, `DEPLOY.md`,
   `plugins/hub-shell/`). Deploy = push `live`, then cPanel **Update from
   Remote → Deploy**; the operator clicks that, not the agent.
-- Open issues: **#1** mobile responsiveness; v1.0 milestone tracks the rest
-  (#9, #10, #14, C1, H1 closed at last check); #15 theme customization,
-  #16 AdminCP Maintenance area. The old #2 import-run GET and #8
-  `board_url` items are shipped — see `CHANGELOG.md` Unreleased/Security.
-- MFA (spec #49, TOTP + passkeys) is implemented on `spec/agent-ready-49`
-  (PR #59) but not yet merged to `main`; it adds migrations 020-022.
-- Remaining roadmap work is in README (v0.4→v0.7); changelog Ideas is the raw
-  backlog.
-- Suites run via `scripts/runtests.py`; that file is the list. Do not keep a
-  copy here — it goes stale.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
   *Branch discipline* below). Run `--remote` after any push; a pre-push hook
   is installed with `--install-hook`.

@@ -34,7 +34,7 @@ key before anyone can enroll an authenticator app.
   recovery code or an MFA reset.
 
 Run the database updates after uploading a build with MFA
-(migrations 020–022 add the credential and recovery-code tables, the passkey
+(migrations 021–023 add the credential and recovery-code tables, the passkey
 credential-id index, and the `users.mfa_epoch` column that lets an MFA reset
 evict live sessions): AdminCP → Dashboard ("Database updates"), or
 `php bin/migrate.php` over SSH. There are no MFA-specific CLI commands.

@@ -1,6 +1,97 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Added
+- Mobile stacking (issue #1): on phones topic rows become one wrapping meta
+  line (title, author, replies, views, last post), post header/footer actions
+  and recent/profile rows wrap instead of squeezing, composer inputs never
+  widen the page, and Pinned/Locked survive as text badges when the icon cell
+  is hidden. Desktop and dark-mode layouts are unchanged.
+- Upgrade path verification (issue #12): `scripts/upgradetest.py` upgrades
+  every tagged release to the working tree in CI, and `docs/ops/upgrade.md`
+  walks an operator through the same steps.
+- AdminCP theme customization (issue #15): the palette tokens per skin,
+  separately for light and dark, plus per-skin switcher labels, a validated
+  PNG/JPEG/WebP masthead logo and the tagline. Overrides live in one validated
+  setting, reset per skin or everything at once, and a board with no overrides
+  renders byte-identical to shipped.
+- AdminCP Maintenance area (issue #16): database updates and the renamed
+  **Rebuild post/PM HTML** tool moved off the dashboard onto `/admin/maintenance`
+  (super-only, one dashboard card). The rebuild is on demand (after a renderer
+  or formatter change), adds a write-free **Preview**, runs a full render rather
+  than the old suspicious-row repair, and resumes in bounded batches with
+  "run again to continue".
+- `page_users` action (issue #23): fires once per page render, after the
+  page's collections load and before the view, with the page context
+  (`home`, `forum`, `topic`, `members`, `search`, `messages`) and the
+  distinct, guest-free user ids that page will display — so plugins can
+  batch-preload per-user data in one query instead of per row. Additive;
+  existing per-row hooks (`post_username_html`, `postbit_user`) are
+  unchanged. Documented in `plugins/hello-world/bootstrap.php`; covered by
+  the `hookcheck` suite.
+- Opt-in **Remember me** on sign-in (issue #27): a 30-day sliding cookie that
+  keeps one browser signed in. The token rotates on every restore; only a
+  SHA-256 hash of the validator is stored. Sign-out, password change, email
+  reset and bans revoke it, and replaying a rotated cookie revokes every
+  remembered browser for that member. Unchecked by default; registration never
+  sets it. The control is a thumb-sized target on phones.
+- Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
+  super administrator enables it in AdminCP. Manifests now require an `id`
+  equal to the folder name; invalid or renamed copies are listed with a
+  plain-language reason and never load, while a one-time upgrade backfill
+  keeps existing plugins enabled and still runs valid plugins' migrations
+  while they are disabled. Uninstalling an invalid copy removes its files
+  without ever executing it. After upgrading, run database updates (AdminCP or
+  `php bin/migrate.php`) and check the plugins page for new reason strings.
+- Clickable emoji picker in every post and PM composer (issue #29): category
+  tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
+  working without JavaScript, and the panel overlays the composer on wide
+  screens but joins the flow above it on narrow ones.
+
+### Fixed
+- Staff can reply in locked topics (issue #30): moderators, administrators and
+  the super admin keep the composer and their replies are accepted, while the
+  topic stays locked for members. Locked replies still bump the topic, notify
+  the starter and fire mentions.
+- Sessions now actually last their configured idle and absolute limits. The
+  board keeps session files in `storage/sessions` (outside the web root and
+  the shared system temp dir) and aligns PHP's GC lifetime with the absolute
+  limit, so a host's short stock collector cannot delete a live session early.
+- HTTPS detection for the session and remember-me cookies shares one helper:
+  direct HTTPS, or a forwarded protocol from a peer on `trusted_proxy_ips`
+  (issue #8's allowlist). Cookies are never marked Secure on plain HTTP. A
+  forwarded protocol is trusted only when it carries a single value, so a
+  proxy that appends rather than overwrites cannot be used to force the flag.
+
+### Security
+- **1.0 security audit (issue #13):** the frozen surface at `f06a1427` was
+  reviewed end to end — 103 routes, authentication/sessions, authorization
+  seams, output encoding, input handling, CSRF, host and proxy trust, secrets,
+  abuse controls, response headers, dependencies and the installer. One High,
+  five Medium, nine Low and two follow-ups were recorded; the High and every
+  Medium are fixed, the accepted Lows are listed with reasons, and a
+  fresh-context reviewer retested the High and proxy fixes. Report:
+  `docs/security/audit-1.0.md`; maintained matrix:
+  `docs/security/route-matrix.md`.
+- Canonical-host enforcement now trusts the forwarded proxy header only from
+  addresses listed in `trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`):
+  IPv4/IPv6 addresses or CIDR ranges. A forwarded header on its own no longer
+  skips the 301, so a client reaching the origin directly cannot opt out of
+  host enforcement. Its first value must also be the Board URL's host (or
+  `host:port` when the Board URL names a port), so a mirrored or custom value
+  does not exempt. An empty list trusts nobody; one malformed entry invalidates
+  the whole list, is logged, and fails closed. The dashboard warns when a header
+  is configured with no trusted proxy. Client IPs are unchanged: throttling,
+  CAPTCHA and audit logs still use the direct peer, and forwarded chains are
+  not parsed. See `docs/reverse-proxy.md`.
+- **Upgrade note:** a proxy setup that relied on the old unconditional header
+  exemption must add the proxy's address to `trusted_proxy_ips` after
+  upgrading. The header must also carry the Board URL's host (or the host and
+  its port when the Board URL names one), not a custom shared secret or a
+  presence flag: nginx should use
+  `proxy_set_header X-Forwarded-Host $host;`. Without both, the proxy's
+  requests are treated as direct requests and redirected to the Board URL (a
+  redirect loop). The dashboard names the misconfiguration.
 
 ### Added
 - Two-step verification (MFA, spec #49): members can enroll one or more
@@ -44,7 +135,7 @@
   (ADR-0001).
 
 ### Security
-- An MFA reset now bumps the target account's MFA epoch (migration 022,
+- An MFA reset now bumps the target account's MFA epoch (migration 023,
   `users.mfa_epoch`), so every session minted before the reset is signed out on
   its next request. A session stolen before the reset can no longer stay signed
   in and enroll its own factor.
@@ -55,7 +146,7 @@
 
 ### Upgrading
 - Run the database updates after upload (AdminCP → Dashboard, or
-  `php bin/migrate.php`): migrations 020–022 add the MFA credential and
+  `php bin/migrate.php`): migrations 021–023 add the MFA credential and
   recovery-code tables, the passkey credential-id index, and `users.mfa_epoch`.
   Existing boards must add `app_key` to `config.php` (or set
   `RETROBB_APP_KEY`) before anyone can enroll; until then enrollment is
