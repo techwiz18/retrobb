@@ -43,6 +43,7 @@ final class Settings
         'theme_light' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_dark' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_auto' => ['page' => 'features', 'default' => '1', 'bool' => true],
+        'mfa_policy' => ['page' => 'security', 'default' => 'off', 'enum' => ['off', 'admins', 'staff']],
     ];
 
     /** Keys one AdminCP page owns: the only rows its form may write. */

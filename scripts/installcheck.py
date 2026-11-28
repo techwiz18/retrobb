@@ -136,7 +136,7 @@ try:
         'delete_window_mins': '30', 'edit_window_mins': '30',
         'feature_alerts': '1', 'feature_avatars_link': '1', 'feature_avatars_upload': '1',
         'feature_mentions': '1', 'feature_pms': '1', 'feature_reactions': '1',
-        'flood_seconds': '30', 'mail_from': '', 'posts_per_page': '15',
+        'flood_seconds': '30', 'mail_from': '', 'mfa_policy': 'off', 'posts_per_page': '15',
         'skin_selector': '1', 'theme_auto': '1', 'theme_dark': '1', 'theme_light': '1',
         'topics_per_page': '25',
     }

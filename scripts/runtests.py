@@ -59,6 +59,7 @@ SUITES = [
     'bincheck',
     'subpathcheck',
     'guardcheck',
+    'cryptocheck',
 ]
 
 
