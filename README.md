@@ -145,7 +145,8 @@ then delete everything **except** `config.php`, `storage/`, `plugins/`, and
 those. Upload the new release over what remains, then update the database:
 one click in AdminCP → Dashboard (“Database updates”), or `php bin/migrate.php`
 over SSH. Your posts, users, and settings stay put: migrations only ever add,
-and the settings seeder never overwrites.
+and the settings seeder never overwrites. The full backup, verification and
+rollback sequence is in [Upgrading an existing board](docs/ops/upgrade.md).
 
 **Something broke?** Check that `storage/` is writable by the web server, and
 look at the PHP error log. Still stuck?

@@ -25,5 +25,9 @@ Read this before zipping or publishing anything.
   2. `gh release create v<ver> --prerelease --title "v<ver>" --notes "<one
      line: what's in it + install via public/install.php>" /tmp/opencode/retrobb-<ver>.zip`
   3. Verify: `gh release view v<ver>` shows pre-release + the zip asset.
+  4. Extend the upgrade matrix: append `v<ver>` to `scripts/upgrade-tags.txt`
+     (oldest first, keep the two most recent tags — only tags whose release
+     zip exists), drop the oldest, commit and push. The `upgrade` CI job must
+     pass on the updated matrix.
   If `create` says already exists, stop — run `view` only, never
   delete/recreate or move the tag to fix it.
