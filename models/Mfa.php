@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace RetroBB\Models;
 
+use RetroBB\Core\Crypto;
 use RetroBB\Core\Db;
 use RetroBB\Core\Totp;
 
@@ -16,6 +17,82 @@ use RetroBB\Core\Totp;
 final class Mfa
 {
     public const RECOVERY_COUNT = 10;
+
+    /** Failed factor proofs allowed per IP+account before a 15-minute pause. */
+    public const MAX_SIGNIN_FAILURES = 5;
+
+    /** Whether a password sign-in must go through the factor gate. */
+    public static function hasTotp(int $userId): bool
+    {
+        try {
+            $st = Db::pdo()->prepare(
+                "SELECT 1 FROM mfa_credentials WHERE user_id=? AND factor_type='totp' LIMIT 1"
+            );
+            $st->execute([$userId]);
+            return $st->fetchColumn() !== false;
+        } catch (\Throwable) {
+            return false; // Pre-migration board: password-only sign-in.
+        }
+    }
+
+    /**
+     * Consume a TOTP code: true only when it matches a credential at a step
+     * newer than that credential's last accepted one. The conditional UPDATE
+     * is the replay guard — two simultaneous attempts cannot both win.
+     */
+    public static function verifyTotp(int $userId, string $code): bool
+    {
+        try {
+            $st = Db::pdo()->prepare(
+                "SELECT id, secret_ciphertext, last_accepted_step FROM mfa_credentials"
+                . " WHERE user_id=? AND factor_type='totp'"
+            );
+            $st->execute([$userId]);
+            $rows = $st->fetchAll();
+            $claim = Db::pdo()->prepare(
+                'UPDATE mfa_credentials SET last_accepted_step=?, last_used_at=?'
+                . ' WHERE id=? AND last_accepted_step < ?'
+            );
+            foreach ($rows as $row) {
+                $secret = Crypto::decrypt((string) ($row['secret_ciphertext'] ?? ''));
+                if ($secret === null) {
+                    continue;
+                }
+                $step = Totp::verify($secret, $code);
+                if ($step === null) {
+                    continue;
+                }
+                $claim->execute([$step, date('Y-m-d H:i:s'), (int) $row['id'], $step]);
+                if ($claim->rowCount() === 1) {
+                    return true;
+                }
+            }
+        } catch (\Throwable) {
+            // Encryption key gone or table missing: fail closed.
+        }
+        return false;
+    }
+
+    /**
+     * Claim a recovery code: true only for the single UPDATE that marks an
+     * unused row used. A second simultaneous or later attempt changes no row.
+     */
+    public static function useRecoveryCode(int $userId, string $code): bool
+    {
+        if (preg_replace('/[^a-z0-9]/', '', strtolower($code)) === '') {
+            return false;
+        }
+        try {
+            $st = Db::pdo()->prepare(
+                'UPDATE mfa_recovery_codes SET used_at=?'
+                . ' WHERE user_id=? AND code_hash=? AND used_at IS NULL'
+            );
+            $st->execute([date('Y-m-d H:i:s'), $userId, self::hashCode($code)]);
+            return $st->rowCount() === 1;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
 
     /** Credentials shown on the security page: label, created, last used. */
     public static function credentials(int $userId): array

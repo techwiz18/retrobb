@@ -6,6 +6,7 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Guard;
 use RetroBB\Core\View;
+use RetroBB\Models\Mfa;
 use RetroBB\Models\User;
 
 class AuthController
@@ -147,6 +148,19 @@ class AuthController
             $msg = 'This account is banned' . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently') . '. Reason: ' . $ban['reason'];
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => $msg]);
             return;
+        }
+        // The password is only the first factor. Hold the intent in the
+        // session and leave Auth::login() to the challenge; nothing else on
+        // the board may see this visitor as signed in.
+        if (Mfa::hasTotp((int) $user['id'])) {
+            $_SESSION[$key] = 0;
+            self::loginCleared($tkey);
+            $_SESSION['mfa_pending'] = [
+                'uid' => (int) $user['id'],
+                'at' => time(),
+                'next' => Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
+            ];
+            redirect('/login/mfa');
         }
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);

@@ -12,10 +12,12 @@ use RetroBB\Models\Mfa;
 
 /**
  * Member security settings: TOTP enrolment and recovery codes (spec #49,
- * ticket #52). The proposed secret and the labels live in the session between
- * the two enrolment steps, so a client can never name the secret it is
- * confirming. Removal, regeneration, the sign-in gate and passkeys are later
- * tickets.
+ * tickets #52/#53), plus the sign-in challenge every enrolled account must
+ * pass between "password verified" and Auth::login().
+ *
+ * The proposed secret and the labels live in the session between the two
+ * enrolment steps, so a client can never name the secret it is confirming.
+ * Removal, regeneration, staff enforcement and passkeys are later tickets.
  */
 class MfaController
 {
@@ -106,6 +108,83 @@ class MfaController
             $_SESSION['mfa_new_codes'] = $codes;
         }
         Guard::flashThenReturn('/settings/security', 'Authenticator app added.', true);
+    }
+
+    public function challengeForm(): void
+    {
+        if (Auth::check()) {
+            redirect('/');
+        }
+        if ($this->pendingSignIn() === null) {
+            redirect('/login');
+        }
+        $this->renderChallenge(null);
+    }
+
+    public function challengeSubmit(): void
+    {
+        Guard::csrf('/login/mfa');
+        if (Auth::check()) {
+            redirect('/');
+        }
+        $pending = $this->pendingSignIn();
+        $user = $pending !== null ? \RetroBB\Models\User::find((int) $pending['uid']) : null;
+        if ($user === null) {
+            unset($_SESSION['mfa_pending']);
+            redirect('/login');
+        }
+        // A ban that landed after the password was accepted still wins.
+        if (\RetroBB\Models\Moderation::activeBan((int) $user['id'])) {
+            unset($_SESSION['mfa_pending']);
+            redirect('/login');
+        }
+        // Own key namespace: a wrong code must never spend a password or
+        // enrolment attempt (and vice versa).
+        $tkey = AuthController::throttleKey(
+            (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+            'mfa-verify:' . (string) $user['username']
+        );
+        if (AuthController::loginBlocked($tkey, Mfa::MAX_SIGNIN_FAILURES)) {
+            $this->renderChallenge('Too many attempts. Wait a few minutes and try again.');
+            return;
+        }
+        // Recovery codes are accepted case- and separator-insensitively.
+        $recovery = trim((string) ($_POST['recovery'] ?? ''));
+        $ok = $recovery !== ''
+            ? Mfa::useRecoveryCode((int) $user['id'], $recovery)
+            : Mfa::verifyTotp((int) $user['id'], (string) ($_POST['code'] ?? ''));
+        if (!$ok) {
+            AuthController::loginFailed($tkey);
+            // One message for every failure: never say which factor was
+            // wrong, or whether one exists at all.
+            $this->renderChallenge('That sign-in could not be completed. Check your code and try again.');
+            return;
+        }
+        AuthController::loginCleared($tkey);
+        $_SESSION['login_attempts'] = 0;
+        unset($_SESSION['mfa_pending']);
+        Auth::login($user);
+        redirect(Guard::localPath((string) ($pending['next'] ?? '/')));
+    }
+
+    /** The password-verified, factor-pending sign-in, if still valid. */
+    private function pendingSignIn(): ?array
+    {
+        $pending = $_SESSION['mfa_pending'] ?? null;
+        if (!is_array($pending) || !isset($pending['uid'], $pending['at'])
+            || time() - (int) $pending['at'] > Auth::MFA_PENDING_TTL) {
+            unset($_SESSION['mfa_pending']);
+            return null;
+        }
+        return $pending;
+    }
+
+    private function renderChallenge(?string $error): void
+    {
+        View::render('auth/mfa', [
+            'error' => $error,
+            'pageTitle' => 'Two-step verification — ' . board_name(),
+        ]);
     }
 
     private function pendingEnrollment(): ?array

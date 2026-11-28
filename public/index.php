@@ -203,6 +203,8 @@ $r->get('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerF
 $r->post('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerSubmit']);
 $r->get('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginForm']);
 $r->post('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginSubmit']);
+$r->get('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeForm']);
+$r->post('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeSubmit']);
 $r->get('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotForm']);
 $r->post('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotSubmit']);
 $r->get('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetForm']);

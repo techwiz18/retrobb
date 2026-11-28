@@ -5,6 +5,9 @@ namespace RetroBB\Core;
 
 class Auth
 {
+    /** How long a password-verified, factor-pending sign-in may wait. */
+    public const MFA_PENDING_TTL = 300;
+
     /**
      * Start the session. With $create=false (lazy mode) no session or cookie
      * is created for first-time guests — the session only resumes when the
@@ -68,6 +71,7 @@ class Auth
         // Start both clocks here: validateSession() enforces them from now on.
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
+        unset($_SESSION['mfa_pending']);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -82,7 +86,7 @@ class Auth
     public static function logout(): void
     {
         self::startSession();
-        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at']);
+        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['mfa_pending']);
         session_regenerate_id(true);
     }
 
@@ -137,6 +141,25 @@ class Auth
     }
 
     /**
+     * Drop a half-finished sign-in unless this request is the challenge
+     * itself. A pending user is never signed in, and any other navigation
+     * (or waiting past the TTL) ends the attempt.
+     */
+    private static function expireMfaPending(): void
+    {
+        $pending = $_SESSION['mfa_pending'];
+        $path = Router::currentPath();
+        $onChallenge = $path === '/login/mfa' || Router::stripBase($path) === '/login/mfa';
+        // Browsers fetch the favicon in the background, not as a navigation.
+        $background = $path === '/favicon.ico' || Router::stripBase($path) === '/favicon.ico';
+        if (!is_array($pending) || !isset($pending['uid'], $pending['at'])
+            || time() - (int) $pending['at'] > self::MFA_PENDING_TTL
+            || (!$onChallenge && !$background)) {
+            unset($_SESSION['mfa_pending']);
+        }
+    }
+
+    /**
      * Re-validate the session against the DB on every request: a demoted
      * staffer loses powers immediately, a banned user is logged out at once.
      * Safe to call pre-install (tables may not exist yet).
@@ -145,6 +168,9 @@ class Auth
     {
         if (!self::startSession(false)) {
             return;
+        }
+        if (!empty($_SESSION['mfa_pending'])) {
+            self::expireMfaPending();
         }
         if (empty($_SESSION['user'])) {
             return;
