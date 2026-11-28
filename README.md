@@ -18,7 +18,7 @@ tracks what's left. Known gaps:
 
 - **Not built yet:** email verification (registration is only as gated as your
   CAPTCHA), maintenance mode, per-forum permissions, mass moderation actions,
-  soft (recoverable) deletions, sub-forums, and MFA.
+  soft (recoverable) deletions, and sub-forums.
 - **Mobile** responsiveness is a work in progress
   ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 - **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
@@ -48,6 +48,9 @@ tracks what's left. Known gaps:
 - Real "new post" markers: per-user read tracking, not just recent activity
 - Search across titles and bodies; importers from phpBB and SMF
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
+- Two-step verification (MFA): authenticator apps with recovery codes, optional
+  passkeys, and an opt-in enforcement policy for staff — see
+  [docs/ops/mfa.md](docs/ops/mfa.md)
 - Registration spam protection: invisible honeypot, built-in human check,
   or plug in Cloudflare Turnstile / hCaptcha / reCAPTCHA
 - Moderation done right: reports + mod queue, warnings, temp/perm bans,
@@ -118,6 +121,40 @@ then run `php bin/migrate.php --seed`.
 7. **Appoint moderators.** AdminCP → **Users** → set someone's group to `mod`.
 8. **Back up.** Dump MySQL regularly (`mysqldump retrobb > backup.sql`) and keep
    a copy of `config.php` somewhere safe.
+
+---
+
+## 🔐 Two-step verification (MFA)
+
+MFA is optional per member and off board-wide until you change the policy. An
+account can enrol an authenticator-app (TOTP) credential, keep ten single-use
+recovery codes, and optionally add passkeys. Sign-in is still password plus a
+factor; passkeys are a second factor, not passwordless sign-in.
+
+- **Enrol:** click your name → *Edit profile* → *Authenticator apps and
+  recovery codes* → **Add authenticator app**. Enter the shown key in your app
+  and confirm a live code. Ten recovery codes appear once — store them.
+- **Sign in:** enter your password, then a code from your app, a recovery code,
+  or an enrolled passkey. Five bad proofs in fifteen minutes pause the
+  challenge for fifteen minutes.
+- **Passkeys** need HTTPS or localhost as the **Board URL** (AdminCP →
+  Settings). On a plain-HTTP board the Security page says so and authenticator
+  apps keep working.
+- **Staff enforcement** is off by default. AdminCP → **Security** (super
+  admins) can require MFA for administrators or for all staff. An unenrolled
+  staffer is sent to their security page, kept off staff pages until they
+  enrol, and sees a reminder banner everywhere.
+- **Lost device?** Use a recovery code. With none left, a super admin uses
+  **Reset MFA** in AdminCP → Users — logged in the mod log and never against
+  their own account. A password reset never clears MFA.
+- **Upgrading?** A fresh install gets an `app_key` automatically. An existing
+  board must add one to `config.php` (or set `RETROBB_APP_KEY`) before anyone
+  can enrol; without it enrolment is refused and the rest of the board,
+  including password-only sign-in, is unaffected.
+- **Sole super admin?** Keep your recovery codes off the board: nobody can
+  reset your MFA for you.
+
+Setup, recovery and policy details: **[docs/ops/mfa.md](docs/ops/mfa.md)**.
 
 ---
 
@@ -211,12 +248,18 @@ Plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod queue,
 mobile finish (360px, last-post cells), and the audit hardening below.
 Drop-in upgrade — run the database updates from AdminCP after uploading.
 
+The next pre-release adds two-step verification (MFA): authenticator apps,
+recovery codes, optional passkeys, step-up on sensitive changes, and the
+off/admins/staff staff policy. Existing boards need an app_key before
+enrolment (the installer supplies one on fresh installs); see
+[docs/ops/mfa.md](docs/ops/mfa.md).
+
 **Planned**
 
 - **v0.6** — moderation remainder (per-forum permissions, mass actions, soft
-  deletions, MFA via TOTP, email verification, maintenance mode) plus structure
-  and look: sub-forums, appearance customization beyond the shipped skins,
-  more visual breakup, optional homepage link in the nav
+  deletions, email verification, maintenance mode) plus structure and look:
+  sub-forums, appearance customization beyond the shipped skins, more visual
+  breakup, optional homepage link in the nav
 - **v0.7** — platform: plugin directory, API, translations, post signatures
 - **v1.0** — the stable, masses-ready release 🎉
 
