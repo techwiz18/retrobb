@@ -16,9 +16,21 @@
 <?php else: ?>
 <div class="recent-list">
 <?php foreach ($credentials as $c): ?>
-<div class="recent-row"><span><b><?= e($c['label']) ?></b></span><span class="recent-date">added <?= e(time_ago((string) $c['created_at'])) ?> · last used <?= $c['last_used_at'] ? e(time_ago((string) $c['last_used_at'])) : 'never' ?></span></div>
+<div class="recent-row"><span><b><?= e($c['label']) ?></b></span><span class="recent-date">added <?= e(time_ago((string) $c['created_at'])) ?> · last used <?= $c['last_used_at'] ? e(time_ago((string) $c['last_used_at'])) : 'never' ?></span>
+<form method="post" action="<?= e(url('/settings/security/remove')) ?>">
+  <?= \RetroBB\Core\Csrf::field() ?>
+  <input type="hidden" name="credential" value="<?= (int) $c['id'] ?>">
+  <button class="btn" type="submit">Remove</button>
+</form>
+</div>
 <?php endforeach; ?>
 </div>
+<form method="post" action="<?= e(url('/settings/security/regenerate')) ?>" class="form narrow">
+  <?= \RetroBB\Core\Csrf::field() ?>
+  <div class="maintitle">Recovery codes</div><br>
+  <small class="muted">Your current unused codes stop working the moment new ones are generated.</small><br><br>
+  <button class="btn" type="submit">Generate new recovery codes</button>
+</form>
 <?php endif; ?>
 <?php if ($keyReady): ?>
 <form method="post" action="<?= e(url('/settings/security/enroll')) ?>" class="form narrow">

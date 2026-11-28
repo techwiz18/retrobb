@@ -3,16 +3,18 @@ declare(strict_types=1);
 
 namespace RetroBB\Models;
 
+use RetroBB\Core\Auth;
 use RetroBB\Core\Crypto;
 use RetroBB\Core\Db;
 use RetroBB\Core\Totp;
 
 /**
- * MFA credential and recovery-code storage (spec #49, ticket #52).
+ * MFA credential and recovery-code storage (spec #49, tickets #52/#54).
  *
  * A TOTP secret reaches this class only as a Crypto envelope; recovery codes
  * only as SHA-256 hashes. The plaintext code exists just long enough to be
- * shown to the member once.
+ * shown to the member once. Changes to credentials or codes are made only
+ * after the controller has seen a recent factor proof.
  */
 final class Mfa
 {
@@ -20,6 +22,20 @@ final class Mfa
 
     /** Failed factor proofs allowed per IP+account before a 15-minute pause. */
     public const MAX_SIGNIN_FAILURES = 5;
+
+    /** How long a proven factor counts for step-up; test seam in settings. */
+    public static function stepUpWindow(): int
+    {
+        $seconds = (int) setting('mfa_stepup_seconds', '600');
+        return $seconds > 0 ? $seconds : 600;
+    }
+
+    /** Whether this session proved a factor inside the step-up window. */
+    public static function recentlyAuthenticated(): bool
+    {
+        $at = Auth::mfaRecentAt();
+        return $at > 0 && time() - $at <= self::stepUpWindow();
+    }
 
     /** Whether a password sign-in must go through the factor gate. */
     public static function hasTotp(int $userId): bool
@@ -109,11 +125,71 @@ final class Mfa
     }
 
     /**
+     * Remove one credential. The last one to go also drops the recovery
+     * codes: they are the other half of the same factor, and an account with
+     * no factor must not keep dead codes behind.
+     */
+    public static function removeCredential(int $userId, int $credentialId): bool
+    {
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            $del = $pdo->prepare('DELETE FROM mfa_credentials WHERE id=? AND user_id=?');
+            $del->execute([$credentialId, $userId]);
+            if ($del->rowCount() !== 1) {
+                $pdo->rollBack();
+                return false;
+            }
+            $left = $pdo->prepare('SELECT COUNT(*) FROM mfa_credentials WHERE user_id=?');
+            $left->execute([$userId]);
+            if ((int) $left->fetchColumn() === 0) {
+                $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
+            }
+            $pdo->commit();
+            return true;
+        } catch (\Throwable) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Replace every unused recovery code in one transaction. Used rows stay
+     * behind as audit; nothing they hold can sign in. Returns the new
+     * plaintext codes to show once, or [] when the write failed.
+     */
+    public static function regenerateRecoveryCodes(int $userId): array
+    {
+        $codes = self::generateRecoveryCodes();
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=? AND used_at IS NULL')
+                ->execute([$userId]);
+            $ins = $pdo->prepare(
+                'INSERT INTO mfa_recovery_codes (user_id, code_hash, created_at) VALUES (?,?,?)'
+            );
+            foreach ($codes as $code) {
+                $ins->execute([$userId, self::hashCode($code), date('Y-m-d H:i:s')]);
+            }
+            $pdo->commit();
+            return $codes;
+        } catch (\Throwable) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [];
+        }
+    }
+
+    /**
      * Store a confirmed TOTP credential. Returns the plaintext recovery codes
      * to show once, or [] when the member already has a code set.
      *
      * Codes belong to the account, not the credential: a second authenticator
-     * app must not mint a second set. Regeneration is ticket #5.
+     * app must not mint a second set.
      */
     public static function activateTotp(int $userId, string $label, string $ciphertext, int $step): array
     {

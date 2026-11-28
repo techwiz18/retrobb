@@ -17,7 +17,8 @@ use RetroBB\Models\Mfa;
  *
  * The proposed secret and the labels live in the session between the two
  * enrolment steps, so a client can never name the secret it is confirming.
- * Removal, regeneration, staff enforcement and passkeys are later tickets.
+ * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54);
+ * staff enforcement and passkeys are later tickets.
  */
 class MfaController
 {
@@ -47,6 +48,9 @@ class MfaController
                 []);
             return;
         }
+        // A first factor is initial enrolment; a second one swaps the safety
+        // net, so it needs a recent proof of the factor already enrolled.
+        self::requireRecent('/settings/security');
         $label = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 64);
         $_SESSION['mfa_enroll'] = [
             'secret' => Totp::generateSecret(),
@@ -164,7 +168,115 @@ class MfaController
         $_SESSION['login_attempts'] = 0;
         unset($_SESSION['mfa_pending']);
         Auth::login($user);
+        // The factor was proven: protected changes are open for the window.
+        Auth::markMfaRecent();
         redirect(Guard::localPath((string) ($pending['next'] ?? '/')));
+    }
+
+    // --- step-up (ticket #54) -------------------------------------------
+
+    public function stepUpForm(): void
+    {
+        Guard::requireLogin('/settings/security');
+        $me = Auth::user();
+        if (!Mfa::hasTotp((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'Add an authenticator app first.');
+        }
+        $this->renderStepUp(null, $this->stepUpNext());
+    }
+
+    public function stepUpSubmit(): void
+    {
+        Guard::requireLogin('/settings/security');
+        Guard::csrf('/settings/security');
+        $me = Auth::user();
+        $next = $this->stepUpNext();
+        if (!Mfa::hasTotp((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'Add an authenticator app first.');
+        }
+        // Same key namespace as the sign-in challenge: a wrong code must
+        // never spend a password attempt, and vice versa.
+        $tkey = AuthController::throttleKey(
+            (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+            'mfa-verify:' . (string) $me['username']
+        );
+        if (AuthController::loginBlocked($tkey, Mfa::MAX_SIGNIN_FAILURES)) {
+            $this->renderStepUp('Too many attempts. Wait a few minutes and try again.', $next);
+            return;
+        }
+        $recovery = trim((string) ($_POST['recovery'] ?? ''));
+        $ok = $recovery !== ''
+            ? Mfa::useRecoveryCode((int) $me['id'], $recovery)
+            : Mfa::verifyTotp((int) $me['id'], (string) ($_POST['code'] ?? ''));
+        if (!$ok) {
+            AuthController::loginFailed($tkey);
+            $this->renderStepUp('That code did not match. Try again.', $next);
+            return;
+        }
+        AuthController::loginCleared($tkey);
+        Auth::markMfaRecent();
+        redirect($next);
+    }
+
+    /**
+     * Send an enrolled member to the step-up screen unless a factor was
+     * proven inside the window. A member with no credential has nothing to
+     * prove, so this returns (and their password-only flows stay as they
+     * were). Public so the AdminCP security area (ticket #55) can gate entry.
+     */
+    public static function requireRecent(string $next): void
+    {
+        $me = Auth::user();
+        if ($me === null || !Mfa::hasTotp((int) $me['id']) || Mfa::recentlyAuthenticated()) {
+            return;
+        }
+        redirect('/settings/security/stepup?next=' . rawurlencode(Guard::localPath($next)));
+    }
+
+    public function removeCredential(): void
+    {
+        Guard::requireLogin('/settings/security');
+        Guard::csrf('/settings/security');
+        $me = Auth::user();
+        if (!Mfa::hasTotp((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'There is no authenticator app to remove.');
+        }
+        self::requireRecent('/settings/security');
+        $ok = Mfa::removeCredential((int) $me['id'], (int) ($_POST['credential'] ?? 0));
+        Guard::flashThenReturn('/settings/security',
+            $ok ? 'Authenticator app removed.' : 'That authenticator app was already gone.', $ok);
+    }
+
+    public function regenerateCodes(): void
+    {
+        Guard::requireLogin('/settings/security');
+        Guard::csrf('/settings/security');
+        $me = Auth::user();
+        if (!Mfa::hasTotp((int) $me['id'])) {
+            Guard::flashThenReturn('/settings/security', 'Add an authenticator app first.');
+        }
+        self::requireRecent('/settings/security');
+        $codes = Mfa::regenerateRecoveryCodes((int) $me['id']);
+        if ($codes === []) {
+            Guard::flashThenReturn('/settings/security', 'Could not generate new codes — try again.');
+        }
+        $_SESSION['mfa_new_codes'] = $codes;
+        Guard::flashThenReturn('/settings/security', 'New recovery codes generated. Save them now.', true);
+    }
+
+    /** The requested local path, never an off-site one. */
+    private function stepUpNext(): string
+    {
+        return Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/settings/security'));
+    }
+
+    private function renderStepUp(?string $error, string $next): void
+    {
+        View::render('settings/stepup', [
+            'error' => $error,
+            'next' => $next,
+            'pageTitle' => "Confirm it's you — " . board_name(),
+        ]);
     }
 
     /** The password-verified, factor-pending sign-in, if still valid. */

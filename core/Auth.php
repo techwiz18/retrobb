@@ -72,6 +72,8 @@ class Auth
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
         unset($_SESSION['mfa_pending']);
+        // A new sign-in has not proven a factor yet; the challenge marks it.
+        unset($_SESSION['mfa_recent_at']);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -86,8 +88,25 @@ class Auth
     public static function logout(): void
     {
         self::startSession();
-        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['mfa_pending']);
+        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['mfa_pending'],
+            $_SESSION['mfa_recent_at']);
         session_regenerate_id(true);
+    }
+
+    /**
+     * Record that a factor was just proven (sign-in challenge or step-up).
+     * The step-up window is measured from here.
+     */
+    public static function markMfaRecent(): void
+    {
+        self::startSession();
+        $_SESSION['mfa_recent_at'] = time();
+    }
+
+    /** Unix time of the last factor proof in this session, or 0. */
+    public static function mfaRecentAt(): int
+    {
+        return self::startSession(false) ? (int) ($_SESSION['mfa_recent_at'] ?? 0) : 0;
     }
 
     /** New session id, same data: call after privilege changes (password change). */
