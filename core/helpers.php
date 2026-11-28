@@ -180,7 +180,7 @@ function proxy_credential_valid(): bool
     if ($secret === '' || $header === '') {
         return false;
     }
-    $value = (string) ($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? '');
+    $value = trim((string) ($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? ''));
     return $value !== '' && hash_equals($secret, $value);
 }
 
