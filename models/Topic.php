@@ -92,7 +92,7 @@ class Topic
         if ($userId <= 0) {
             return ['ok' => false, 'error' => 'Not logged in.'];
         }
-        if ((int) $topic['locked'] === 1) {
+        if ((int) $topic['locked'] === 1 && !\RetroBB\Core\Auth::isMod()) {
             return ['ok' => false, 'error' => 'This topic is locked.'];
         }
         $bbcode = trim($bbcode);

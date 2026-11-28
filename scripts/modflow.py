@@ -223,6 +223,98 @@ src = open(os.path.join(ROOT, 'views/topic/show.php')).read()
 check('topic view reads no window settings', 'edit_window_mins' not in src and 'delete_window_mins' not in src)
 check('topic view reads no group check', 'Auth::isMod' not in src)
 
+# --- staff replies in locked topics (issue #30) ---------------------------
+# A locked topic stays locked for members (notice + refused POST) but
+# moderators, administrators and the super admin can reply normally: the
+# reply renders, bumps the topic, notifies the starter, fires mentions,
+# leaves the lock on, and writes no moderation-log row.
+e_url, e_tid, e_pid = mk_topic(4, 'Policy stafflocked ' + stamp, OLD, locked=1)
+e_path = e_url[len(base):]
+member = a_html
+
+def reply_body(role):
+    return 'Locked staff note %s %s @dialup_dan' % (stamp, role)
+
+def topic_row():
+    return sql("SELECT posts_count, last_post_user_id, locked, last_post_at FROM topics WHERE id=%d" % e_tid)
+
+def forum_row():
+    return sql("SELECT posts_count, last_topic_id FROM forums WHERE id=2")
+
+# member: refused, exact flash, no post row, counter unchanged
+n0 = sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d" % e_tid)
+b, _ = post(member, e_path, e_path + '/reply', {'body': 'member attempt ' + stamp})
+check('member reply in locked topic refused',
+      'class="flash-error">This topic is locked.</div>' in b, b[:200])
+check('member reply wrote no post',
+      'member attempt %s' % stamp not in member.open(e_url).read().decode()
+      and sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d" % e_tid) == n0)
+
+# reply box states: member sees the notice, staff see the form
+mhtml = member.open(e_url).read().decode()
+check('member sees the locked notice', 'This topic is locked.' in mhtml)
+check('member sees no reply form', 'Post a reply' not in mhtml)
+for sess, role in [(mod, 'moderator'), (admin, 'super admin')]:
+    shtml = sess.open(e_url).read().decode()
+    check('%s sees no locked notice' % role, 'This topic is locked.' not in shtml)
+    check('%s sees the reply form' % role, 'Post a reply' in shtml)
+
+# staff replies are accepted and behave like ordinary replies
+expected = int(n0) + 1
+for sess, role, uid in [(mod, 'moderator', 2), (admin, 'super admin', 1)]:
+    body = reply_body(role)
+    b, _ = post(sess, e_path, e_path + '/reply', {'body': body})
+    check('%s reply in locked topic accepted' % role,
+          'class="flash-error">This topic is locked.</div>' not in b and body.split('@')[0].strip() in b, b[:200])
+    check('%s reply stored by %s' % (role, role),
+          sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d AND user_id=%d AND body_bbcode='%s'"
+              % (e_tid, uid, body)) == '1')
+    row = topic_row().split('\t')
+    check('%s reply bumped the topic' % role,
+          row[0] == str(expected) and row[1] == str(uid) and row[3] > OLD, row)
+    expected += 1
+
+# non-super administrator: promoted for the test, then demoted
+post(admin, '/admin/users', '/admin/user/3/group', {'group': 'admin'})
+admin2 = session()
+login(admin2, 'dialup_dan', 'password123')
+ahtml = admin2.open(e_url).read().decode()
+check('administrator sees the reply form', 'Post a reply' in ahtml)
+check('administrator sees no locked notice', 'This topic is locked.' not in ahtml)
+abody = reply_body('administrator')
+b, _ = post(admin2, e_path, e_path + '/reply', {'body': abody})
+check('administrator reply in locked topic accepted',
+      'class="flash-error">This topic is locked.</div>' not in b and abody.split('@')[0].strip() in b, b[:200])
+row = topic_row().split('\t')
+check('administrator reply bumped the topic',
+      row[0] == str(expected) and row[1] == '3', row)
+expected += 1
+post(admin, '/admin/users', '/admin/user/3/group', {'group': 'member'})
+b, _ = post(admin2, e_path, e_path + '/reply', {'body': 'demoted attempt ' + stamp})
+check('demoted staffer refused again',
+      'class="flash-error">This topic is locked.</div>' in b, b[:200])
+
+# staff replies are visible, notify the starter, and fire mentions
+page = admin.open(e_url).read().decode()
+for role in ['moderator', 'super admin', 'administrator']:
+    check('%s reply visible on the topic page' % role, ('Locked staff note %s %s' % (stamp, role)) in page)
+check('topic starter notified of staff replies',
+      sql("SELECT COUNT(*) FROM notifications WHERE user_id=4 AND type='reply' AND topic_id=%d AND actor_id IN (1,2,3)" % e_tid) == '3')
+# The administrator's @dialup_dan is a self-mention, which the shared
+# mention rule skips like any other reply: only the mod/super notes alert.
+check('mention in staff reply alerted the member',
+      sql("SELECT COUNT(*) FROM notifications WHERE user_id=3 AND type='mention' AND topic_id=%d" % e_tid) == '2')
+frow = forum_row().split('\t')
+check('forum counters followed staff replies', frow[1] == str(e_tid), frow)
+check('lock flag still set after staff replies', topic_row().split('\t')[2] == '1')
+check('member still sees the notice afterwards', 'This topic is locked.' in member.open(e_url).read().decode())
+ml30 = admin.open(base + '/admin/modlog').read().decode()
+check('no moderation log for staff replies', ('Locked staff note %s' % stamp) not in ml30)
+
+# fixture cleanup through the endpoint so counters stay consistent
+post(admin, e_path, '/topic/%d/delete' % e_tid, {})
+sql("DELETE FROM notifications WHERE topic_id=%d" % e_tid)
+
 for u, tid in [(a_url, a_tid), (b_url, b_tid), (c_url, c_tid), (d_url, d_tid)]:
     post(admin, u[len(base):], '/topic/%d/delete' % tid, {})
 

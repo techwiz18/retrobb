@@ -1,4 +1,4 @@
-import os, re, subprocess, sys, urllib.request, urllib.parse, http.cookiejar
+import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
 
@@ -47,7 +47,7 @@ def selected(html, name):
 
 prior_src = op.open(base + '/admin/settings').read().decode()
 PRIOR = {k: field(prior_src, k) for k in
-         ('board_name', 'board_tagline', 'posts_per_page',
+         ('board_name', 'posts_per_page',
           'flood_seconds', 'edit_window_mins', 'delete_window_mins')}
 PRIOR_PROVIDER = selected(op.open(base + '/admin/spam').read().decode(), 'captcha_provider')
 PRIOR_FEATURES = op.open(base + '/admin/features').read().decode()
@@ -72,9 +72,8 @@ check('features save cannot alter the board name', settings_field('board_name') 
 # the captured values go back at the end of the suite.
 
 # Validation comes from the definition: clamps, truncation, allowlists.
-save_settings({'return': 'settings', 'posts_per_page': '9999', 'board_tagline': 'x' * 250})
+save_settings({'return': 'settings', 'posts_per_page': '9999'})
 check('settings save clamps through the registry', settings_field('posts_per_page') == '50', settings_field('posts_per_page'))
-check('settings save truncates through the registry', len(settings_field('board_tagline') or '') == 200, len(settings_field('board_tagline') or ''))
 # Existing boards keep a value above an hour (the old code had no upper bound).
 save_settings({'return': 'settings', 'flood_seconds': '7200', 'edit_window_mins': '7200', 'delete_window_mins': '7200'})
 windows = [settings_field(k) for k in ('flood_seconds', 'edit_window_mins', 'delete_window_mins')]
@@ -90,6 +89,113 @@ check('spam save rejects a provider outside the registry allowlist',
 save_settings(dict(PRIOR, **{'return': 'settings'}))
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': PRIOR_PROVIDER})
 submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
+# --- theme customization contract (issue #15) ----------------------------
+# Tagline is edited on the theme page now; capture it there and restore below.
+theme_src = op.open(base + '/admin/theme').read().decode()
+prior_tagline = field(theme_src, 'board_tagline') or ''
+
+def post_theme(fields):
+    page = op.open(base + '/admin/theme').read().decode()
+    data = dict(fields, csrf=csrf(page))
+    try:
+        return op.open(urllib.request.Request(base + '/admin/theme/save',
+            data=urllib.parse.urlencode(data).encode())).read().decode(), 200
+    except urllib.error.HTTPError as e:
+        return '', e.code
+
+def reset_theme(path):
+    page = op.open(base + '/admin/theme').read().decode()
+    op.open(urllib.request.Request(base + path, data=urllib.parse.urlencode({'csrf': csrf(page)}).encode()))
+
+post_theme({'skin': 'classic', 'mode': 'light', 'board_name': 'HIJACKED_15',
+            'tok[classic][light][bg]': '#112233', 'label[classic]': 'X' * 40})
+home_now = op.open(base + '/').read().decode()
+check('theme save writes only its own keys', 'HIJACKED_15' not in home_now)
+check('unknown token names never persist through the page form',
+      '--bg:#112233' in home_now and '--evil' not in home_now)
+lab = field(op.open(base + '/admin/theme').read().decode(), 'label[classic]')
+check('skin labels truncate to the registry maximum', lab is not None and len(lab) <= 24, lab)
+
+# The override setting is never stored as unvalidated text: coerce accepts
+# only the strict colour-grammar document (canonical, lowercased) or null.
+php = r'''
+require "/app/core/Settings.php";
+$cases = [
+  ["", ""],
+  ['{"classic":{"light":{"bg":"#DFE6F0"}}}', '{"classic":{"light":{"bg":"#dfe6f0"}}}'],
+  ['{"classic":{"light":{"bg":"#abc"}}}', '{"classic":{"light":{"bg":"#abc"}}}'],
+  ['{"classic":{"light":{"bg":"url(#fff)"}}}', null],
+  ['{"classic":{"light":{"bg":"#fff}"}}}', null],
+  ['{"classic":{"light":{"bg":"expression(#fff)"}}}', null],
+  ['{"classic":{"light":{"bg":"red"}}}', null],
+  ['{"classic":{"light":{"bg":"' . str_repeat('#a', 40) . '"}}}', null],
+  ['{"classic":{"light":{"evil":"#fff"}}}', null],
+  ['{"nope":{"light":{"bg":"#fff"}}}', null],
+  ['{"classic":{"nope":{"bg":"#fff"}}}', null],
+  ["garbage", null],
+  ['{"classic":{"light":{"bg":"#fff"}},"midnightX":{}}', null],
+];
+$bad = 0;
+foreach ($cases as [$in, $want]) {
+  $got = \RetroBB\Core\Settings::coerce('theme_overrides', $in);
+  if ($got !== $want) {
+    $bad++;
+    fwrite(STDERR, "coerce(" . $in . ") = " . var_export($got, true) . " want " . var_export($want, true) . "\n");
+  }
+}
+exit($bad ? 1 : 0);
+'''
+r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/app',
+                    'retrobb-php', 'php', '-r', php],
+                   capture_output=True, text=True)
+check('theme_overrides registry validation is strict', r.returncode == 0,
+      (r.stdout + r.stderr).strip()[:200])
+
+# A non-super admin POST gets 403 (the promoted member, per the fixture note).
+submit('/admin/users', '/admin/user/3/group', {'group': 'admin'})
+member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+lp = member.open(base + '/login').read().decode()
+member.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
+    {'csrf': csrf(lp), 'login': 'dialup_dan', 'password': 'password123'}).encode()))
+def try_post(opener, path, fields):
+    try:
+        opener.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(fields).encode())).read()
+        return 200
+    except urllib.error.HTTPError as e:
+        return e.code
+
+c = try_post(member, '/admin/theme/save',
+             {'skin': 'classic', 'mode': 'light', 'tok[classic][light][bg]': '#101010'})
+check('non-super admin POST to theme save gets 403', c == 403, c)
+c = try_post(member, '/admin/theme/reset-all', {})
+check('non-super admin POST to theme reset gets 403', c == 403, c)
+c = try_post(member, '/admin/theme/reset/classic', {})
+check('non-super admin POST to per-skin reset gets 403', c == 403, c)
+check('theme page is hidden from the non-super nav',
+      '/admin/theme' not in member.open(base + '/admin').read().decode())
+submit('/admin/users', '/admin/user/3/group', {'group': 'member'})
+
+# A stale CSRF token saves nothing.
+def theme_post_raw(fields):
+    try:
+        return op.open(urllib.request.Request(base + '/admin/theme/save',
+            data=urllib.parse.urlencode(fields).encode())).read().decode()
+    except urllib.error.HTTPError as e:
+        return e.read().decode()
+
+refused = theme_post_raw({'csrf': 'stale', 'skin': 'classic', 'mode': 'light',
+                          'tok[classic][light][bg]': '#0bad0d'})
+check('stale CSRF on theme save refuses with a message', 'session expired' in refused.lower())
+check('stale CSRF on theme save saves nothing',
+      '--bg:#0bad0d' not in op.open(base + '/').read().decode())
+
+# Leave the board shipped: clear theme state, put the tagline back.
+reset_theme('/admin/theme/reset-all')
+post_theme({'skin': 'classic', 'mode': 'light', 'board_tagline': prior_tagline})
+check('theme state cleared for the next suite',
+      '--bg:' not in op.open(base + '/').read().decode())
+
 # --- shared refusal seam (issue #36) -------------------------------------
 # A stale token must render the board's own page with a message, not bounce
 # to the dashboard and lose what was typed.
@@ -187,6 +293,7 @@ EXPECTED = {
     'Admin\\MaintenanceAdminController': {
         'index', 'settingsPage', 'featuresPage', 'spamPage', 'saveSettings',
         'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
+        'themePage', 'saveTheme', 'resetSkin', 'resetAll',
     },
 }
 

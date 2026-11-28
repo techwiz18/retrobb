@@ -79,6 +79,33 @@ function board_name(): string
 }
 
 /**
+ * The single source of displayed skin names (issue #15): shipped defaults
+ * merged with the per-skin label settings, truncated to the registry's short
+ * maximum. setting() degrades to the shipped names when no database exists
+ * yet (the installer's early steps), so this never needs a live board.
+ */
+function skin_labels(): array
+{
+    $labels = \RetroBB\Core\Theme::SHIPPED_LABELS;
+    foreach ($labels as $id => $shipped) {
+        $custom = trim(setting('skin_label_' . $id, ''));
+        if ($custom !== '') {
+            $labels[$id] = mb_substr($custom, 0, 24);
+        }
+    }
+    return $labels;
+}
+
+/** Uploaded masthead logo URL (issue #15); '' means the shipped mark. Only
+ *  names the app generated ever resolve, so the path cannot be steered. */
+function board_logo_url(): string
+{
+    $f = setting('board_logo', '');
+    return preg_match('/^logo_[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/', $f) === 1
+        ? url('/logos/' . $f) : '';
+}
+
+/**
  * Subpath deployment prefix (reverse-proxy setups): leading /, no trailing
  * slash, '' when the board serves from the domain root. Env wins over
  * config.php; never written by the installer.
@@ -511,6 +538,25 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
     return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,55%)">' . e($initial) . '</span>';
+}
+
+/**
+ * Page-level hook (issue #23): announce, once per page render, the user ids
+ * that page is about to display. Fires after the page's collections load and
+ * before the view, so listeners can batch-load before the first row renders.
+ * Contexts are a closed set: home, forum, topic, members, search, messages.
+ * Ids arrive as distinct positive integers (guest id 0 dropped, order
+ * unspecified); listeners are observers and must not change the response.
+ */
+function page_users(string $context, array $ids): void
+{
+    $clean = [];
+    foreach ($ids as $id) {
+        if ((int) $id > 0) {
+            $clean[(int) $id] = true;
+        }
+    }
+    \RetroBB\Core\Hooks::do_action('page_users', $context, array_keys($clean));
 }
 
 /**

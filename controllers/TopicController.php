@@ -84,6 +84,9 @@ class TopicController
             }
         }
 
+        // page_users first (issue #23): the starter plus this page's post
+        // authors, so plugin caches are warm before the first postbit renders.
+        page_users('topic', array_merge([(int) $topic['user_id']], array_column($data['posts'], 'user_id')));
         View::render('topic/show', [
             'topic' => $topic,
             'forum' => $forum,

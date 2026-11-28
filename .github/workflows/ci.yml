@@ -60,3 +60,37 @@ jobs:
             git status --porcelain
             exit 1
           fi
+
+  # Upgrading from every release in scripts/upgrade-tags.txt to the current
+  # code (issue #12). Needs the published zips, not a fixture board, so it is
+  # its own job; RETROBB_UPGRADE_STRICT makes a missing zip a hard failure.
+  upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build test PHP image (retrobb-php)
+        run: docker build -t retrobb-php -f docker/Dockerfile.cli-mysql .
+
+      - name: Start MySQL
+        run: sh scripts/mysql-up.sh
+
+      - name: Restore release zips
+        uses: actions/cache@v6
+        with:
+          path: storage/upgrade-cache/zips
+          key: upgrade-zips-${{ hashFiles('scripts/upgrade-tags.txt') }}
+
+      - name: Upgrade suite (release zips -> current migrations)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETROBB_UPGRADE_STRICT: '1'
+        run: python3 scripts/upgradetest.py
+
+      - name: Worktree clean after the upgrade suite
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "tracked files changed during the upgrade suite:"
+            git status --porcelain
+            exit 1
+          fi
