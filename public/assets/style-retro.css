@@ -33,6 +33,9 @@ main { padding:12px; }
 .topic-row > div, .forum-row > div, .recent-row > *, .actionrow > *, .postbody > div { min-width:0; }
 .topic-list a, .forum-list a, .maintitle, .breadcrumb, .subtitle, .recent-row { overflow-wrap:anywhere; }
 .topic-icon { font-size:17px; text-align:center; }
+/* Pinned/Locked ride the existing pill style as text badges; the phone block
+   reveals them because the icon cell that carries the glyphs is hidden. */
+.topic-flag { display:none; }
 .forum-row:nth-child(even), .topic-row:nth-child(even) { background:var(--row2); }
 .topic-head { display:grid; grid-template-columns:36px 1fr 70px 70px 160px; gap:8px; padding:6px 10px; background:linear-gradient(180deg, var(--head-a), var(--head-b)); font-size:11px; font-weight:bold; border-bottom:1px solid var(--border); }
 .forum-name { font-weight:bold; font-size:13px; }
@@ -99,6 +102,8 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .replybox textarea { width:100%; }
 .form.narrow { max-width:420px; }
 .form.narrow input { width:100%; }
+/* Search/composer inputs never widen the page (mobile issue #1). */
+.form input, .replybox textarea { max-width:100%; }
 .bbtoolbar { position:relative; }
 .bbtoolbar button { border:1px solid var(--border); background:#fff; border-radius:3px; padding:2px 8px; margin:0 2px 6px 0; cursor:pointer; }
 /* ---- Emoji picker (issue #29). Overlay on wide screens, normal flow on
@@ -135,10 +140,23 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .forum-stats, .forum-last { text-align:left; margin-top:6px; }
   .forum-row > div:nth-child(2), .topic-row > div:nth-child(2) { margin-bottom:2px; }
   .footer { text-wrap:balance; }
-  .topic-row > div:nth-child(3)::before { content:"Replies: "; }
-  .topic-row > div:nth-child(4)::before { content:"Views: "; }
-  .topic-row > div:nth-child(5)::before { content:"Last: "; }
+  .topic-row > div:nth-child(3)::before { content:"· Replies: "; }
+  .topic-row > div:nth-child(4)::before { content:"· Views: "; }
+  .topic-row > div:nth-child(5)::before { content:"· Last: "; }
   .topic-row .topic-icon { display:none; }
+  /* One meta line (mobile issue #1): the title cell dissolves into the row
+     (display:contents) so the title takes its own full-width wrapping line
+     and the author credit, replies, views and last post flow inline after
+     it, wrapping as one line instead of stacking. */
+  .topic-row > div:nth-child(2) { display:contents; }
+  .topic-row .topic-title { display:block; }
+  .topic-row > div:nth-child(2) br { display:none; }
+  .topic-row > .c, .topic-row > .r { display:inline; }
+  .topic-flag { display:inline; }
+  .posthead, .postfoot { flex-wrap:wrap; row-gap:4px; }
+  .postactions { flex-wrap:wrap; }
+  .recent-row { flex-wrap:wrap; }
+  .profile-card { flex-wrap:wrap; }
   .postbody { grid-template-columns:1fr; }
   .postleft { display:flex; align-items:center; gap:8px; text-align:left; border-right:0; border-bottom:1px solid var(--border); padding:6px 10px; }
   .avatar { width:32px; height:32px; font-size:16px; margin-bottom:0; flex:none; }
@@ -164,11 +182,8 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
    block above already stacks grids; this only finishes the narrowest case. */
 @media (max-width:480px) {
   .emoji-panel { position:static; width:auto; margin-bottom:6px; }
-  .posthead, .postfoot { flex-wrap:wrap; row-gap:4px; }
-  .profile-card { flex-wrap:wrap; }
   .pagination a, .pagination b { padding:6px 12px; margin:0 6px 6px 0; }
   .dropmenu { right:0; left:auto; }
-  .postactions { flex-wrap:wrap; }
 }
 
 /* ---- Dark mode. Surfaces go dark; each skin keeps its own accents (title

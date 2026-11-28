@@ -1,6 +1,6 @@
 import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, finish
+from _harness import check, note, finish
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 cj = http.cookiejar.CookieJar()
@@ -210,5 +210,113 @@ check('reset-all restores shipped labels',
 check('after reset the head is byte-identical to shipped', head_of(home) == head0,
       'head diff: %s' % (head_of(home)[:120] if head_of(home) != head0 else ''))
 check('reset-all removed the logo', '/logos/' not in home and 'class="floppy"' in home)
+
+# --- Mobile responsiveness (issue #1) -------------------------------------
+# No layout engine in the suite: assert structure only — the served CSS rules
+# and row markup classes, one representative page per layout pattern.
+def sql(q):
+    r = os.popen('docker exec retrobb-mysql mysql -uroot -proot -N -B %s -e "%s"'
+                 % (os.environ.get('RETROBB_TEST_DB', 'retrobb_test'), q.replace('"', '\\"'))).read()
+    return r.strip()
+
+def media_block(css_text, width):
+    m = re.search(r'@media \(max-width:%dpx\) \{(.*?)\n\}' % width, css_text, re.S)
+    return m.group(1) if m else ''
+
+css = op.open(base + '/assets/style-retro.css').read().decode()
+m760, m480 = media_block(css, 760), media_block(css, 480)
+
+check('phone breakpoint exists', '@media (max-width:760px)' in css)
+check('column header row hidden on phones', '.topic-head { display:none' in m760)
+check('forum icon hidden on phones', '.forum-icon { display:none' in m760)
+check('topic icon hidden on phones', '.topic-row .topic-icon { display:none' in m760)
+check('topic and forum rows stack on phones', '.forum-row, .topic-row { display:block' in m760)
+check('postbit collapses to one column', '.postbody { grid-template-columns:1fr' in m760)
+check('title cell joins the row flow on phones', 'display:contents' in m760)
+check('stat cells share one meta line', '.topic-row > .c, .topic-row > .r { display:inline' in m760)
+check('meta line order replies/views/last',
+      m760.index('Replies: ') < m760.index('Views: ') < m760.index('Last: '))
+check('pinned/locked badges survive the hidden icon cell', '.topic-flag { display:inline' in m760)
+check('recent rows wrap and drop the date below', '.recent-row { flex-wrap:wrap' in m760)
+check('post header/footer action rows wrap on phones',
+      '.posthead, .postfoot { flex-wrap:wrap' in m760 and '.postactions { flex-wrap:wrap' in m760)
+check('phone block never clamps or truncates titles',
+      'nowrap' not in m760 and 'line-clamp' not in css)
+check('desktop lastpost ellipsis kept', 'text-overflow:ellipsis' in css)
+check('small phones enlarge pagination targets',
+      '.pagination a, .pagination b { padding:6px 12px' in m480)
+check('emoji panel joins the flow on small phones', '.emoji-panel { position:static' in m480)
+# regression guards: a mobile edit cannot silently restyle desktop or dark mode
+check('desktop topic grid untouched above the breakpoint',
+      '.topic-row { grid-template-columns:36px 1fr 70px 70px 160px' in css)
+check('1000px page cap untouched', 'max-width:1000px' in css)
+check('dark theme blocks intact', 'body.theme-dark {' in css
+      and '@media (prefers-color-scheme: dark)' in css
+      and 'body.skin-midnight.theme-dark {' in css)
+
+# markup: one representative page per layout pattern
+home = op.open(base + '/').read().decode()
+check('board index renders forum rows', 'class="forum-row"' in home)
+fm = re.search(r'href="[^"]*/forum/([a-z0-9\-]+)\.f(\d+)"', home)
+check('fixture forum found', bool(fm))
+if fm:
+    fpage = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
+    check('topic list renders topic rows', 'class="topic-row"' in fpage)
+    check('topic titles carry a topic-title link', 'class="topic-title"' in fpage)
+    tm = re.search(r'href="[^"]*/topic/([a-z0-9\-]+)\.t(\d+)"', fpage)
+    check('fixture topic found', bool(tm))
+    if tm:
+        tpath = '/topic/%s.t%s' % (tm.group(1), tm.group(2))
+        tpage = adm.open(base + tpath).read().decode()
+        check('topic view renders the postbit', 'class="postbit"' in tpage
+              and 'class="postbody"' in tpage and 'class="postleft"' in tpage)
+        check('post header keeps the action strip', 'class="posthead"' in tpage
+              and 'class="postactions"' in tpage)
+        check('reply composer renders full-width toolbox', 'class="replybox"' in tpage
+              and 'class="bbtoolbar"' in tpage and 'name="body"' in tpage)
+        check('composer keeps the emoji picker toggle', 'aria-label="Insert emoji"' in tpage)
+        # pinned status must survive the hidden icon cell as a text badge
+        adm.open(urllib.request.Request(base + '/topic/%s/pinned' % tm.group(2),
+                 data=urllib.parse.urlencode({'csrf': csrf_of(tpage)}).encode()))
+        fpage = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
+        check('pinned topic shows a Pinned text badge', 'topic-flag">Pinned</span>' in fpage)
+        adm.open(urllib.request.Request(base + '/topic/%s/pinned' % tm.group(2),
+                 data=urllib.parse.urlencode({'csrf': csrf_of(adm.open(base + tpath).read().decode())}).encode()))
+        fpage = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
+        check('unpin restores the row', 'topic-flag">Pinned</span>' not in fpage)
+        # search results use the shared recent-row pattern
+        title_m = re.search(r'<div class="maintitle">([^<]+)</div>', tpage)
+        words = [w for w in re.findall(r'[A-Za-z0-9]{3,}', title_m.group(1))] if title_m else []
+        sm = None
+        for w in words[:3]:
+            sm = re.search(r'class="recent-row".*?class="recent-date"',
+                           op.open(base + '/search?q=' + urllib.parse.quote(w)).read().decode(), re.S)
+            if sm:
+                break
+        check('search results use the recent-row pattern', bool(sm))
+check('members list uses the recent-row pattern',
+      'class="recent-row"' in op.open(base + '/members').read().decode())
+pm_m = re.search(r'href="([^"]*/members/[^"]+)"', op.open(base + '/members').read().decode())
+check('member profile card renders', bool(pm_m) and 'class="profile-card"' in
+      op.open(base + pm_m.group(1)).read().decode() and 'class="profile-stats"' in
+      op.open(base + pm_m.group(1)).read().decode())
+# PM inbox + message view share the recent-row/postbit patterns
+post_form(adm, '/pm/new', '/pm/new', {'to': 'PixelMod', 'subject': 'mobile61 pm', 'body': 'mobile61 body'})
+pmid = sql("SELECT id FROM pms WHERE subject='mobile61 pm' ORDER BY id DESC LIMIT 1")
+if check('test PM stored', bool(pmid), pmid[:40]):
+    pmhtml = adm.open(base + '/pm/sent').read().decode()
+    check('pm list uses the recent-row pattern', 'class="recent-row"' in pmhtml)
+    check('pm message view reuses the postbit column',
+          'class="postbody"' in adm.open(base + '/pm/%s' % pmid.split()[0]).read().decode())
+    sql("DELETE FROM pms WHERE id=%s" % pmid.split()[0])
+
+# Manual viewport checklist (no layout engine here — a human confirms pixels):
+note('manual viewport checklist (360/480/760 CSS px, light + dark):')
+note('  1. no horizontal scrollbar on index, forum, topic, profile, search, pm')
+note('  2. topic title wraps on its own full-width line, no truncation')
+note('  3. one meta line under each title: author, replies, views, last post')
+note('  4. Pinned/Locked read as text badges; postbit is one column')
+note('  5. reply + PM composers fit; emoji panel in flow; submit reachable')
+note('  6. pagination targets thumb-sized at 480; desktop 1000px layout unchanged')
 
 finish()
