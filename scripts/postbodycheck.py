@@ -24,6 +24,7 @@ require_once $root . '/core/Db.php';
 require_once $root . '/core/Slug.php';
 require_once $root . '/core/Hooks.php';
 require_once $root . '/core/BBCode.php';
+require_once $root . '/core/HtmlRepair.php';
 require_once $root . '/core/Mentions.php';
 require_once $root . '/core/PostBody.php';
 require_once $root . '/core/Auth.php';
@@ -63,6 +64,12 @@ t('display keeps good stored html', PostBody::display('[b]different[/b]', '<p>ke
 // display: legacy HTML (leftover bbcode) is re-rendered, filter included
 $legacy = PostBody::display('[quote]old[/quote]', '<p>[quote]old[/quote]</p>');
 t('display repairs legacy html', str_contains($legacy, '<blockquote') && str_contains($legacy, '<!--postbodycheck-->'));
+
+// display: hostile stored HTML is rebuilt from BBCode (issue #13 H1)
+$hostile = PostBody::display('clean text', '<p>clean text</p><img src=x onerror=alert(1)>');
+t('display repairs hostile stored html', !str_contains($hostile, 'onerror') && str_contains($hostile, 'clean text'));
+$nosrc = PostBody::display('', '<p>no source</p><img src=x onerror=alert(1)>');
+t('display escapes hostile html without a source', !str_contains($nosrc, '<img') && str_contains($nosrc, '&lt;img'));
 
 // paired writes
 $pdo = RetroBB\Core\Db::pdo();

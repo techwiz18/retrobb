@@ -231,9 +231,11 @@ function proxy_range_matches(string $net, string $ip, int $bits): bool
 /**
  * One request-level trust decision for the canonical-host 301 (issue #8):
  * true only when the direct peer is in trusted_proxy_ips AND the configured
- * forwarded header is present. A forwarded header alone is not proof — any
- * direct client can send one. Client IPs are deliberately not rewritten:
- * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
+ * forwarded header's first value is the board's canonical host. A forwarded
+ * header alone is not proof — any direct client can send one, and a proxy that
+ * mirrors the client Host forwards the attacker's value. Client IPs are
+ * deliberately not rewritten: throttles, CAPTCHA and audit logs keep using
+ * REMOTE_ADDR.
  */
 function canonical_host_exempt(): bool
 {
@@ -243,7 +245,15 @@ function canonical_host_exempt(): bool
     }
     $exempt = false;
     $header = proxy_header_name();
-    if ($header === '' || empty($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))])) {
+    $key = 'HTTP_' . strtoupper(str_replace('-', '_', $header));
+    $value = $header !== '' ? trim((string) ($_SERVER[$key] ?? '')) : '';
+    if ($value === '') {
+        return false;
+    }
+    $board = setting('board_url', '');
+    $parts = ($board !== '' && preg_match('#^https?://#i', $board)) ? parse_url($board) : null;
+    $expected = strtolower((string) ($parts['host'] ?? ''));
+    if ($expected === '' || strcasecmp(trim(explode(',', $value)[0]), $expected) !== 0) {
         return false;
     }
     $ranges = proxy_ranges();
