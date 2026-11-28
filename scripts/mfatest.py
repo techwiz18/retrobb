@@ -1285,7 +1285,7 @@ try:
     try:
         with open(cfg_path, 'w') as fh:
             fh.write(re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", cfg_orig))
-        time.sleep(2.5)  # opcache revalidates config.php on a timer
+        time.sleep(4)  # opcache revalidates config.php on a timer (2s + file update protection)
         status, loc, _ = get_noredirect(pk_user, '/settings/security/passkey/new')
         check('passkey enrolment is refused without an app key',
               status == 302 and loc.endswith('/settings/security'), loc)
@@ -1300,7 +1300,7 @@ try:
     finally:
         with open(cfg_path, 'w') as fh:
             fh.write(cfg_orig)
-        time.sleep(2.5)
+        time.sleep(4)
 
     # A passkey-only account goes through the same gate, passkey first.
     logout(pk_user)
