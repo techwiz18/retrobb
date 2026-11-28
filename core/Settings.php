@@ -43,6 +43,10 @@ final class Settings
         'theme_light' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_dark' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_auto' => ['page' => 'features', 'default' => '1', 'bool' => true],
+        // Internal regime marker (issue #28): the plugin backfill in
+        // bin/migrate.php sets it, so every migrated board has "1". No AdminCP
+        // page owns it, so the settings forms can never write it.
+        'plugins_backfill_done' => ['default' => '1'],
     ];
 
     /** Keys one AdminCP page owns: the only rows its form may write. */

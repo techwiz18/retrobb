@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
+  super administrator enables it in AdminCP. Manifests now require an `id`
+  equal to the folder name; invalid or renamed copies are listed with a
+  plain-language reason and never load, while a one-time upgrade backfill
+  keeps existing plugins enabled and still runs valid plugins' migrations
+  while they are disabled.
+
 ## [0.6.0-beta.2] — 2026-11-08 (pre-release)
 
 ### Added

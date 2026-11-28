@@ -166,14 +166,31 @@ retrobb/
   plugins/     Drop-in extensions
 ```
 
-**Plugins in 30 seconds** — add a folder in `plugins/` with `plugin.json` and
-`bootstrap.php`:
+**Plugins in 30 seconds** — add a folder in `plugins/` whose `plugin.json`
+declares an `id` equal to the folder name, plus a `bootstrap.php`:
+
+```json
+{
+  "id": "my-plugin",
+  "version": "0.1",
+  "description": "What it does",
+  "author": "you"
+}
+```
 
 ```php
 use RetroBB\Core\Hooks;
 Hooks::add_action('footer', fn() => print('Hello from my plugin!'));
 Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
 ```
+
+`id` is required and must match the folder name exactly; a renamed copy fails
+validation instead of loading twice. New folders stay disabled until a super
+administrator enables them in AdminCP, and a valid plugin's migrations still
+run while it is disabled, so enabling takes effect immediately. Existing
+plugins stay enabled after the one-time database backfill. A manifest without
+a matching `id` (for example, one written for beta) now stages as disabled
+with a plain-language reason in AdminCP rather than loading.
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.
