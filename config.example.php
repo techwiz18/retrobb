@@ -25,7 +25,7 @@ return [
     'session_absolute_seconds' => (int) (getenv('RETROBB_SESSION_ABSOLUTE') ?: 604800),
     // MFA secret encryption key: 64 hex characters (32 bytes). The installer
     // generates one on a fresh install; an existing board must add it before
-    // enrolling MFA (enrolment is refused, the rest of the board is unaffected).
+    // enrolling MFA (enrollment is refused, the rest of the board is unaffected).
     // Env wins when set.
     'app_key' => getenv('RETROBB_APP_KEY') ?: '',
 ];

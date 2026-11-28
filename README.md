@@ -127,11 +127,11 @@ then run `php bin/migrate.php --seed`.
 ## 🔐 Two-step verification (MFA)
 
 MFA is optional per member and off board-wide until you change the policy. An
-account can enrol an authenticator-app (TOTP) credential, keep ten single-use
+account can enroll an authenticator-app (TOTP) credential, keep ten single-use
 recovery codes, and optionally add passkeys. Sign-in is still password plus a
 factor; passkeys are a second factor, not passwordless sign-in.
 
-- **Enrol:** click your name → *Edit profile* → *Authenticator apps and
+- **Enroll:** click your name → *Edit profile* → *Authenticator apps and
   recovery codes* → **Add authenticator app**. Enter the shown key in your app
   and confirm a live code. Ten recovery codes appear once — store them.
 - **Sign in:** enter your password, then a code from your app, a recovery code,
@@ -143,13 +143,13 @@ factor; passkeys are a second factor, not passwordless sign-in.
 - **Staff enforcement** is off by default. AdminCP → **Security** (super
   admins) can require MFA for administrators or for all staff. An unenrolled
   staffer is sent to their security page, kept off staff pages until they
-  enrol, and sees a reminder banner everywhere.
+  enroll, and sees a reminder banner everywhere.
 - **Lost device?** Use a recovery code. With none left, a super admin uses
   **Reset MFA** in AdminCP → Users — logged in the mod log and never against
   their own account. A password reset never clears MFA.
 - **Upgrading?** A fresh install gets an `app_key` automatically. An existing
   board must add one to `config.php` (or set `RETROBB_APP_KEY`) before anyone
-  can enrol; without it enrolment is refused and the rest of the board,
+  can enroll; without it enrollment is refused and the rest of the board,
   including password-only sign-in, is unaffected.
 - **Sole super admin?** Keep your recovery codes off the board: nobody can
   reset your MFA for you.
@@ -251,7 +251,7 @@ Drop-in upgrade — run the database updates from AdminCP after uploading.
 The next pre-release adds two-step verification (MFA): authenticator apps,
 recovery codes, optional passkeys, step-up on sensitive changes, and the
 off/admins/staff staff policy. Existing boards need an app_key before
-enrolment (the installer supplies one on fresh installs); see
+enrollment (the installer supplies one on fresh installs); see
 [docs/ops/mfa.md](docs/ops/mfa.md).
 
 **Planned**

@@ -13,18 +13,18 @@ use RetroBB\Core\WebAuthn;
 use RetroBB\Models\Mfa;
 
 /**
- * Member security settings: TOTP enrolment, recovery codes and passkeys
+ * Member security settings: TOTP enrollment, recovery codes and passkeys
  * (spec #49, tickets #52/#53/#57), plus the sign-in challenge every enrolled
  * account must pass between "password verified" and Auth::login().
  *
  * The proposed secret and the labels live in the session between the two
- * enrolment steps, so a client can never name the secret it is confirming.
+ * enrollment steps, so a client can never name the secret it is confirming.
  * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54);
  * passkeys are a second factor only, and the password is always required.
  */
 class MfaController
 {
-    /** How long a half-finished enrolment stays valid. */
+    /** How long a half-finished enrollment stays valid. */
     private const ENROLL_TTL = 900;
 
     /** Failed confirmations allowed per IP+account before a 15-minute pause. */
@@ -46,11 +46,11 @@ class MfaController
         $me = Auth::user();
         if (Crypto::key() === null) {
             $this->renderSecurity((int) $me['id'],
-                'MFA enrolment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.',
+                'MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.',
                 []);
             return;
         }
-        // A first factor is initial enrolment; a second one swaps the safety
+        // A first factor is initial enrollment; a second one swaps the safety
         // net, so it needs a recent proof of the factor already enrolled.
         self::requireRecent('/settings/security');
         $label = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 64);
@@ -105,7 +105,7 @@ class MfaController
         $cipher = Crypto::encrypt((string) $pending['secret']);
         if ($cipher === null) {
             Guard::flashThenReturn('/settings/security',
-                'MFA enrolment is unavailable: this board has no valid app key.');
+                'MFA enrollment is unavailable: this board has no valid app key.');
         }
         $codes = Mfa::activateTotp((int) $me['id'], (string) $pending['label'], $cipher, $step);
         unset($_SESSION['mfa_enroll']);
@@ -151,7 +151,7 @@ class MfaController
             redirect('/login');
         }
         // Own key namespace: a wrong code must never spend a password or
-        // enrolment attempt (and vice versa).
+        // enrollment attempt (and vice versa).
         $tkey = AuthController::throttleKey(
             (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
             'mfa-verify:' . (string) $user['username']
@@ -278,7 +278,7 @@ class MfaController
         $me = Auth::user();
         if (Crypto::key() === null) {
             Guard::flashThenReturn('/settings/security',
-                'MFA enrolment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
+                'MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
         }
         if (!WebAuthn::available()) {
             Guard::flashThenReturn('/settings/security',
@@ -297,7 +297,7 @@ class MfaController
         $me = Auth::user();
         if (Crypto::key() === null) {
             Guard::flashThenReturn('/settings/security',
-                'MFA enrolment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
+                'MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
         }
         if (!WebAuthn::available()) {
             Guard::flashThenReturn('/settings/security',

@@ -57,7 +57,7 @@ final class Mfa
     }
 
     /**
-     * Whether this account owes enrolment before using staff surfaces: the
+     * Whether this account owes enrollment before using staff surfaces: the
      * policy names its group and it holds no factor yet. Pass the signed-in
      * user from Auth::user(). A reset drops the credential, so the next
      * request is unenrolled again with no extra state to maintain.

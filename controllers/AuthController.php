@@ -12,7 +12,7 @@ use RetroBB\Models\User;
 class AuthController
 {
     /**
-     * 10 failures in 15 minutes from one IP+account blocks it (MFA enrolment
+     * 10 failures in 15 minutes from one IP+account blocks it (MFA enrollment
      * passes its own lower limit). Shared with MfaController; the key's
      * account half namespaces MFA attempts so they never block logins.
      * Table may predate migration: fail open.
@@ -165,7 +165,7 @@ class AuthController
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);
         Auth::login($user);
-        // Staff under an MFA policy who have not enrolled land on enrolment,
+        // Staff under an MFA policy who have not enrolled land on enrollment,
         // not the board: the surfaces themselves enforce it on every request.
         if (Mfa::enrollmentRequired($user)) {
             Guard::flashThenReturn('/settings/security',

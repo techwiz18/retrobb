@@ -20,8 +20,11 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   derives every name, so parallel worktrees cannot collide:
   `sh scripts/gate.sh <ns 0-99> [suite…]` builds the throwaway board
   (`retrobb_<ns>`, `:81<ns>`, `retrobb-test-<ns>`) and runs the suites against
-  the same values, which it writes to `storage/test.env`. `sh scripts/testenv.sh`
-  alone only rebuilds the board; `. storage/test.env` gives the matching env.
+  the same values, which it writes to `storage/test.env` (exported, so
+  `. storage/test.env` gives the matching env). `sh scripts/testenv.sh` alone
+  only rebuilds the board. Adding a migration? Read `docs/ops/migrations.md`
+  first. HTTP suites: import `scripts/_webtest.py` (`session`, `get`, `post`,
+  `csrf`, `login`, `sql`) instead of hand-rolling helpers.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.
@@ -78,7 +81,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `--allow-unrelated-histories`, would have given `live` a second root. Run
   `git fetch --unshallow` on any fresh clone; check with `ls .git/shallow`.
 
-## Current state (2026-10-28)
+## Current state (2026-11-28)
 
 - **`v0.6.0-beta.2`** (`RETROBB_VERSION` in `core/helpers.php:7`, tagged +
   published as GitHub pre-release with `/tmp/opencode/retrobb-v0.6.0-beta.2.zip`
@@ -93,12 +96,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   (#9, #10, #14, C1, H1 closed at last check); #15 theme customization,
   #16 AdminCP Maintenance area. The old #2 import-run GET and #8
   `board_url` items are shipped — see `CHANGELOG.md` Unreleased/Security.
+- MFA (spec #49, TOTP + passkeys) is implemented on `spec/agent-ready-49`
+  (PR #59) but not yet merged to `main`; it adds migrations 020-022.
 - Remaining roadmap work is in README (v0.4→v0.7); changelog Ideas is the raw
   backlog.
-- Suites run via `scripts/runtests.py` (see it for the current list):
-  `smoke`, `vulntest`, `supertest`, `avatartest`, `queuecheck`,
-  `themecheck`, `modflow`, `backlogcheck`, plus `hostcheck`,
-  `installcheck`, `bincheck`, `rebuildcheck` for the security work above.
+- Suites run via `scripts/runtests.py`; that file is the list. Do not keep a
+  copy here — it goes stale.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
   *Branch discipline* below). Run `--remote` after any push; a pre-push hook
   is installed with `--install-hook`.

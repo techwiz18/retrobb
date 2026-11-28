@@ -9,7 +9,7 @@ admin) is defined in `GLOSSARY.md`.
 ## Board setup: `app_key`
 
 TOTP secrets are encrypted at rest (AES-256-GCM), so the board needs a secret
-key before anyone can enrol an authenticator app.
+key before anyone can enroll an authenticator app.
 
 - **Fresh install:** the installer writes a random `app_key` into `config.php`
   as part of setup. Re-running the installer keeps the existing key rather than
@@ -23,8 +23,8 @@ key before anyone can enrol an authenticator app.
   ```
 
   Generate the value with any cryptographically secure random source.
-- **Missing or malformed key:** the Security page refuses enrolment — both
-  authenticator-app and passkey — with "MFA enrolment is unavailable: this
+- **Missing or malformed key:** the Security page refuses enrollment — both
+  authenticator-app and passkey — with "MFA enrollment is unavailable: this
   board has no valid app key. Ask the site owner to set app_key in config.php."
   Board pages and password-only sign-in are unaffected. Accounts that already
   enrolled a TOTP credential fail closed while the key is unusable: their codes
@@ -50,7 +50,7 @@ Authenticator apps and recovery codes**, or `/settings/security` directly.
    RFC 6238: 6 digits, 30-second period, SHA-1, with one step of clock skew.
 2. **Confirm a live code.** Nothing is stored until a current code proves the
    proposed secret, so a mistyped secret cannot lock the member out.
-3. **Save the recovery codes.** On the first successful enrolment — the first
+3. **Save the recovery codes.** On the first successful enrollment — the first
    authenticator app or the first passkey — the board shows ten single-use
    codes, grouped `xxxx-xxxx-xxxx-xxxx`; they are shown exactly once and only
    hashes are stored.
@@ -76,7 +76,7 @@ Wrong codes, wrong recovery codes and unknown factors all return the same
 message, so a stranger with the password learns nothing about which part
 failed. Five failed proofs within fifteen minutes lock the challenge for
 fifteen minutes; the counter is keyed per IP and account and is separate from
-the password-login throttle. Enrolment confirmation has its own five-attempt
+the password-login throttle. Enrollment confirmation has its own five-attempt
 throttle.
 
 ## Recovery
@@ -109,7 +109,7 @@ AdminCP → **Security** (super admins) sets **Two-step verification**:
 The policy is evaluated at sign-in and again on every staff surface. An
 unenrolled staffer who signs in is sent to `/settings/security` with a prompt
 rather than refused or logged out, is kept off ModCP and AdminCP routes until
-they enrol, and sees a reminder banner on every page. Enrolment is account-wide:
+they enroll, and sees a reminder banner on every page. Enrollment is account-wide:
 once a credential exists, every later sign-in for that account goes through the
 challenge. With the policy off it is a no-op for everyone.
 
@@ -158,7 +158,7 @@ the actor's own account (a hijacked super session must not strip its own second
 factor), and requires a recent factor proof. It clears every credential and
 recovery code in one transaction and bumps the account's `mfa_epoch`, so every
 session minted before the reset is signed out on its next request — a stolen
-cookie cannot survive the reset and enrol its own factor. The account returns
+cookie cannot survive the reset and enroll its own factor. The account returns
 to the unenrolled state, so any staff enforcement applies to it again
 immediately. Every reset is written to the mod log as `mfa_reset`, naming the
 actor and the target username, and appears on AdminCP → Mod log.
@@ -171,7 +171,7 @@ State-changing requests carry the board CSRF token.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/settings/security` | credentials, passkeys, recovery-code regeneration |
-| POST | `/settings/security/enroll` | start TOTP enrolment (step-up if a factor exists) |
+| POST | `/settings/security/enroll` | start TOTP enrollment (step-up if a factor exists) |
 | GET | `/settings/security/enroll` | show the pending secret and `otpauth://` link |
 | POST | `/settings/security/enroll/confirm` | confirm a live code and store the credential |
 | GET, POST | `/settings/security/stepup` | prove a factor for recent authentication |
@@ -185,7 +185,7 @@ State-changing requests carry the board CSRF token.
 
 ## Checking a board
 
-`scripts/mfatest.py` exercises enrolment, sign-in, recovery, step-up,
+`scripts/mfatest.py` exercises enrollment, sign-in, recovery, step-up,
 enforcement, reset and passkeys over HTTP against the disposable test board and
 asserts the stored truth (encrypted secrets, hashed recovery codes). Run it
 through `python3 scripts/runtests.py mfatest`, or

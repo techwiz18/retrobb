@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TOTP enrolment, recovery codes and passkeys (tickets #52/#57, spec #49).
+"""TOTP enrollment, recovery codes and passkeys (tickets #52/#57, spec #49).
 
 Drives the member-facing security page over real HTTP against the disposable
 board, then asserts the stored truth in the database: the credential row only
@@ -13,7 +13,7 @@ Passkeys are exercised with a software P-256 authenticator that signs the real
 challenge (ES256, ASN.1 DER). It prefers Python's `cryptography` package and
 falls back to the `openssl` CLI when that is absent; one of the two must be
 installed. A dedicated probe member is registered and removed; seeded fixtures
-never enrol.
+never enroll.
 """
 import base64
 import hashlib
@@ -166,7 +166,7 @@ def normalize(code):
 
 
 def enroll(op, label='Test phone'):
-    """Start enrolment; return the proposed secret from the page."""
+    """Start enrollment; return the proposed secret from the page."""
     _, _, page = get(op, '/settings/security')
     _, page = post(op, '/settings/security/enroll', {'csrf': csrf(page), 'label': label})
     m = re.search(r'id="totp-secret">([A-Z2-7]+)<', page)
@@ -566,7 +566,7 @@ BOARD_URL_PREV = board_url()
 cleanup()
 POLICY_PREV = policy()
 try:
-    # --- login-only page + enrolment surface -------------------------------
+    # --- login-only page + enrollment surface -------------------------------
     guest = session()
     _, url, _ = get(guest, '/settings/security')
     check('security page is login-only', '/login' in url and 'settings' in url, url)
@@ -584,8 +584,8 @@ try:
     check('security page renders for a member', status == 200 and 'Add authenticator app' in page)
 
     secret, page = enroll(probe)
-    check('enrolment shows a base32 secret', bool(re.fullmatch(r'[A-Z2-7]{16,64}', secret)), secret[:8])
-    check('enrolment shows an otpauth URI', 'otpauth://totp/' in page)
+    check('enrollment shows a base32 secret', bool(re.fullmatch(r'[A-Z2-7]{16,64}', secret)), secret[:8])
+    check('enrollment shows an otpauth URI', 'otpauth://totp/' in page)
     check('otpauth URI carries the proposed secret', secret in urllib.parse.unquote(page))
     check('no credential row before a code is confirmed', count('mfa_credentials') == '0')
 
@@ -642,19 +642,19 @@ try:
     dump = sql('SELECT code_hash, IFNULL(used_at, "") FROM mfa_recovery_codes WHERE user_id=%s' % probe_id())
     check('no plaintext recovery code is persisted', not any(c in dump for c in codes))
 
-    # --- the secret appears only in the enrolment flow ---------------------
+    # --- the secret appears only in the enrollment flow ---------------------
     _, _, page = get(probe, '/settings/security')
     check('secret is not shown on later page loads', secret not in page)
     check('otpauth URI is not shown on later page loads', 'otpauth://' not in page)
     check('recovery codes are not shown on later page loads', 'recovery-codes' not in page)
     check('the enrolled credential is listed', 'Test phone' in page)
 
-    # --- adding another credential reuses enrolment ------------------------
+    # --- adding another credential reuses enrollment ------------------------
     reset_step('Test phone')
     _, loc, _ = step_up(probe, {'code': totp(secret)})
     check('a second credential can be added after step-up', loc.endswith('/settings/security'), loc)
     secret2, page = enroll(probe, 'Backup app')
-    check('a second enrolment gets a fresh secret', secret2 and secret2 != secret)
+    check('a second enrollment gets a fresh secret', secret2 and secret2 != secret)
     check('second credential is not stored before confirmation', count('mfa_credentials') == '1')
     for _ in range(5):
         confirm(probe, totp(secret2, offset=10))
@@ -755,7 +755,7 @@ try:
     check('probe has two credentials before the step-up checks', len(creds) == 2, creds)
     phone = creds[0][0] if creds else '0'
 
-    # The step-up before the second enrolment is stale now. Shorten the window
+    # The step-up before the second enrollment is stale now. Shorten the window
     # through the test seam so every protected action must refuse itself.
     set_stepup('1')
     try:
@@ -935,7 +935,7 @@ try:
     # Admins policy.
     set_policy('admins')
     probe_admin, url, page = sign_in(ADMIN_PROBE)
-    check('an unenrolled admin is sent to enrolment at sign-in',
+    check('an unenrolled admin is sent to enrollment at sign-in',
           url.endswith('/settings/security') and 'Add authenticator app' in page, url)
     status, loc, _ = get_noredirect(probe_admin, '/admin')
     check('an unenrolled admin cannot reach the AdminCP',
@@ -976,7 +976,7 @@ try:
     status, _, home = get_noredirect(mod_sess, '/')
     check('an unenrolled mod sees the banner on a normal page', BANNER in home)
     probe_mod, url, _ = sign_in(MOD_PROBE)
-    check('an unenrolled mod is sent to enrolment at sign-in',
+    check('an unenrolled mod is sent to enrollment at sign-in',
           url.endswith('/settings/security'), url)
     status, loc, _ = get_noredirect(probe_mod, '/mod')
     check('an unenrolled mod cannot reach the ModCP',
@@ -1012,7 +1012,7 @@ try:
     confirm(target_op, totp(secret_t))
     target_id = uid(RESET_TARGET)
     admin_id = uid(ADMIN_PROBE)
-    check('reset target enrols a credential and codes',
+    check('reset target enrolls a credential and codes',
           count_for(RESET_TARGET, 'mfa_credentials') == '1'
           and count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
 
@@ -1045,13 +1045,13 @@ try:
     status, _, logpage = get_noredirect(probe_admin, '/admin/modlog')
     check('the modlog page shows the reset', 'mfa_reset' in logpage and RESET_TARGET in logpage)
 
-    # Re-enrol: the remaining refusals must have something to protect. The
+    # Re-enroll: the remaining refusals must have something to protect. The
     # reset evicted the target's session too, so the password signs in again
     # (the account is unenrolled, so no factor is asked for).
     target_op, _, _ = sign_in(RESET_TARGET)
     secret_t, _ = enroll(target_op)
     confirm(target_op, totp(secret_t))
-    check('the target re-enrols for the refusal checks',
+    check('the target re-enrolls for the refusal checks',
           count_for(RESET_TARGET, 'mfa_credentials') == '1'
           and count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
 
@@ -1112,11 +1112,11 @@ try:
     check('the reset evicts the target live session',
           'Log out' not in home and 'log in again' in home.lower(), home[:160])
     status, loc, _ = get_noredirect(live, '/settings/security')
-    check('the evicted session cannot reach the enrolment page',
+    check('the evicted session cannot reach the enrollment page',
           status == 302 and '/login' in loc, loc)
     set_policy('admins')
     _, url, page = sign_in(EPOCH_PROBE)
-    check('the reset target is unenrolled and forced to enrol under policy',
+    check('the reset target is unenrolled and forced to enroll under policy',
           url.endswith('/settings/security') and 'Add authenticator app' in page, url)
     set_policy('off')
 
@@ -1168,7 +1168,7 @@ try:
     status, loc, _ = step_up(shared, {'code': totp(secret_sh, offset=1)})
     check('the shared-browser probe steps up', loc.endswith('/settings/security'), loc)
     secret_half, page = enroll(shared, 'Pending app')
-    check('A starts a half-finished enrolment',
+    check('A starts a half-finished enrollment',
           bool(secret_half) and secret_half in page)
     _, _, pkpage = get(shared, '/settings/security/passkey/new')
     shared_opts = passkey_options(pkpage)
@@ -1192,7 +1192,7 @@ try:
           'recovery-codes' not in page and 'Save these recovery codes' not in page,
           page[:160])
     status, loc, page = get_noredirect(shared, '/settings/security/enroll')
-    check("a previous account's half-finished enrolment cannot be resumed",
+    check("a previous account's half-finished enrollment cannot be resumed",
           loc.endswith('/settings/security') and secret_half not in page, loc)
 
     auth_b = SoftwareAuthenticator(rp_id, origin)
@@ -1257,7 +1257,7 @@ try:
           len(rows) == 1 and rows[0][1] == b64u(auth.cred_id) and rows[0][2] == '0', rows)
     check('the passkey stores a public key (not a secret)',
           len(rows) == 1 and len(rows[0][3]) > 40, rows)
-    check('a first passkey enrolment mints ten recovery codes',
+    check('a first passkey enrollment mints ten recovery codes',
           count_for(PASSKEY_PROBE, 'mfa_recovery_codes') == '10')
     _, _, page = get(pk_user, '/settings/security')
     m = re.search(r'id="recovery-codes"[^>]*>(.*?)</textarea>', page, re.S)
@@ -1278,16 +1278,16 @@ try:
           'recovery-codes' not in page)
     check('the passkey is listed on the security page', 'Test passkey' in page)
 
-    # A missing app key refuses passkey enrolment as well as TOTP (spec #49).
+    # A missing app key refuses passkey enrollment as well as TOTP (spec #49).
     cfg_path = os.path.join(ROOT, 'storage', 'test-config.php')
     with open(cfg_path) as fh:
         cfg_orig = fh.read()
     try:
         with open(cfg_path, 'w') as fh:
             fh.write(re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", cfg_orig))
-        time.sleep(4)  # opcache revalidates config.php on a timer (2s + file update protection)
+        time.sleep(1)  # opcache is disabled for the test board; one beat for the write
         status, loc, _ = get_noredirect(pk_user, '/settings/security/passkey/new')
-        check('passkey enrolment is refused without an app key',
+        check('passkey enrollment is refused without an app key',
               status == 302 and loc.endswith('/settings/security'), loc)
         _, _, sec = get(pk_user, '/settings/security')
         check('the passkey refusal explains the missing app key',
@@ -1300,7 +1300,7 @@ try:
     finally:
         with open(cfg_path, 'w') as fh:
             fh.write(cfg_orig)
-        time.sleep(4)
+        time.sleep(1)
 
     # A passkey-only account goes through the same gate, passkey first.
     logout(pk_user)
@@ -1431,12 +1431,12 @@ try:
           loc.endswith('/alerts'), loc)
     logout(op)
 
-    # A passkey counts as enrolment for staff policy, and a passkey-only
+    # A passkey counts as enrollment for staff policy, and a passkey-only
     # account needs a recent proof to remove it.
     set_policy('admins')
     only = make_user(PASSKEY_ONLY, 'admin', 1)
     status, loc, _ = get_noredirect(only, '/admin')
-    check('an unenrolled admin without a factor is sent to enrolment',
+    check('an unenrolled admin without a factor is sent to enrollment',
           status == 302 and loc.endswith('/settings/security'), loc)
     auth_only = SoftwareAuthenticator(rp_id, origin)
     AUTHENTICATORS.append(auth_only)
@@ -1445,7 +1445,7 @@ try:
           status == 302 and loc.endswith('/settings/security')
           and len(passkey_rows(PASSKEY_ONLY)) == 1, loc)
     status, _, dash = get_noredirect(only, '/admin')
-    check('a passkey counts as enrolment for the staff policy',
+    check('a passkey counts as enrollment for the staff policy',
           status == 200 and 'Dashboard' in dash, status)
     set_policy('off')
     only_id = passkey_rows(PASSKEY_ONLY)[0][0]

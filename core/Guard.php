@@ -76,7 +76,7 @@ final class Guard
     }
 
     /**
-     * Staff under an MFA policy who have not enrolled are sent to enrolment,
+     * Staff under an MFA policy who have not enrolled are sent to enrollment,
      * not refused: the role check already passed, so this is a prompt (spec
      * #49). With the policy off it is a no-op for everyone.
      */

@@ -63,5 +63,5 @@
   <button class="btn" type="submit">Add authenticator app</button>
 </form>
 <?php else: ?>
-<div class="flash-error">MFA enrolment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.</div>
+<div class="flash-error">MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.</div>
 <?php endif; ?>
