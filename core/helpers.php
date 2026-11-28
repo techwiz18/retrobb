@@ -261,57 +261,25 @@ function canonical_host_exempt(): bool
  * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
  * only speak for the protocol when its direct peer is on the configured
  * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
- * header changes nothing, exactly like the direct check it replaces.
+ * header changes nothing, exactly like the direct check it replaces. Uses
+ * the same strict parser as the canonical-host exemption: one malformed
+ * entry invalidates the whole list, for every consumer.
  */
 function request_is_https(): bool
 {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
         return true;
     }
-    $proxies = getenv('RETROBB_TRUSTED_PROXY_IPS');
-    if ($proxies === false) {
-        $proxies = (string) config_value('trusted_proxy_ips', '');
-    }
-    $peer = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
     $proto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
-    if ($peer === '' || $proto !== 'https' || trim((string) $proxies) === '') {
+    $ranges = $proto === 'https' ? proxy_ranges() : null;
+    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if (!$ranges || $peer === false) {
         return false;
     }
-    $peerBin = @inet_pton($peer);
-    if ($peerBin === false) {
-        return false;
-    }
-    foreach (explode(',', (string) $proxies) as $entry) {
-        $entry = trim($entry);
-        if ($entry === '') {
-            continue;
+    foreach ($ranges as [$net, $bits]) {
+        if (proxy_range_matches($net, $peer, $bits)) {
+            return true;
         }
-        $parts = explode('/', $entry, 2);
-        $netBin = @inet_pton($parts[0]);
-        if ($netBin === false || strlen($netBin) !== strlen($peerBin)) {
-            continue;
-        }
-        $max = strlen($netBin) * 8;
-        if (count($parts) === 2 && !preg_match('/^\d{1,3}$/', $parts[1])) {
-            // Malformed prefix length: trust nothing from this entry.
-            continue;
-        }
-        $bits = count($parts) === 2 ? (int) $parts[1] : $max;
-        if ($bits < 0 || $bits > $max) {
-            continue;
-        }
-        $bytes = intdiv($bits, 8);
-        if ($bytes > 0 && substr($peerBin, 0, $bytes) !== substr($netBin, 0, $bytes)) {
-            continue;
-        }
-        $rem = $bits % 8;
-        if ($rem > 0) {
-            $mask = (0xFF << (8 - $rem)) & 0xFF;
-            if ((ord($peerBin[$bytes]) & $mask) !== (ord($netBin[$bytes]) & $mask)) {
-                continue;
-            }
-        }
-        return true;
     }
     return false;
 }
