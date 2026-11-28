@@ -7,6 +7,8 @@ storage/installed.lock
 storage/test-config.php
 storage/test.env
 storage/last-failure/
+storage/sessions/*
+!storage/sessions/.gitkeep
 # Generated/temporarily moved by scripts/installcheck.py.
 storage/test-install-config.php
 storage/*.installcheck-bak

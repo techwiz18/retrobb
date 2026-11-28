@@ -45,6 +45,8 @@ tracks what's left. Known gaps:
   (a 760px layout — still improving, see [#1](https://github.com/techwiz18/retrobb/issues/1))
 - Alerts, mentions, reactions, and private messages (with drafts, trash,
   and reply threading) — every one toggleable board-wide in AdminCP → Features
+- Opt-in **Remember me** (30 days, sliding) for your own device; ordinary
+  sessions keep their configured idle and absolute limits
 - Real "new post" markers: per-user read tracking, not just recent activity
 - Search across titles and bodies; importers from phpBB and SMF
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
@@ -138,6 +140,15 @@ MyBB is not supported yet; say so in
 covers the basics, but responsiveness is still being worked on — topic titles
 can run too wide on narrow screens
 ([#1](https://github.com/techwiz18/retrobb/issues/1)).
+
+**Will members stay signed in?** Ordinary sessions last the configured idle
+window (30 minutes by default) and never longer than the absolute limit
+(7 days). Ticking **Remember me** keeps that one browser signed in for 30 days
+of activity, reissuing the cookie on each visit; the box is unchecked by
+default, so a shared computer is never remembered by accident. Signing out,
+changing the password, resetting it by email, or being banned revokes the
+remembered browsers. Reuse of a rotated cookie revokes them all. Sessions live
+in `storage/sessions`, so keep `storage/` writable by the web server.
 
 **How do I update?** Back up first (database dump + a copy of `config.php`),
 then delete everything **except** `config.php`, `storage/`, `plugins/`, and

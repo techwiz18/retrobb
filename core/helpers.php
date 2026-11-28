@@ -123,6 +123,65 @@ function config_value(string $key, mixed $default = null): mixed
 }
 
 /**
+ * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
+ * only speak for the protocol when its direct peer is on the configured
+ * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
+ * header changes nothing, exactly like the direct check it replaces.
+ */
+function request_is_https(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        return true;
+    }
+    $proxies = getenv('RETROBB_TRUSTED_PROXY_IPS');
+    if ($proxies === false) {
+        $proxies = (string) config_value('trusted_proxy_ips', '');
+    }
+    $peer = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $proto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+    if ($peer === '' || $proto !== 'https' || trim((string) $proxies) === '') {
+        return false;
+    }
+    $peerBin = @inet_pton($peer);
+    if ($peerBin === false) {
+        return false;
+    }
+    foreach (explode(',', (string) $proxies) as $entry) {
+        $entry = trim($entry);
+        if ($entry === '') {
+            continue;
+        }
+        $parts = explode('/', $entry, 2);
+        $netBin = @inet_pton($parts[0]);
+        if ($netBin === false || strlen($netBin) !== strlen($peerBin)) {
+            continue;
+        }
+        $max = strlen($netBin) * 8;
+        if (count($parts) === 2 && !preg_match('/^\d{1,3}$/', $parts[1])) {
+            // Malformed prefix length: trust nothing from this entry.
+            continue;
+        }
+        $bits = count($parts) === 2 ? (int) $parts[1] : $max;
+        if ($bits < 0 || $bits > $max) {
+            continue;
+        }
+        $bytes = intdiv($bits, 8);
+        if ($bytes > 0 && substr($peerBin, 0, $bytes) !== substr($netBin, 0, $bytes)) {
+            continue;
+        }
+        $rem = $bits % 8;
+        if ($rem > 0) {
+            $mask = (0xFF << (8 - $rem)) & 0xFF;
+            if ((ord($peerBin[$bytes]) & $mask) !== (ord($netBin[$bytes]) & $mask)) {
+                continue;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
  * True when the request already addresses the canonical URL. Compares
  * base-relative paths (subpath deploys) and ignores pagination suffixes,
  * so both /topic/x and /forum/topic/x match without redirect loops. The
