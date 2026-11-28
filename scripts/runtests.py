@@ -30,10 +30,12 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 # Order is incidental — suites are self-contained (they seed/discover ids and
 # clean up shared state) so they pass in any order.
 #
-# Deliberately NOT here: upgradetest (needs the published release zips, so it
-# is invoked explicitly), installflow (drives the web installer against its own
+# Deliberately NOT here: installflow (drives the web installer against its own
 # empty DBs/board, not this fixture), avatartest (needs an image-capable PHP —
 # the dev image has no GD), and v2test (superseded by v22test/v23test).
+# upgradetest is here because it is cheap with cached zips and it was silently
+# broken by settings added after #12: run it in every gate. With no zips and no
+# network it prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
 SUITES = [
     'smoke',
     'hygienecheck',
@@ -65,6 +67,7 @@ SUITES = [
     'bincheck',
     'subpathcheck',
     'guardcheck',
+    'upgradetest',
 ]
 
 

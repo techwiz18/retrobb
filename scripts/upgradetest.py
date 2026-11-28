@@ -43,9 +43,10 @@ TAGS_FILE = os.path.join(SCRIPT_DIR, 'upgrade-tags.txt')
 CACHE = os.path.join(ROOT, 'storage', 'upgrade-cache')
 ZIPS = os.path.join(CACHE, 'zips')
 WORK = os.path.join(CACHE, 'work')
-NS = os.environ.get('RETROBB_UPGRADE_NS', '57')
+NS = os.environ.get('RETROBB_UPGRADE_NS', os.environ.get('RETROBB_TEST_NS', '57'))
+UID_GID = '%d:%d' % (os.getuid(), os.getgid())
 NAME = 'retrobb-upgrade-%s' % NS
-PORT = int(os.environ.get('RETROBB_UPGRADE_PORT', str(8100 + int(NS))))
+PORT = int(os.environ.get('RETROBB_UPGRADE_PORT', str(8400 + int(NS))))
 BASE = 'http://localhost:%d' % PORT
 STRICT = os.environ.get('RETROBB_UPGRADE_STRICT') == '1'
 REPO = 'techwiz18/retrobb'
@@ -53,7 +54,7 @@ REPO = 'techwiz18/retrobb'
 # storage/ are the operator's and are kept, not replaced.
 APP_DIRS = ['public', 'core', 'controllers', 'models', 'views', 'migrations', 'plugins', 'bin']
 APP_FILES = ['config.example.php', '.htaccess', 'index.php', 'LICENSE']
-TABLES = ['users', 'categories', 'forums', 'topics', 'posts', 'settings']
+TABLES = ['users', 'categories', 'forums', 'topics', 'posts']
 
 
 def sh(*args):
@@ -286,7 +287,14 @@ def run_tag(tag, idx, defaults):
             return
         note('%s: using %s (%s)' % (tag, zpath, how))
 
-        shutil.rmtree(app, ignore_errors=True)
+        if os.path.exists(app):
+            shutil.rmtree(app, ignore_errors=True)
+        if os.path.exists(app):
+            # A previous run's containers wrote as root (storage/sessions);
+            # clear those entries as root so the unpack can start clean.
+            sh('docker', 'run', '--rm', '-v', app + ':/w', '--entrypoint', 'sh',
+               'retrobb-php', '-c', 'rm -rf /w/* /w/.[!.]* /w/..?*')
+            shutil.rmtree(app, ignore_errors=True)
         os.makedirs(app)
         r = sh('unzip', '-q', zpath, '-d', app)
         if not check('%s: release zip unpacks' % tag,
@@ -297,7 +305,7 @@ def run_tag(tag, idx, defaults):
         new_db(db)
         write_config(cfg, db)
 
-        r = sh('docker', 'run', '--rm', '-v', app + ':/app', '-v', cfg + ':/app/config.php',
+        r = sh('docker', 'run', '--rm', '-u', UID_GID, '-v', app + ':/app', '-v', cfg + ':/app/config.php',
                '-w', '/app', '--network', 'retrobb-net', 'retrobb-php',
                'php', 'bin/migrate.php', '--seed')
         if not check('%s: old release migrates and seeds its board' % tag,
@@ -323,12 +331,12 @@ def run_tag(tag, idx, defaults):
                 expected_new[key] = value
 
         install_current(app)
-        r1 = sh('docker', 'run', '--rm', '-v', app + ':/app', '-v', cfg + ':/app/config.php',
+        r1 = sh('docker', 'run', '--rm', '-u', UID_GID, '-v', app + ':/app', '-v', cfg + ':/app/config.php',
                 '-w', '/app', '--network', 'retrobb-net', 'retrobb-php', 'php', 'bin/migrate.php')
         if not check('%s: current migrator upgrades the old board' % tag,
                      r1.returncode == 0 and 'Migrations done.' in r1.stdout, tail(r1)):
             return
-        r2 = sh('docker', 'run', '--rm', '-v', app + ':/app', '-v', cfg + ':/app/config.php',
+        r2 = sh('docker', 'run', '--rm', '-u', UID_GID, '-v', app + ':/app', '-v', cfg + ':/app/config.php',
                 '-w', '/app', '--network', 'retrobb-net', 'retrobb-php', 'php', 'bin/migrate.php')
         check('%s: current migrator re-runs safely on the upgraded board' % tag,
               r2.returncode == 0 and 'Migrations done.' in r2.stdout, tail(r2))
@@ -339,6 +347,11 @@ def run_tag(tag, idx, defaults):
             check('%s: %s row count unchanged' % (tag, table),
                   after['counts'][table] == before['counts'][table],
                   'before=%s after=%s' % (before['counts'][table], after['counts'][table]))
+        # Settings are insert-only: new releases add keys, so the count grows
+        # by design. No existing row may disappear or be overwritten.
+        check('%s: no setting row disappeared' % tag,
+              set(before['settings']) <= set(after['settings']),
+              'missing: %s' % sorted(set(before['settings']) - set(after['settings'])))
         for row in ('user', 'admin', 'topic', 'post'):
             check('%s: %s row byte-identical' % (tag, row), after[row] == before[row],
                   'before=%r after=%r' % (before[row], after[row]))
@@ -355,7 +368,7 @@ def run_tag(tag, idx, defaults):
 
         # --- behaviour ------------------------------------------------------
         sh('docker', 'rm', '-f', NAME)
-        started = sh('docker', 'run', '-d', '--rm', '--name', NAME, '-p', '%d:8000' % PORT,
+        started = sh('docker', 'run', '-d', '--rm', '-u', UID_GID, '--name', NAME, '-p', '%d:8000' % PORT,
                      '-v', app + ':/app', '-v', cfg + ':/app/config.php', '-w', '/app',
                      '--network', 'retrobb-net', 'retrobb-php',
                      'php', '-S', '0.0.0.0:8000', '-t', 'public', 'public/router.php')
