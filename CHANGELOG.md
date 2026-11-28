@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 ### Added
+- AdminCP Maintenance area (issue #16): database updates and the renamed
+  **Rebuild post/PM HTML** tool moved off the dashboard onto `/admin/maintenance`
+  (super-only, one dashboard card). The rebuild is on demand (after a renderer
+  or formatter change), adds a write-free **Preview**, runs a full render rather
+  than the old suspicious-row repair, and resumes in bounded batches with
+  "run again to continue".
 - `page_users` action (issue #23): fires once per page render, after the
   page's collections load and before the view, with the page context
   (`home`, `forum`, `topic`, `members`, `search`, `messages`) and the

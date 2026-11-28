@@ -143,7 +143,7 @@ can run too wide on narrow screens
 then delete everything **except** `config.php`, `storage/`, `plugins/`, and
 `public/avatars/` — your plugins, uploaded avatars, and stored data live in
 those. Upload the new release over what remains, then update the database:
-one click in AdminCP → Dashboard (“Database updates”), or `php bin/migrate.php`
+one click in AdminCP → Maintenance (“Database updates”), or `php bin/migrate.php`
 over SSH. Your posts, users, and settings stay put: migrations only ever add,
 and the settings seeder never overwrites. The full backup, verification and
 rollback sequence is in [Upgrading an existing board](docs/ops/upgrade.md).
