@@ -70,7 +70,10 @@ class UsersAdminController
     {
         Guard::requireAdmin();
         Guard::csrf('/admin');
-        \RetroBB\Models\Moderation::unban($banId, (int) Auth::user()['id'], (string) ($_POST['reason'] ?? ''));
+        $unbannedId = \RetroBB\Models\Moderation::unban($banId, (int) Auth::user()['id'], (string) ($_POST['reason'] ?? ''));
+        if ($unbannedId < 0) {
+            Guard::flashThenReturn('/admin/bans', 'Only super admins can lift staff bans.');
+        }
         redirect('/admin/bans');
     }
 }

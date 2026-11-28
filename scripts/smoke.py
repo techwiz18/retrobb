@@ -13,6 +13,9 @@ op.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
     {'csrf': m.group(1), 'login': 'admin', 'password': 'admin123', 'next': '/'}).encode()))
 admin = op.open(base + '/admin').read().decode()
 check('admin page renders AdminCP + Settings', 'AdminCP' in admin and 'Settings' in admin)
+resp = op.open(base + '/')
+check('X-Powered-By is not exposed', resp.headers.get('X-Powered-By') is None,
+      resp.headers.get('X-Powered-By'))
 
 class NoRedir(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, hdrs, newurl):
@@ -50,6 +53,15 @@ try:
     check('canonical slug redirects', False, 'no redirect')
 except urllib.error.HTTPError as e:
     check('canonical slug redirects', e.code == 301, '%s -> %s' % (e.code, e.headers.get('Location')))
+
+# Numeric public segments are missing records, not a type error (issue #13 L1).
+for path in ['/forum/123', '/topic/123', '/members/123']:
+    try:
+        op2.open(base + path)
+        code = 200
+    except urllib.error.HTTPError as e:
+        code = e.code
+    check('numeric slug 404s: ' + path, code == 404, code)
 
 html2 = op.open(base + tpath).read().decode()
 m2 = re.search(r'name="csrf" value="([^"]+)"', html2)

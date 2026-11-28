@@ -138,12 +138,21 @@ def refused(html):
     return ('session expired' in text and '<nav' in html and 'class="footer"' in html
             and 'csrf mismatch' not in text)
 
+def post_noredir(op, path, fields):
+    data = urllib.parse.urlencode(fields, doseq=True).encode()
+    try:
+        r = op.open(urllib.request.Request(base + path, data=data))
+        return r.status, r.headers.get('Location') or ''
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location') or ''
+
 home = get(admin, '/')[2]
 fm = re.search(r'/forum/([a-z0-9\-]+)\.f(\d+)', home)
 fhtml = get(admin, '/forum/%s.f%s' % (fm.group(1), fm.group(2)))[2]
 tm = re.search(r'/topic/([a-z0-9\-]+)\.t(\d+)', fhtml)
 thtml = get(admin, '/topic/%s.t%s' % (tm.group(1), tm.group(2)))[2]
 pid = re.search(r'#p(\d+)', thtml).group(1)
+topic_path = '/topic/%s.t%s' % (tm.group(1), tm.group(2))
 
 code, body = stale(mod, '/pm/new', {'to': 'admin', 'subject': 'CSRF_PM_38', 'body': 'CSRF_PM_BODY_38'})
 check('pm csrf refusal shows chrome + message', refused(body), code)
@@ -165,6 +174,13 @@ check('login csrf refusal never echoes the password', 'admin123' not in body)
 code, body = stale(mod, '/members/3/warn', {'reason': 'CSRF_WARN_38'})
 check('moderation csrf refusal shows chrome + message', refused(body), code)
 check('moderation csrf refusal records nothing', 'CSRF_WARN_38' not in get(mod, '/members/dialup-dan.u3')[2])
+
+# A bearer token is a secret like a password: a stale-token retry must not echo it.
+bearer = 'ab' * 32
+code, body = stale(session(), '/reset-password',
+                   {'token': bearer, 'password': 'password123', 'password2': 'password123'})
+check('reset csrf refusal shows chrome + message', refused(body), code)
+check('reset csrf refusal hides the bearer token', bearer not in body)
 
 # 5. A guest sent to the login form comes back to where they were going.
 class NoRedir(urllib.request.HTTPRedirectHandler):
@@ -408,6 +424,13 @@ else:
         check('sessions live in a board-owned storage directory',
               out.split('|')[-1].rstrip('/').endswith('/storage/sessions'), out)
 
+        strict, _ = php('require "/app/core/helpers.php"; require "/app/core/Auth.php"; '
+                        r'\RetroBB\Core\Auth::startSession(true); '
+                        'echo ini_get("session.use_strict_mode"), "|", '
+                        'ini_get("session.use_only_cookies");')
+        check('session bootstrap enables strict mode and cookies-only',
+              strict == '1|1', strict)
+
         secure, _ = php('require "/app/core/helpers.php"; '
                         '$_SERVER["HTTPS"]="on"; $a=request_is_https(); '
                         '$_SERVER["HTTPS"]="off"; unset($_SERVER["HTTP_X_FORWARDED_PROTO"]); '
@@ -467,15 +490,28 @@ else:
         cjS2, opS2 = cookie_from(vS)
         check('a signed-out cookie cannot resume', not logged_in(opS2))
 
-        # Changing the password revokes every remembered browser.
+        # Changing the password revokes every remembered browser and every
+        # other ordinary session, while the acting browser stays signed in.
         clear_tokens(probe_id)
         cjP, opP = member_op()
         login_as(opP, PROBE, PROBE_PW, remember=True)
         vP = cookie(cjP, REMEMBER).value if cookie(cjP, REMEMBER) else ''
+        cjO, opO = member_op()
+        login_as(opO, PROBE, PROBE_PW)
+        check('second ordinary session starts logged in', logged_in(opO))
         post(opP, '/settings/profile', {
             'csrf': csrf(get(opP, '/settings/profile')[2]),
             'form': 'password', 'current': PROBE_PW,
             'new': 'remember-newpass', 'new2': 'remember-newpass'})
+        check('password change keeps the acting browser logged in', logged_in(opP))
+        check('password change logs out other ordinary sessions', not logged_in(opO))
+        opONR = urllib.request.build_opener(NoRedir, urllib.request.HTTPCookieProcessor(cjO))
+        code, loc = post_noredir(opONR, topic_path + '/reply',
+                                 {'csrf': 'stale', 'body': 'dead-session-reply-%d' % probe_id})
+        check('a session killed by a password change cannot post',
+              code in (302, 303) and '/login' in loc, '%s %s' % (code, loc))
+        check('the dead session wrote no post',
+              sql("SELECT COUNT(*) FROM posts WHERE body_bbcode='dead-session-reply-%d'" % probe_id) == '0')
         check('password change revokes every remembered browser', token_rows(probe_id) == 0)
         check('password change clears the local remember cookie',
               cookie(cjP, REMEMBER) is None)
@@ -488,6 +524,9 @@ else:
         cjRst, opRst = member_op()
         login_as(opRst, PROBE, 'remember-newpass', remember=True)
         vRst = cookie(cjRst, REMEMBER).value if cookie(cjRst, REMEMBER) else ''
+        cjRO, opRO = member_op()
+        login_as(opRO, PROBE, 'remember-newpass')
+        check('ordinary session before the reset starts logged in', logged_in(opRO))
         reset_tok, _ = php('require "/app/core/Db.php"; require "/app/models/PasswordReset.php"; '
                            'echo RetroBB\\Models\\PasswordReset::issue(%d);' % probe_id)
         check('reset flow setup: token issued', len(reset_tok) == 64)
@@ -497,10 +536,23 @@ else:
                                       'password': 'remember-resetpass',
                                       'password2': 'remember-resetpass'})
         check('password reset revokes every remembered browser', token_rows(probe_id) == 0)
+        check('password reset logs out other ordinary sessions', not logged_in(opRO))
         cjRst2, opRst2 = cookie_from(vRst)
         check('a cookie from before a password reset cannot resume', not logged_in(opRst2))
 
-        # A ban reaches remembered browsers too.
+        # An imported (phpBB-style) hash is upgraded at sign-in. The session
+        # fingerprint must follow the new stored hash, or the very next request
+        # reads a mismatch and signs the user straight back out.
+        legacy, _ = php('require "/app/core/helpers.php"; require "/app/core/Passwords.php"; '
+                        'echo RetroBB\\Core\\Passwords::phpassHash("remember-resetpass", "abcdefgh");')
+        sql("UPDATE users SET password_hash='%s', auth_scheme='phpbb' WHERE id=%d" % (legacy, probe_id))
+        cjI, opI = member_op()
+        login_as(opI, PROBE, 'remember-resetpass')
+        check('a legacy-hash sign-in survives the next request', logged_in(opI))
+
+        # A ban reaches remembered browsers too. The long-lived admin session
+        # can be swept by the 1-second GC windows above, so sign in again.
+        login(admin, 'admin', 'admin123')
         clear_tokens(probe_id)
         cjB, opB = member_op()
         login_as(opB, PROBE, 'remember-resetpass', remember=True)

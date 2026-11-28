@@ -50,6 +50,10 @@ class Auth
         if (is_dir($dir) && is_writable($dir)) {
             @ini_set('session.save_path', $dir);
         }
+        // Reject session ids the app did not mint, and never accept one from
+        // the URL. Both are PHP defaults on hardened hosts, not every host.
+        @ini_set('session.use_strict_mode', '1');
+        @ini_set('session.use_only_cookies', '1');
         // 0 disables the absolute limit: keep files until the app decides.
         @ini_set('session.gc_maxlifetime', (string) ($abs > 0 ? $abs : 2147483647));
     }
@@ -88,6 +92,7 @@ class Auth
         // Start both clocks here: validateSession() enforces them from now on.
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
+        $_SESSION['credential'] = self::credential($user);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -106,7 +111,7 @@ class Auth
         if ($forgetDevice) {
             \RetroBB\Models\RememberToken::revokePresented();
         }
-        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at']);
+        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential']);
         session_regenerate_id(true);
     }
 
@@ -157,7 +162,16 @@ class Auth
             $_SESSION['user']['username'] = $freshUser['username'];
             $_SESSION['user']['is_super'] = (int) ($freshUser['is_super'] ?? 0);
             $_SESSION['user']['super_known'] = array_key_exists('is_super', $freshUser);
+            if (array_key_exists('password_hash', $freshUser)) {
+                $_SESSION['credential'] = self::credential($freshUser);
+            }
         }
+    }
+
+    /** Fingerprint of the credential the session was minted with. */
+    private static function credential(array $user): string
+    {
+        return hash('sha256', (string) ($user['password_hash'] ?? ''));
     }
 
     /**
@@ -214,6 +228,17 @@ class Auth
         }
         if (!$fresh) {
             self::logout(true);
+            return;
+        }
+        // A password change or reset must evict every other ordinary session.
+        // Sessions minted before this fingerprint existed adopt it once, so an
+        // upgrade does not sign everyone out.
+        $credential = self::credential($fresh);
+        if (!isset($_SESSION['credential'])) {
+            $_SESSION['credential'] = $credential;
+        } elseif (!hash_equals($_SESSION['credential'], $credential)) {
+            self::logout(true);
+            $_SESSION['flash_error'] = 'Your password changed. Please log in again.';
             return;
         }
         $_SESSION['user']['username'] = $fresh['username'];
