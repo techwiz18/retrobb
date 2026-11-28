@@ -173,6 +173,9 @@ retrobb/
 use RetroBB\Core\Hooks;
 Hooks::add_action('footer', fn() => print('Hello from my plugin!'));
 Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
+// Batch-preload per-user data once per page (contexts: home, forum, topic,
+// members, search, messages) before the rows render:
+Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
 ```
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on

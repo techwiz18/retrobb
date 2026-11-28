@@ -455,6 +455,25 @@ function avatar_html(array $user, bool|string $size = 'post'): string
 }
 
 /**
+ * Page-level hook (issue #23): announce, once per page render, the user ids
+ * that page is about to display. Fires after the page's collections load and
+ * before the view, so listeners can batch-load before the first row renders.
+ * Contexts are a closed set: home, forum, topic, members, search, messages.
+ * Ids arrive as distinct positive integers (guest id 0 dropped, order
+ * unspecified); listeners are observers and must not change the response.
+ */
+function page_users(string $context, array $ids): void
+{
+    $clean = [];
+    foreach ($ids as $id) {
+        if ((int) $id > 0) {
+            $clean[(int) $id] = true;
+        }
+    }
+    \RetroBB\Core\Hooks::do_action('page_users', $context, array_keys($clean));
+}
+
+/**
  * Username output with the post_username_html filter applied everywhere
  * (issue #21 — was topic-only). $user needs user_id (or id) + username at
  * minimum; extra keys ride along as filter context. $link=false for plain

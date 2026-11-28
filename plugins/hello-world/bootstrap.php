@@ -45,6 +45,28 @@ Hooks::add_filter('post_body_html', function ($html) {
 // prefix settings, and deletes the plugin directory).
 // Hooks::add_action('plugin_uninstalled', function ($name) {});
 
+// #23 page_users: fires ONCE per page render — after boot and route
+// dispatch, once the page's data is loaded, and before the view renders
+// (register the listener in the normal bootstrap) — so per-row hooks below
+// can read a cache you fill here in one query instead of one per row.
+//   signature : do_action('page_users', string $context, int[] $userIds)
+//   contexts  : closed set — 'home', 'forum', 'topic', 'members', 'search',
+//               'messages' (new ones may be added later; switch with a default)
+//   ids       : distinct positive ints for the users this page displays
+//               (deduplicated, guest id 0 excluded, order unspecified);
+//   also fires with [] on pages with no users, and never on AdminCP/installer.
+// Hooks::add_action('page_users', function (string $context, array $ids) {
+//     if ($context !== 'topic') { return; }            // only topics need balances
+//     $GLOBALS['shop_balances'] = Shop::balancesFor($ids); // ONE query for the page
+// });
+// Hooks::add_filter('post_username_html', function ($html, $user) {
+//     $id = (int) ($user['user_id'] ?? $user['id'] ?? 0);
+//     // Missing entry = degrade gracefully (render without flair), never a
+//     // fallback query per row — future page types may not preload every id.
+//     $balance = $GLOBALS['shop_balances'][$id] ?? null;
+//     return $balance !== null ? $html . ' <b>⛃' . (int) $balance . '</b>' : $html;
+// });
+
 // #17 admin spots: link into the AdminCP nav + summary widgets on the
 // dashboard (partials emit their own <a> links / .dash-card blocks).
 // Hooks::add_template_hook('admin_nav', __DIR__ . '/views/adminlink.php');
