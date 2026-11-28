@@ -43,6 +43,6 @@ $logoUrl = board_logo_url();
 </form>
 <div style="max-width:560px;margin-top:14px">
   <b>Resets</b>
-  <p><?php foreach ($skins as $sk): ?><form method="post" action="<?= e(url('/admin/theme/reset/' . $sk)) ?>" style="display:inline;margin:0 8px 0 0"><?= \RetroBB\Core\Csrf::field() ?><button class="linkbtn" type="submit" onclick="return confirm('Reset <?= e($labels[$sk]) ?> to shipped colours and label?')">Reset <?= e($labels[$sk]) ?></button></form><?php endforeach; ?></p>
+  <p><?php foreach ($skins as $sk): ?><form method="post" action="<?= e(url('/admin/theme/reset/' . $sk)) ?>" style="display:inline;margin:0 8px 0 0"><?= \RetroBB\Core\Csrf::field() ?><button class="linkbtn" type="submit" onclick="return confirm('Reset this skin to shipped colours and label?')">Reset <?= e($labels[$sk]) ?></button></form><?php endforeach; ?></p>
   <form method="post" action="<?= e(url('/admin/theme/reset-all')) ?>"><?= \RetroBB\Core\Csrf::field() ?><button class="btn" type="submit" onclick="return confirm('Reset everything — colours, labels, and remove the logo?')">Reset everything to shipped</button></form>
 </div>

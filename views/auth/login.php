@@ -6,7 +6,7 @@
   <input type="hidden" name="next" value="<?= e($_GET['next'] ?? '/') ?>">
   <label>Username or email<br><input type="text" name="login" required></label><br><br>
   <label>Password<br><input type="password" name="password" required></label><br><br>
-  <label><input type="checkbox" name="remember" value="1" class="remember"> Remember me</label><br><br>
+  <label class="remember-label"><input type="checkbox" name="remember" value="1" class="remember"> Remember me</label><br><br>
   <button class="btn" type="submit">Log in</button>
   <p class="muted">No account? <a href="<?= e(url('/register')) ?>">Register</a> · <a href="<?= e(url('/forgot-password')) ?>">Forgot password?</a></p>
 </form>
