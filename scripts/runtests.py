@@ -54,6 +54,7 @@ SUITES = [
     'viewstrict',
     'rebuildcheck',
     'postbodycheck',
+    'emojicheck',
     'hostcheck',
     'installcheck',
     'bincheck',
