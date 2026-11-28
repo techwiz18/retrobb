@@ -1,4 +1,8 @@
 #!/bin/sh
 # helper: lint all php via docker (mount needs absolute path, so build it at runtime)
 ROOT="$(pwd)"
-docker run --rm -v "${ROOT}:/app" -w /app php:8.3-cli sh -c 'for f in $(find core models controllers bin public -name "*.php"); do php -l "$f" || exit 1; done'
+docker run --rm -v "${ROOT}:/app" -w /app php:8.3-cli sh -c 'for f in $(find core models controllers bin public -name "*.php"); do php -l "$f" || exit 1; done' || exit 1
+# The client bundle has no other syntax check; a typo here breaks the composer silently.
+if command -v node >/dev/null 2>&1; then
+    node --check public/assets/forum.js
+fi

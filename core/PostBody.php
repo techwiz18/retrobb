@@ -20,10 +20,18 @@ class PostBody
     }
 
     /** Stored HTML for display; legacy rows that predate a renderer fix are
-        re-rendered from their BBCode. */
+        re-rendered from their BBCode, and stored markup the renderer could
+        never produce is rebuilt (or escaped when there is no BBCode source)
+        so an old hostile row cannot execute on its first view. */
     public static function display(string $bbcode, string $html): string
     {
-        return BBCode::needsRepair($html) ? self::render($bbcode) : $html;
+        if (BBCode::needsRepair($html)) {
+            return self::render($bbcode);
+        }
+        if (HtmlRepair::looksSuspicious($html)) {
+            return trim($bbcode) !== '' ? self::render($bbcode) : e($html);
+        }
+        return $html;
     }
 
     /** Insert a post, writing both stored forms in one statement. */

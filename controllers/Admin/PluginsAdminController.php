@@ -18,30 +18,23 @@ class PluginsAdminController
         View::render('admin/plugins', ['plugins' => $this->pluginList(), 'pageTitle' => 'Plugins — AdminCP']);
     }
 
-    /** @return array{name,version,description,author,enabled}[] */
+    /** @return array{name:string,version:string,description:string,author:string,valid:bool,reason:string,enabled:int}[] */
     private function pluginList(): array
     {
         $states = \RetroBB\Core\Plugins::states();
+        $backfilled = \RetroBB\Core\Plugins::backfilled();
         $out = [];
-        foreach (glob(dirname(__DIR__, 2) . '/plugins/*', GLOB_ONLYDIR) ?: [] as $dir) {
-            $name = basename($dir);
-            $meta = ['version' => '', 'description' => '', 'author' => ''];
-            $json = @file_get_contents($dir . '/plugin.json');
-            if (is_string($json)) {
-                $decoded = json_decode($json, true);
-                if (is_array($decoded)) {
-                    $meta = array_merge($meta, $decoded);
-                }
-            }
+        foreach (\RetroBB\Core\Plugins::inventory() as $p) {
             $out[] = [
-                'name' => $name,
-                'version' => (string) ($meta['version'] ?? ''),
-                'description' => (string) ($meta['description'] ?? ''),
-                'author' => (string) ($meta['author'] ?? ''),
-                'enabled' => \RetroBB\Core\Plugins::isEnabled($name, $states) ? 1 : 0,
+                'name' => $p['name'],
+                'version' => $p['version'],
+                'description' => $p['description'],
+                'author' => $p['author'],
+                'valid' => $p['valid'],
+                'reason' => $p['reason'],
+                'enabled' => $p['valid'] && \RetroBB\Core\Plugins::isEnabled($p['name'], $states, $backfilled) ? 1 : 0,
             ];
         }
-        usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
         return $out;
     }
 
@@ -50,7 +43,16 @@ class PluginsAdminController
         Guard::requireSuper();
         Guard::csrf('/admin');
         $name = preg_replace('/[^A-Za-z0-9_-]/', '', $name);
-        if ($name === '' || !is_dir(dirname(__DIR__, 2) . '/plugins/' . $name)) {
+        $dir = dirname(__DIR__, 2) . '/plugins/' . $name;
+        if ($name === '' || !is_dir($dir)) {
+            redirect('/admin/plugins');
+        }
+        $info = \RetroBB\Core\Plugins::inspect($dir);
+        if (!$info['valid']) {
+            // An invalid identity can never be switched on; refuse and log it
+            // like any other state failure (issue #28).
+            $_SESSION['flash_error'] = 'Could not save plugin state. ' . $info['reason'];
+            error_log('RetroBB plugin toggle refused: ' . $info['reason']);
             redirect('/admin/plugins');
         }
         try {
@@ -77,12 +79,19 @@ class PluginsAdminController
         if ($name === '' || !is_dir($dir)) {
             redirect('/admin/plugins');
         }
+        $info = \RetroBB\Core\Plugins::inspect($dir);
         try {
-            // Disabled plugins never load their bootstrap, so fetch it through
-            // the shared accessor (require_once = no-op when already loaded) —
-            // otherwise the hook below would fire with no listener.
-            \RetroBB\Core\Plugins::loadOne($name);
-            \RetroBB\Core\Hooks::do_action('plugin_uninstalled', $name);
+            // An invalid copy was never loaded, so loading it here to fire a
+            // hook would execute the very code validation refused (audit
+            // Low 1). Remove its row, settings, records and files directly.
+            if ($info['valid']) {
+                // Disabled plugins never load their bootstrap, so fetch it
+                // through the shared accessor (require_once = no-op when
+                // already loaded) — otherwise the hook below would fire with
+                // no listener.
+                \RetroBB\Core\Plugins::loadOne($name);
+                \RetroBB\Core\Hooks::do_action('plugin_uninstalled', $name);
+            }
             $pdo = Db::pdo();
             $pdo->prepare('DELETE FROM plugins WHERE name=?')->execute([$name]);
             $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $name) . '.%';

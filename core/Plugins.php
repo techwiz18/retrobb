@@ -4,9 +4,83 @@ declare(strict_types=1);
 namespace RetroBB\Core;
 
 /** One owner for plugin lifecycle (issue #46): which plugins are enabled,
- *  loading them, and flipping the flag. */
+ *  loading them, and flipping the flag. Issue #28 adds the manifest identity
+ *  rule, default-off staging, and the one-time upgrade backfill. */
 class Plugins
 {
+    /** Internal regime marker: set once the backfill has run. Before it
+     *  exists a missing state row still means enabled (old boards). */
+    private const BACKFILL_KEY = 'plugins_backfill_done';
+
+    private static function root(): string
+    {
+        return dirname(__DIR__) . '/plugins';
+    }
+
+    /** One directory's verdict, shared by the loader and AdminCP. Validation
+     *  reads plugin.json only; it never includes code to decide validity.
+     *  @return array{name:string,dir:string,valid:bool,reason:string,version:string,description:string,author:string} */
+    public static function inspect(string $dir): array
+    {
+        $name = basename($dir);
+        $out = [
+            'name' => $name,
+            'dir' => $dir,
+            'valid' => false,
+            'reason' => '',
+            'version' => '',
+            'description' => '',
+            'author' => '',
+        ];
+        $manifest = $dir . '/plugin.json';
+        if (!is_file($manifest)) {
+            $out['reason'] = 'plugins/' . $name . ': plugin.json is missing.';
+            return $out;
+        }
+        $json = @file_get_contents($manifest);
+        if (!is_string($json)) {
+            $out['reason'] = 'plugins/' . $name . ': plugin.json is unreadable.';
+            return $out;
+        }
+        $data = json_decode($json);
+        if (!$data instanceof \stdClass) {
+            $out['reason'] = 'plugins/' . $name . ': plugin.json is not a JSON object.';
+            return $out;
+        }
+        foreach (['version', 'description', 'author'] as $field) {
+            $value = $data->$field ?? null;
+            $out[$field] = is_scalar($value) ? (string) $value : '';
+        }
+        $id = $data->id ?? null;
+        if (!is_string($id) || trim($id) === '') {
+            $out['reason'] = 'plugins/' . $name . ': plugin.json needs a non-empty string "id".';
+            return $out;
+        }
+        if ($id !== $name) {
+            $out['reason'] = 'plugins/' . $name . ': manifest id "' . $id
+                . '" does not match folder name "' . $name
+                . '"; rename the folder to "' . $id . '" or change the id to "' . $name . '".';
+            return $out;
+        }
+        if (!is_file($dir . '/bootstrap.php')) {
+            $out['reason'] = 'plugins/' . $name . ': bootstrap.php is missing.';
+            return $out;
+        }
+        $out['valid'] = true;
+        return $out;
+    }
+
+    /** Every plugin directory on disk, exactly once, sorted by folder name. */
+    public static function inventory(): array
+    {
+        $out = [];
+        foreach (glob(self::root() . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $out[] = self::inspect($dir);
+        }
+        usort($out, fn(array $a, array $b): int => strcmp($a['name'], $b['name']));
+        return $out;
+    }
+
     /** @return array<string,int> name => enabled; [] when the table is not
      *  there yet (installer), which reads as every plugin at its default. */
     public static function states(): array
@@ -22,52 +96,91 @@ class Plugins
         }
     }
 
-    /** Missing row = enabled: a new drop-in runs until an admin says otherwise. */
-    public static function isEnabled(string $name, ?array $states = null): bool
+    /** Whether the one-time upgrade backfill has recorded itself. Before it
+     *  exists a missing row means enabled, so old boards keep working. */
+    public static function backfilled(): bool
     {
-        return (($states ?? self::states())[$name] ?? 1) !== 0;
+        try {
+            $q = Db::pdo()->prepare('SELECT `value` FROM settings WHERE `key`=?');
+            $q->execute([self::BACKFILL_KEY]);
+            return (string) $q->fetchColumn() === '1';
+        } catch (\Throwable) {
+            return false; // db not migrated yet (installer)
+        }
+    }
+
+    /** Missing row = the regime default: enabled before the backfill marker,
+     *  disabled after it (new directories stage off). */
+    public static function isEnabled(string $name, ?array $states = null, ?bool $backfilled = null): bool
+    {
+        $default = ($backfilled ?? self::backfilled()) ? 0 : 1;
+        return (($states ?? self::states())[$name] ?? $default) !== 0;
     }
 
     /** Load one plugin's bootstrap regardless of its enabled state. Throws on
      *  failure, so the caller decides how loud that is. */
     public static function loadOne(string $name): void
     {
-        $boot = dirname(__DIR__) . '/plugins/' . $name . '/bootstrap.php';
+        $boot = self::root() . '/' . $name . '/bootstrap.php';
         if (is_file($boot)) {
             require_once $boot;
         }
     }
 
-    /** Flip the flag in one atomic write, returning the state afterwards. A
-     *  missing row is enabled, so the first toggle stores off; concurrent
-     *  toggles each flip the row instead of read-write-back a stale value. */
+    /** Flip the flag in one atomic write, returning the state afterwards. The
+     *  insert stores the flip of the effective default, so a first toggle under
+     *  either regime lands on the opposite state; concurrent toggles each flip
+     *  the row instead of read-write-back a stale value. */
     public static function toggle(string $name): bool
     {
         $pdo = Db::pdo();
-        $pdo->prepare('INSERT INTO plugins (name, enabled) VALUES (?, 0) ON DUPLICATE KEY UPDATE enabled = 1 - enabled')
-            ->execute([$name]);
+        $first = self::backfilled() ? 1 : 0;
+        $pdo->prepare('INSERT INTO plugins (name, enabled) VALUES (?, ?) ON DUPLICATE KEY UPDATE enabled = 1 - enabled')
+            ->execute([$name, $first]);
         $cur = $pdo->prepare('SELECT enabled FROM plugins WHERE name=?');
         $cur->execute([$name]);
         return (int) $cur->fetchColumn() !== 0;
     }
 
+    /** One-time upgrade shim (issue #28): every valid directory present while
+     *  the marker is absent counts as already installed, so it gets an enabled
+     *  row. Existing rows — including an admin's explicit off — are never
+     *  touched, and once the marker exists later directories stage off. */
+    public static function backfill(): void
+    {
+        if (self::backfilled()) {
+            return;
+        }
+        $pdo = Db::pdo();
+        $states = self::states();
+        $insert = $pdo->prepare('INSERT IGNORE INTO plugins (name, enabled) VALUES (?, 1)');
+        foreach (self::inventory() as $plugin) {
+            if ($plugin['valid'] && !isset($states[$plugin['name']])) {
+                $insert->execute([$plugin['name']]);
+            }
+        }
+        $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
+            ->execute([self::BACKFILL_KEY, '1']);
+    }
+
     public static function load(): void
     {
-        $dir = dirname(__DIR__) . '/plugins';
-        if (!is_dir($dir)) {
+        if (!is_dir(self::root())) {
             return;
         }
         $states = self::states();
-        foreach (glob($dir . '/*', GLOB_ONLYDIR) as $plugDir) {
-            $name = basename($plugDir);
-            if (!self::isEnabled($name, $states)) {
+        $backfilled = self::backfilled();
+        foreach (self::inventory() as $plugin) {
+            // Validate before the enabled check: a broken copy never loads,
+            // even when its stored flag says on.
+            if (!$plugin['valid'] || !self::isEnabled($plugin['name'], $states, $backfilled)) {
                 continue;
             }
             try {
-                self::loadOne($name);
+                self::loadOne($plugin['name']);
             } catch (\Throwable $t) {
                 // never let a plugin whitescreen the board
-                error_log("RetroBB plugin $name failed: " . $t->getMessage());
+                error_log('RetroBB plugin ' . $plugin['name'] . ' failed: ' . $t->getMessage());
             }
         }
     }

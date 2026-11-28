@@ -79,7 +79,8 @@ class Moderation
     }
 
     /** Lifts a ban by ban id, with an optional unban note for the modlog.
-     *  Returns the unbanned user id (0 when missing). */
+     *  Returns the unbanned user id, 0 when missing, or -1 when the target is
+     *  staff and the actor is not super (the same shield ban() applies). */
     public static function unban(int $banId, int $modId, string $note = ''): int
     {
         $st = Db::pdo()->prepare('SELECT * FROM bans WHERE id=?');
@@ -87,6 +88,10 @@ class Moderation
         $ban = $st->fetch();
         if (!$ban) {
             return 0;
+        }
+        [$target, $actorSuper] = self::staffContext((int) $ban['user_id'], $modId);
+        if (self::staffTargetRefused($target, $actorSuper)) {
+            return -1;
         }
         Db::pdo()->prepare('UPDATE bans SET lifted_at=? WHERE id=?')->execute([date('Y-m-d H:i:s'), $banId]);
         $detail = 'ban #' . $banId;

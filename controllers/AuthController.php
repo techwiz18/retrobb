@@ -136,6 +136,9 @@ class AuthController
             } catch (\Throwable) {
                 // Pre-011 tables: keep the legacy hash, it still verifies.
             }
+            // Auth::login() fingerprints the credential: use the stored row so
+            // a just-upgraded hash does not invalidate the fresh session.
+            $user = User::find((int) $user['id']) ?? $user;
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
@@ -146,13 +149,19 @@ class AuthController
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);
         Auth::login($user);
+        // Opt-in, after the full sign-in: registration and a pending
+        // second-factor challenge never reach this line with a token.
+        if (!empty($_POST['remember'])) {
+            \RetroBB\Models\RememberToken::issue((int) $user['id']);
+        }
         redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
     }
 
     public function logout(): void
     {
         Guard::csrf('/');
-        Auth::logout();
+        // Explicit sign-out forgets this browser, not just the session.
+        Auth::logout(true);
         redirect('/');
     }
 

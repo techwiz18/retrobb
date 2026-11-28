@@ -16,7 +16,7 @@
 <label><input type="checkbox" name="feature_avatars_upload" value="1" <?= ($map['feature_avatars_upload'] ?? '1') === '1' ? 'checked' : '' ?>> Avatar uploads</label><br>
 <label><input type="checkbox" name="feature_avatars_link" value="1" <?= ($map['feature_avatars_link'] ?? '1') === '1' ? 'checked' : '' ?>> Linked avatars (hotlinked URLs)</label><br><br>
 <div class="cat-row">Appearance</div>
-<label>Default skin<br><select name="default_skin"><option value="classic" <?= ($map['default_skin'] ?? 'classic') === 'classic' ? 'selected' : '' ?>>Classic</option><option value="midnight" <?= ($map['default_skin'] ?? '') === 'midnight' ? 'selected' : '' ?>>Midnight</option><option value="silver" <?= ($map['default_skin'] ?? '') === 'silver' ? 'selected' : '' ?>>Silver</option></select></label><br><br>
+<label>Default skin<br><select name="default_skin"><?php foreach (skin_labels() as $skId => $skLabel): ?><option value="<?= e($skId) ?>" <?= ($map['default_skin'] ?? 'classic') === $skId ? 'selected' : '' ?>><?= e($skLabel) ?></option><?php endforeach; ?></select></label><br><br>
 <label>Default theme<br><select name="default_theme"><option value="auto" <?= ($map['default_theme'] ?? 'auto') === 'auto' ? 'selected' : '' ?>>Auto (follows device)</option><option value="light" <?= ($map['default_theme'] ?? '') === 'light' ? 'selected' : '' ?>>Light</option><option value="dark" <?= ($map['default_theme'] ?? '') === 'dark' ? 'selected' : '' ?>>Dark</option></select></label><br><br>
 <label><input type="checkbox" name="skin_selector" value="1" <?= ($map['skin_selector'] ?? '1') === '1' ? 'checked' : '' ?>> Let members switch skins</label><br><br>
 <label>Theme modes members may pick (at least one stays on):</label><br>

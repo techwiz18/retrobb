@@ -78,7 +78,7 @@ class Search
         }
         $orderSql = implode(' + ', $titleOrd);
         $st = $pdo->prepare(
-            "SELECT t.id, t.title, t.slug, t.posts_count, t.last_post_at, f.id AS forum_id, f.name AS forum_name,
+            "SELECT t.id, t.title, t.slug, t.user_id, t.posts_count, t.last_post_at, f.id AS forum_id, f.name AS forum_name,
               ($orderSql) AS title_hits,
               (SELECT p.body_bbcode FROM posts p WHERE p.topic_id=t.id ORDER BY p.id LIMIT 1) AS snippet
              FROM topics t JOIN forums f ON f.id=t.forum_id

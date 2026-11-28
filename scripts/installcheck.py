@@ -137,7 +137,10 @@ try:
         'feature_alerts': '1', 'feature_avatars_link': '1', 'feature_avatars_upload': '1',
         'feature_mentions': '1', 'feature_pms': '1', 'feature_reactions': '1',
         'flood_seconds': '30', 'mail_from': '', 'posts_per_page': '15',
+        'plugins_backfill_done': '1',
+        'skin_label_classic': '', 'skin_label_midnight': '', 'skin_label_silver': '',
         'skin_selector': '1', 'theme_auto': '1', 'theme_dark': '1', 'theme_light': '1',
+        'theme_overrides': '', 'board_logo': '',
         'topics_per_page': '25',
     }
     raw = sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B', DB,

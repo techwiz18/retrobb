@@ -30,6 +30,7 @@ require_once $root . '/models/Post.php';
 require_once $root . '/models/Report.php';
 require_once $root . '/models/Moderation.php';
 require_once $root . '/models/PasswordReset.php';
+require_once $root . '/models/RememberToken.php';
 require_once $root . '/models/Search.php';
 require_once $root . '/models/TopicRead.php';
 require_once $root . '/models/Notification.php';
@@ -78,6 +79,7 @@ set_exception_handler(function (Throwable $e) {
 
 // Baseline security headers (CSP deliberately left to site owners: external
 // CAPTCHA providers need their own script allowlists).
+header_remove('X-Powered-By');
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
@@ -117,11 +119,12 @@ Plugins::load();
 // configured board_url to compare against — with board_url blank there is no
 // trusted host, so enforcement is inert and the dashboard warns. When on,
 // requests whose Host differs from board_url's host get a 301 to the board
-// URL — except requests carrying the trusted proxy header (the reverse
-// proxy must send it; presence means "I already routed this"). Lives in
-// PHP rather than .htaccess so site owners never lose it to a re-upload,
-// and canonical_url() keeps prefixed paths from doubling (/forum/x stays
-// /forum/x instead of becoming /forum/forum/x).
+// URL — except a request whose direct peer is a configured trusted proxy AND
+// which carries the configured forwarded header (issue #8: the header alone
+// proves nothing, anyone reaching the origin can send one). Lives in PHP
+// rather than .htaccess so site owners never lose it to a re-upload, and
+// canonical_url() keeps prefixed paths from doubling (/forum/x stays /forum/x
+// instead of becoming /forum/forum/x).
 $forceHost = getenv('RETROBB_FORCE_BOARD_HOST');
 if ($forceHost === false) {
     try {
@@ -134,18 +137,8 @@ if ($forceHost === false) {
 if (PHP_SAPI !== 'cli' && $forceHost !== '' && $forceHost !== '0' && isset($_SERVER['HTTP_HOST'])) {
     $boardUrl = setting('board_url', '');
     $parts = ($boardUrl !== '' && preg_match('#^https?://#i', $boardUrl)) ? parse_url($boardUrl) : null;
-    $proxyName = getenv('RETROBB_PROXY_HEADER');
-    if ($proxyName === false) {
-        try {
-            $cfgProxy = require $root . '/config.php';
-            $proxyName = $cfgProxy['trusted_proxy_header'] ?? '';
-        } catch (Throwable) {
-            $proxyName = '';
-        }
-    }
-    $proxied = $proxyName !== '' && !empty($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', (string) $proxyName))]);
     $curHost = strtolower(explode(':', (string) $_SERVER['HTTP_HOST'])[0]);
-    if ($parts !== null && !$proxied && strcasecmp($curHost, strtolower($parts['host'] ?? '')) !== 0) {
+    if ($parts !== null && strcasecmp($curHost, strtolower($parts['host'] ?? '')) !== 0 && !canonical_host_exempt()) {
         $target = canonical_url(Router::currentPath());
         $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
         redirect($target . ($qs !== '' ? '?' . $qs : ''), 301);
@@ -212,7 +205,12 @@ $r->post('#^/members/(\d+)/warn$#', [\RetroBB\Controllers\ProfileController::cla
 $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::class, 'ban']);
 $r->post('#^/members/unban/(\d+)$#', [\RetroBB\Controllers\ProfileController::class, 'unban']);
 $r->get('#^/admin$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'index']);
+$r->get('#^/admin/maintenance$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'maintenancePage']);
 $r->get('#^/admin/settings$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'settingsPage']);
+$r->get('#^/admin/theme$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'themePage']);
+$r->post('#^/admin/theme/save$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveTheme']);
+$r->post('#^/admin/theme/reset/(classic|midnight|silver)$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetSkin']);
+$r->post('#^/admin/theme/reset-all$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetAll']);
 $r->get('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'featuresPage']);
 $r->post('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveFeatures']);
 $r->get('#^/admin/import$#', [\RetroBB\Controllers\ImportController::class, 'form']);

@@ -79,6 +79,33 @@ function board_name(): string
 }
 
 /**
+ * The single source of displayed skin names (issue #15): shipped defaults
+ * merged with the per-skin label settings, truncated to the registry's short
+ * maximum. setting() degrades to the shipped names when no database exists
+ * yet (the installer's early steps), so this never needs a live board.
+ */
+function skin_labels(): array
+{
+    $labels = \RetroBB\Core\Theme::SHIPPED_LABELS;
+    foreach ($labels as $id => $shipped) {
+        $custom = trim(setting('skin_label_' . $id, ''));
+        if ($custom !== '') {
+            $labels[$id] = mb_substr($custom, 0, 24);
+        }
+    }
+    return $labels;
+}
+
+/** Uploaded masthead logo URL (issue #15); '' means the shipped mark. Only
+ *  names the app generated ever resolve, so the path cannot be steered. */
+function board_logo_url(): string
+{
+    $f = setting('board_logo', '');
+    return preg_match('/^logo_[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/', $f) === 1
+        ? url('/logos/' . $f) : '';
+}
+
+/**
  * Subpath deployment prefix (reverse-proxy setups): leading /, no trailing
  * slash, '' when the board serves from the domain root. Env wins over
  * config.php; never written by the installer.
@@ -120,6 +147,168 @@ function config_value(string $key, mixed $default = null): mixed
         }
     }
     return $cfg[$key] ?? $default;
+}
+
+/** Configured forwarded-header name (env wins over config.php). */
+function proxy_header_name(): string
+{
+    $name = getenv('RETROBB_PROXY_HEADER');
+    return trim((string) ($name === false ? config_value('trusted_proxy_header', '') : $name));
+}
+
+/**
+ * Parsed trusted_proxy_ips ranges, once per request. A bare address is its
+ * own /32 or /128. Null means the list is malformed: one bad entry must fail
+ * the whole list closed, never be skipped — skipping is how a typo ends up
+ * trusting everyone instead of nobody.
+ *
+ * @internal Use proxy_list_valid() or canonical_host_exempt(), not this.
+ * @return array<int, array{0: string, 1: int}>|null
+ */
+function proxy_ranges(): ?array
+{
+    static $done = false;
+    static $ranges = [];
+    if ($done) {
+        return $ranges;
+    }
+    $done = true;
+    $raw = getenv('RETROBB_TRUSTED_PROXY_IPS');
+    $raw = trim((string) ($raw === false ? config_value('trusted_proxy_ips', '') : $raw));
+    if ($raw === '') {
+        return $ranges;
+    }
+    $ranges = [];
+    foreach (explode(',', $raw) as $entry) {
+        $entry = trim($entry);
+        $bits = null;
+        $addr = $entry;
+        if (str_contains($entry, '/')) {
+            [$addr, $bits] = explode('/', $entry, 2);
+        }
+        $bin = @inet_pton($addr);
+        $max = $bin === false ? -1 : strlen($bin) * 8;
+        // Canonical prefix only: no sign, no leading zeros, no oversized value.
+        if ($bin === false
+            || ($bits !== null && (!preg_match('/^(?:0|[1-9][0-9]*)$/', $bits) || (int) $bits > $max))) {
+            error_log('RetroBB: trusted_proxy_ips entry "' . $entry
+                . '" is not a valid IP address or CIDR range — no proxy is trusted.');
+            $ranges = null;
+            return null;
+        }
+        $ranges[] = [$bin, $bits === null ? $max : (int) $bits];
+    }
+    return $ranges;
+}
+
+/** True when trusted_proxy_ips is non-empty and every entry parses. */
+function proxy_list_valid(): bool
+{
+    return (bool) proxy_ranges();
+}
+
+/** Whether $ip (binary) falls inside the binary range started at $net. */
+function proxy_range_matches(string $net, string $ip, int $bits): bool
+{
+    if (strlen($net) !== strlen($ip)) {
+        return false;
+    }
+    if ($bits === 0) {
+        return true;
+    }
+    $bytes = intdiv($bits, 8);
+    if (substr($net, 0, $bytes) !== substr($ip, 0, $bytes)) {
+        return false;
+    }
+    $remainder = $bits % 8;
+    if ($remainder === 0) {
+        return true;
+    }
+    $mask = (0xFF << (8 - $remainder)) & 0xFF;
+    return (ord($net[$bytes]) & $mask) === (ord($ip[$bytes]) & $mask);
+}
+
+/** Whether the direct peer (REMOTE_ADDR) is inside trusted_proxy_ips. One
+ *  walk for every consumer, so the canonical-host and HTTPS checks cannot
+ *  disagree about who the proxy is. A malformed list trusts nobody. */
+function peer_is_trusted_proxy(): bool
+{
+    $ranges = proxy_ranges();
+    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if (!$ranges || $peer === false) {
+        return false;
+    }
+    foreach ($ranges as [$net, $bits]) {
+        if (proxy_range_matches($net, $peer, $bits)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * One request-level trust decision for the canonical-host 301 (issue #8):
+ * true only when the direct peer is in trusted_proxy_ips AND the configured
+ * forwarded header's first value is the board's canonical host (or host:port
+ * when the Board URL names a port). A forwarded header alone is not proof —
+ * any direct client can send one, and a proxy that mirrors the client Host
+ * forwards the attacker's value. Client IPs are deliberately not rewritten:
+ * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
+ */
+function canonical_host_exempt(): bool
+{
+    static $exempt = null;
+    if ($exempt !== null) {
+        return $exempt;
+    }
+    $exempt = false;
+    $header = proxy_header_name();
+    $key = 'HTTP_' . strtoupper(str_replace('-', '_', $header));
+    $value = $header !== '' ? trim((string) ($_SERVER[$key] ?? '')) : '';
+    if ($value === '') {
+        return false;
+    }
+    $board = setting('board_url', '');
+    $parts = ($board !== '' && preg_match('#^https?://#i', $board)) ? parse_url($board) : null;
+    $expected = strtolower((string) ($parts['host'] ?? ''));
+    $port = isset($parts['port']) ? (int) $parts['port'] : 0;
+    $first = trim(explode(',', $value)[0]);
+    $match = $expected !== '' && strcasecmp($first, $expected) === 0;
+    // nginx commonly forwards $http_host (host:port); accept that form when
+    // the Board URL names the same port. The portless $host stays valid.
+    if (!$match && $expected !== '' && $port > 0) {
+        $match = strcasecmp($first, $expected . ':' . $port) === 0;
+    }
+    if (!$match) {
+        return false;
+    }
+    if (!peer_is_trusted_proxy()) {
+        return false;
+    }
+    return $exempt = true;
+}
+
+/**
+ * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
+ * only speak for the protocol when its direct peer is on the configured
+ * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
+ * header changes nothing, exactly like the direct check it replaces. The
+ * forwarded protocol must be single-valued: a proxy that appends instead of
+ * overwriting gives the visitor the first word, and trusting `https, http`
+ * would let them force the Secure flag. Uses the same strict parser as the
+ * canonical-host exemption: one malformed entry invalidates the whole list,
+ * for every consumer.
+ */
+function request_is_https(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        return true;
+    }
+    $proto = (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');
+    if ($proto === '' || str_contains($proto, ',') || strtolower(trim($proto)) !== 'https') {
+        return false;
+    }
+    return peer_is_trusted_proxy();
 }
 
 /**
@@ -452,6 +641,25 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
     return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,55%)">' . e($initial) . '</span>';
+}
+
+/**
+ * Page-level hook (issue #23): announce, once per page render, the user ids
+ * that page is about to display. Fires after the page's collections load and
+ * before the view, so listeners can batch-load before the first row renders.
+ * Contexts are a closed set: home, forum, topic, members, search, messages.
+ * Ids arrive as distinct positive integers (guest id 0 dropped, order
+ * unspecified); listeners are observers and must not change the response.
+ */
+function page_users(string $context, array $ids): void
+{
+    $clean = [];
+    foreach ($ids as $id) {
+        if ((int) $id > 0) {
+            $clean[(int) $id] = true;
+        }
+    }
+    \RetroBB\Core\Hooks::do_action('page_users', $context, array_keys($clean));
 }
 
 /**
