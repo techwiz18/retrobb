@@ -470,6 +470,22 @@ try:
           lambda who: {'form': 'profile', 'email': emails[who], 'bio': bios[who]},
           truth=profile_truth)
 
+    # MFA POSTs change credentials. Prove the tier gate with a stale token so
+    # no probe enrolls a factor, spends a step-up window or rotates codes.
+    for who in TIERS:
+        st, _loc, body = send(who, '/login/mfa', {'code': '000000'}, csrf='stale')
+        check('mfa challenge: %s stale token refused' % who,
+              st == 200 and 'session expired' in body.lower(), st)
+    for name, path in (
+        ('mfa start enrollment', '/settings/security/enroll'),
+        ('mfa confirm enrollment', '/settings/security/enroll/confirm'),
+        ('mfa step-up', '/settings/security/stepup'),
+        ('mfa remove factor', '/settings/security/remove'),
+        ('mfa regenerate codes', '/settings/security/regenerate'),
+        ('mfa add passkey', '/settings/security/passkey/new'),
+    ):
+        drive(name + ' (tier only)', 'member', path, lambda who: {}, stale=True)
+
     # ---- staff tier ------------------------------------------------------
     flags = {'pinned': {}, 'locked': {}}
     for flag in ('pinned', 'locked'):
@@ -734,6 +750,9 @@ try:
     drive('user super', 'super', '/admin/user/%d/super' % AUX['admin_target'],
           lambda who: {}, loc='/admin/users', truth=super_toggle_truth)
 
+    drive('mfa reset (tier only)', 'super',
+          '/admin/user/%d/mfa-reset' % AUX['group_target'], lambda who: {}, stale=True)
+
     drive('database migrate (tier only)', 'super', '/admin/migrate',
           lambda who: {}, stale=True)
     drive('repair html (tier only)', 'super', '/admin/repair-html',
@@ -805,9 +824,11 @@ try:
           '%d patterns' % len(patterns))
 
     # ---- matrix coverage: every route needs a row, GET included ----------
+    # Markdown escapes the pipe inside a table cell; the router pattern has a
+    # raw one, so normalise before comparing.
     matrix = open(os.path.join(ROOT, 'docs', 'security', 'route-matrix.md'),
-                  encoding='utf-8').read()
-    routes = re.findall(r"\$r->(?:get|post)\('#\^(.+?)\$#,", router)
+                  encoding='utf-8').read().replace('\\|', '|')
+    routes = re.findall(r"\$r->(?:get|post)\('#\^(.+?)\$#',", router)
     unmapped = [p for p in routes if '`%s`' % p not in matrix]
     check('every route in the router has a route-matrix row',
           not unmapped, 'no row for: ' + ', '.join(unmapped) if unmapped else

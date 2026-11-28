@@ -1,16 +1,11 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BASE as base, session, login, csrf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
-cj = http.cookiejar.CookieJar()
-op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-
-html = op.open(base + '/login').read().decode()
-tok = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-op.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
-    {'csrf': tok, 'login': 'admin', 'password': 'admin123', 'next': '/'}).encode()))
+op = session()
+login(op, 'admin', 'admin123')
 
 check('dashboard renders', 'Dashboard' in op.open(base + '/admin').read().decode())
 struct = op.open(base + '/admin/structure').read().decode()
@@ -21,9 +16,6 @@ check('modlog page renders', 'Mod log' in op.open(base + '/admin/modlog').read()
 check('bans page renders', 'Bans' in op.open(base + '/admin/bans').read().decode())
 
 # --- settings registry contract (issue #45) ------------------------------
-def csrf(html):
-    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-
 def field(html, name):
     m = re.search(r'name="%s"[^>]*value="([^"]*)"' % re.escape(name), html)
     return m.group(1) if m else None
@@ -402,15 +394,15 @@ EXPECTED = {
         'renameForum', 'deleteForum',
     },
     'Admin\\UsersAdminController': {
-        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban',
+        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
     },
     'Admin\\PluginsAdminController': {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',
     },
     'Admin\\MaintenanceAdminController': {
         'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
-        'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
-        'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+        'securityPage', 'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml',
+        'runMigrate', 'themePage', 'saveTheme', 'resetSkin', 'resetAll',
     },
 }
 

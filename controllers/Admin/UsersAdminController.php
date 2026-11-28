@@ -3,9 +3,11 @@ declare(strict_types=1);
 
 namespace RetroBB\Controllers\Admin;
 
+use RetroBB\Controllers\MfaController;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Guard;
 use RetroBB\Core\View;
+use RetroBB\Models\Mfa;
 use RetroBB\Models\User;
 
 /** Members, groups, super grants and bans (issue #47). */
@@ -64,6 +66,28 @@ class UsersAdminController
         User::setSuper($id, $on);
         \RetroBB\Core\Modlog::log((int) $me['id'], $on ? 'super_grant' : 'super_revoke', 'user', $id, $target['username']);
         redirect('/admin/users');
+    }
+
+    /** Super-admin MFA reset: clears another member's factors and logs it (ticket #56). */
+    public function mfaReset(int $id): void
+    {
+        Guard::requireSuper();
+        Guard::csrf('/admin/users');
+        MfaController::requireRecent('/admin/users');
+        $me = Auth::user();
+        // A hijacked super session must not strip its own second factor.
+        if ($me === null || (int) $me['id'] === $id) {
+            redirect('/admin/users');
+        }
+        $target = User::find($id);
+        if (!$target) {
+            Guard::flashThenReturn('/admin/users', 'That member no longer exists.');
+        }
+        if (!Mfa::resetForUser($id)) {
+            Guard::flashThenReturn('/admin/users', 'Could not reset MFA — try again.');
+        }
+        \RetroBB\Core\Modlog::log((int) $me['id'], 'mfa_reset', 'user', $id, (string) $target['username']);
+        Guard::flashThenReturn('/admin/users', 'MFA reset for ' . $target['username'] . '.', true);
     }
 
     public function unban(int $banId): void

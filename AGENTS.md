@@ -23,8 +23,11 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   derives every name, so parallel worktrees cannot collide:
   `sh scripts/gate.sh <ns 0-99> [suite…]` builds the throwaway board
   (`retrobb_<ns>`, `:81<ns>`, `retrobb-test-<ns>`) and runs the suites against
-  the same values, which it writes to `storage/test.env`. `sh scripts/testenv.sh`
-  alone only rebuilds the board; `. storage/test.env` gives the matching env.
+  the same values, which it writes to `storage/test.env` (exported, so
+  `. storage/test.env` gives the matching env). `sh scripts/testenv.sh` alone
+  only rebuilds the board. Adding a migration? Read `docs/ops/migrations.md`
+  first. HTTP suites: import `scripts/_webtest.py` (`session`, `get`, `post`,
+  `csrf`, `login`, `sql`) instead of hand-rolling helpers.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.

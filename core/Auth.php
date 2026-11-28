@@ -5,6 +5,9 @@ namespace RetroBB\Core;
 
 class Auth
 {
+    /** How long a password-verified, factor-pending sign-in may wait. */
+    public const MFA_PENDING_TTL = 300;
+
     /**
      * Start the session. With $create=false (lazy mode) no session or cookie
      * is created for first-time guests — the session only resumes when the
@@ -93,6 +96,10 @@ class Auth
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
         $_SESSION['credential'] = self::credential($user);
+        unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
+            $_SESSION['webauthn_challenge']);
+        // A new sign-in has not proven a factor yet; the challenge marks it.
+        unset($_SESSION['mfa_recent_at']);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -102,6 +109,9 @@ class Auth
             'is_super' => (int) ($user['is_super'] ?? 0),
             'super_known' => array_key_exists('is_super', $user),
         ];
+        // An MFA reset bumps the account epoch; validateSession() signs out a
+        // session whose epoch no longer matches the live row.
+        $_SESSION['mfa_epoch'] = (int) ($user['mfa_epoch'] ?? 0);
     }
 
     /** $forgetDevice also deletes the presented remember-me token (sign-out, ban). */
@@ -111,8 +121,26 @@ class Auth
         if ($forgetDevice) {
             \RetroBB\Models\RememberToken::revokePresented();
         }
-        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential']);
+        unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential'],
+            $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'],
+            $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch']);
         session_regenerate_id(true);
+    }
+
+    /**
+     * Record that a factor was just proven (sign-in challenge or step-up).
+     * The step-up window is measured from here.
+     */
+    public static function markMfaRecent(): void
+    {
+        self::startSession();
+        $_SESSION['mfa_recent_at'] = time();
+    }
+
+    /** Unix time of the last factor proof in this session, or 0. */
+    public static function mfaRecentAt(): int
+    {
+        return self::startSession(false) ? (int) ($_SESSION['mfa_recent_at'] ?? 0) : 0;
     }
 
     /** New session id, same data: call after privilege changes (password change). */
@@ -175,6 +203,25 @@ class Auth
     }
 
     /**
+     * Drop a half-finished sign-in unless this request is the challenge
+     * itself. A pending user is never signed in, and any other navigation
+     * (or waiting past the TTL) ends the attempt.
+     */
+    private static function expireMfaPending(): void
+    {
+        $pending = $_SESSION['mfa_pending'];
+        $path = Router::currentPath();
+        $onChallenge = $path === '/login/mfa' || Router::stripBase($path) === '/login/mfa';
+        // Browsers fetch the favicon in the background, not as a navigation.
+        $background = $path === '/favicon.ico' || Router::stripBase($path) === '/favicon.ico';
+        if (!is_array($pending) || !isset($pending['uid'], $pending['at'])
+            || time() - (int) $pending['at'] > self::MFA_PENDING_TTL
+            || (!$onChallenge && !$background)) {
+            unset($_SESSION['mfa_pending']);
+        }
+    }
+
+    /**
      * Re-validate the session against the DB on every request: a demoted
      * staffer loses powers immediately, a banned user is logged out at once.
      * Safe to call pre-install (tables may not exist yet).
@@ -191,6 +238,9 @@ class Auth
         }
         if (!self::startSession(false)) {
             return;
+        }
+        if (!empty($_SESSION['mfa_pending'])) {
+            self::expireMfaPending();
         }
         if (empty($_SESSION['user'])) {
             if (empty($_COOKIE[\RetroBB\Models\RememberToken::COOKIE]) || !self::rememberResume()) {
@@ -239,6 +289,14 @@ class Auth
         } elseif (!hash_equals($_SESSION['credential'], $credential)) {
             self::logout(true);
             $_SESSION['flash_error'] = 'Your password changed. Please log in again.';
+            return;
+        }
+        // An MFA reset bumped the account epoch: a session minted before it is
+        // dead even if the cookie survived. Pre-migration rows/sessions both
+        // read as 0, so existing sign-ins are unaffected.
+        if ((int) ($fresh['mfa_epoch'] ?? 0) !== (int) ($_SESSION['mfa_epoch'] ?? 0)) {
+            self::logout();
+            $_SESSION['flash_error'] = 'Your security settings changed. Please log in again.';
             return;
         }
         $_SESSION['user']['username'] = $fresh['username'];

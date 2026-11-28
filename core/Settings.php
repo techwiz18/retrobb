@@ -45,6 +45,7 @@ final class Settings
         'theme_light' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_dark' => ['page' => 'features', 'default' => '1', 'bool' => true],
         'theme_auto' => ['page' => 'features', 'default' => '1', 'bool' => true],
+        'mfa_policy' => ['page' => 'security', 'default' => 'off', 'enum' => ['off', 'admins', 'staff']],
         'theme_overrides' => ['page' => 'theme', 'default' => '', 'theme_doc' => true],
         'skin_label_classic' => ['page' => 'theme', 'default' => '', 'text' => 24],
         'skin_label_midnight' => ['page' => 'theme', 'default' => '', 'text' => 24],

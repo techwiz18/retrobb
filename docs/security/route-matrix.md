@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **103 routes:** 51 GET, 52 POST.
-- **Tiers:** public 18, public/guest 2, member 25, staff 22, admin 16, super 20.
-- **CSRF:** 52/52 POST routes; 50 session tokens, 2 anonymous.
+- **117 routes:** 57 GET, 60 POST.
+- **Tiers:** public 20, public/guest 2, member 35, staff 22, admin 16, super 22.
+- **CSRF:** 60/60 POST routes; 58 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -151,6 +151,20 @@ page (or flashes and returns) and the action never runs.
 | 101 | POST | `/skin/([a-z0-9]+)` | closure (skin switcher) | public/guest | anon | yes |
 | 102 | POST | `/theme/(light\|dark\|auto)` | closure (theme switcher) | public/guest | anon | yes |
 | 103 | GET | `/viewtopic\.php` | closure (legacy topic redirect) | public | — | — |
+| 104 | GET | `/login/mfa` | MfaController::challengeForm | public | — | — |
+| 105 | POST | `/login/mfa` | MfaController::challengeSubmit | public | session | yes |
+| 106 | GET | `/settings/security` | MfaController::securityPage | member | — | — |
+| 107 | POST | `/settings/security/enroll` | MfaController::startEnrollment | member | session | yes |
+| 108 | GET | `/settings/security/enroll` | MfaController::enrollmentPage | member | — | — |
+| 109 | POST | `/settings/security/enroll/confirm` | MfaController::confirmEnrollment | member | session | yes |
+| 110 | GET | `/settings/security/stepup` | MfaController::stepUpForm | member | — | — |
+| 111 | POST | `/settings/security/stepup` | MfaController::stepUpSubmit | member | session | yes |
+| 112 | POST | `/settings/security/remove` | MfaController::removeCredential | member | session | yes |
+| 113 | POST | `/settings/security/regenerate` | MfaController::regenerateCodes | member | session | yes |
+| 114 | GET | `/settings/security/passkey/new` | MfaController::passkeyNewForm | member | — | — |
+| 115 | POST | `/settings/security/passkey/new` | MfaController::passkeyAdd | member | session | yes |
+| 116 | GET | `/admin/security` | Admin\MaintenanceAdminController::securityPage | super | — | — |
+| 117 | POST | `/admin/user/(\d+)/mfa-reset` | Admin\UsersAdminController::mfaReset | super | session | yes |
 
 ## Notes
 
@@ -175,7 +189,7 @@ page (or flashes and returns) and the action never runs.
   deletes itself after a successful install. It is covered by
   `scripts/installcheck.py` and the audit's installer section, not by this
   router table.
-- **Auth forms.** `POST /register`, `/login`, `/forgot-password`,
+- **Auth forms.** `POST /register`, `/login`, `/login/mfa`, `/forgot-password`,
   `/reset-password` and `/logout` are public by tier, but every POST requires
   a session token. `authzcheck` drives a stale-token POST for each session
   type and asserts no account, reset token or logout happened; the full flows

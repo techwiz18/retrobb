@@ -22,7 +22,7 @@ SCRIPTS = os.path.join(ROOT, 'scripts')
 
 # Library + tooling live beside the suites; the skip list is the suites that
 # need their own board/zips and are invoked explicitly (see runtests.py).
-NOT_SUITES = {'_harness', 'runtests', 'doccheck'}
+NOT_SUITES = {'_harness', '_webtest', 'runtests', 'doccheck'}
 SKIP = {'installflow', 'avatartest', 'v2test', 'viewcount-mysql'}
 
 # These predate the discover-your-ids rule and still read the canonical seed

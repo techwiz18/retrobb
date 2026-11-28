@@ -36,7 +36,7 @@ namespace RetroBB\Core;
 final class Guard
 {
     /** Never echoed back into the retry page: a stale token must not leak a secret. */
-    private const SECRET_FIELDS = ['password', 'password2', 'current', 'new', 'new2', 'pass', 'captcha_secret', 'token'];
+    private const SECRET_FIELDS = ['password', 'password2', 'current', 'new', 'new2', 'pass', 'captcha_secret', 'token', 'code', 'recovery', 'totp_secret', 'passkey'];
 
     /** Send guests to the login form, then back to $next (the current URL by default). */
     public static function requireLogin(string $next = ''): void
@@ -54,6 +54,7 @@ final class Guard
         if (!Auth::isMod()) {
             self::forbidden();
         }
+        self::requireEnrollment();
     }
 
     /** Require an administrator. */
@@ -62,6 +63,7 @@ final class Guard
         if (!Auth::isAdmin()) {
             self::forbidden();
         }
+        self::requireEnrollment();
     }
 
     /** Require a super administrator. */
@@ -69,6 +71,19 @@ final class Guard
     {
         if (!Auth::isSuper()) {
             self::forbidden();
+        }
+        self::requireEnrollment();
+    }
+
+    /**
+     * Staff under an MFA policy who have not enrolled are sent to enrollment,
+     * not refused: the role check already passed, so this is a prompt (spec
+     * #49). With the policy off it is a no-op for everyone.
+     */
+    private static function requireEnrollment(): void
+    {
+        if (\RetroBB\Models\Mfa::enrollmentRequired(Auth::user())) {
+            redirect('/settings/security');
         }
     }
 

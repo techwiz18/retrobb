@@ -76,6 +76,15 @@ class MaintenanceAdminController
         View::render('admin/spam', ['settings' => $this->settingsRows(), 'pageTitle' => 'Spam protection — AdminCP']);
     }
 
+    public function securityPage(): void
+    {
+        Guard::requireSuper();
+        // Entering the MFA policy area needs a recent factor proof, like the
+        // other credential changes (spec #49, step-up).
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/security');
+        View::render('admin/security', ['settings' => $this->settingsRows(), 'pageTitle' => 'Security — AdminCP']);
+    }
+
     /** Theme customization (issue #15): tokens, labels, logo, tagline. */
     public function themePage(): void
     {
@@ -313,7 +322,13 @@ class MaintenanceAdminController
         Guard::csrf('/admin');
         // The page targeted by the form owns its keys (Settings::DEFS): a
         // settings POST can never write captcha rows, nor spam a board name.
-        $page = ($_POST['return'] ?? '') === 'spam' ? 'spam' : 'settings';
+        $return = (string) ($_POST['return'] ?? '');
+        $page = in_array($return, ['spam', 'security'], true) ? $return : 'settings';
+        if ($page === 'security') {
+            // Same recent-factor rule as opening the security area: a direct
+            // POST must not sidestep the step-up the page asks for.
+            \RetroBB\Controllers\MfaController::requireRecent('/admin/security');
+        }
         $pdo = Db::pdo();
         $upsert = $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)');
         foreach (array_keys(Settings::forPage($page)) as $k) {
@@ -370,11 +385,13 @@ class MaintenanceAdminController
         redirect('/admin/features?saved=1' . ($fixedTheme ? '&fixed-theme=1' : ''));
     }
 
-    /** Where a settings POST should land: /admin/settings or /admin/spam. */
+    /** Where a settings POST should land: /admin/settings, /admin/spam or /admin/security. */
     private function settingsReturn(): string
     {
         $to = (string) ($_POST['return'] ?? 'settings');
-        return $to === 'spam' ? '/admin/spam?saved=1' : '/admin/settings?saved=1';
+        return in_array($to, ['spam', 'security'], true)
+            ? '/admin/' . $to . '?saved=1'
+            : '/admin/settings?saved=1';
     }
 
     public function modlogPage(): void

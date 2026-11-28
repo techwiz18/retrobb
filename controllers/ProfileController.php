@@ -153,6 +153,9 @@ class ProfileController
         $user = User::find((int) $me['id']);
         $which = (string) ($_POST['form'] ?? 'profile');
         if ($which === 'password') {
+            // A stolen session must not replace the password; the factor is
+            // proven first (unenrolled members have nothing to prove).
+            MfaController::requireRecent('/settings/profile');
             if ((string) ($_POST['new'] ?? '') !== (string) ($_POST['new2'] ?? '')) {
                 \RetroBB\Core\View::render('profile/edit', ['edituser' => $user, 'pageTitle' => 'Edit profile', 'error' => 'New passwords do not match.']);
                 return;
@@ -178,7 +181,12 @@ class ProfileController
             $_SESSION['flash_ok'] = 'Avatar updated.';
             redirect(\RetroBB\Core\Slug::memberUrl(User::find((int) $me['id'])));
         }
-        $res = User::updateProfile((int) $me['id'], trim((string) ($_POST['email'] ?? '')), (string) ($_POST['bio'] ?? ''));
+        $newEmail = trim((string) ($_POST['email'] ?? ''));
+        // Only a real email change needs the factor; a bio-only edit does not.
+        if ($newEmail !== (string) $user['email']) {
+            MfaController::requireRecent('/settings/profile');
+        }
+        $res = User::updateProfile((int) $me['id'], $newEmail, (string) ($_POST['bio'] ?? ''));
         if (!$res['ok']) {
             \RetroBB\Core\View::render('profile/edit', ['edituser' => $user, 'pageTitle' => 'Edit profile', 'error' => $res['error']]);
             return;

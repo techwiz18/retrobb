@@ -32,4 +32,9 @@ return [
     // without a request; absolute is the hard age limit. 0 disables either.
     'session_idle_seconds' => (int) (getenv('RETROBB_SESSION_IDLE') ?: 1800),
     'session_absolute_seconds' => (int) (getenv('RETROBB_SESSION_ABSOLUTE') ?: 604800),
+    // MFA secret encryption key: 64 hex characters (32 bytes). The installer
+    // generates one on a fresh install; an existing board must add it before
+    // enrolling MFA (enrollment is refused, the rest of the board is unaffected).
+    // Env wins when set.
+    'app_key' => getenv('RETROBB_APP_KEY') ?: '',
 ];
