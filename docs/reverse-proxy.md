@@ -12,9 +12,13 @@ The exemption is deliberately narrow:
 
 - The request's **direct peer** must be listed in `trusted_proxy_ips`. That is
   the address PHP sees as `REMOTE_ADDR` — your proxy, not the visitor.
-- The request must carry the configured `trusted_proxy_header`.
-- **Both** conditions are required. A forwarded header on its own changes
-  nothing, so a client reaching the origin directly cannot skip host
+- The configured `trusted_proxy_header`'s **first value** must be the host in
+  the Board URL (case-insensitive), or that host plus the Board URL's port
+  (`board.example:8443`) when the Board URL names one. The proxy must **set**
+  this header; appending to a client-supplied value forwards the attacker's.
+- **Both** conditions are required. The header is not a shared secret: a bare
+  presence flag (`X-Proxy-Secret: 1`) or any other value does not exempt the
+  request, and a client reaching the origin directly cannot skip host
   enforcement by sending one.
 - An empty `trusted_proxy_ips` trusts nobody. One unparseable entry makes the
   **whole list** invalid: it is logged and ignored, so a typo fails closed
@@ -80,6 +84,12 @@ With `board_url = https://board.example`, `force_board_host = true`,
 origin's `Host` is `127.0.0.1:8080`. A direct request to the origin with a
 forged `X-Forwarded-Host` still gets the 301, because its peer is not trusted.
 
+The header must carry the public hostname. nginx's `$host` drops a non-default
+port, so it matches either way; `$http_host` sends `host:port`, which is
+accepted when the Board URL names that port. If your proxy currently sends a
+custom secret header, switch to `proxy_set_header X-Forwarded-Host $host;` —
+a presence-only value is not trusted.
+
 If nginx and PHP run in separate containers, use the address PHP sees for the
 nginx container, not `127.0.0.1`.
 
@@ -95,10 +105,13 @@ the proxy — a separate front proxy or `proxy_pass` to a web server.
 
 Before the trusted-proxy list existed, the forwarded header was honoured from
 any client. If your proxy relied on that, add its address to
-`trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`) after upgrading. Without
-it the proxy's requests are treated as direct requests and redirected to the
-Board URL — a redirect loop. The dashboard warns about exactly this
-misconfiguration.
+`trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`) after upgrading. The
+header's value must also be the Board URL's host (or host:port when the Board
+URL names a port); a presence-only or shared-secret-style header no longer
+exempts. Most proxies already send the public host — for nginx that is
+`proxy_set_header X-Forwarded-Host $host;`. Without both, the proxy's requests
+are treated as direct requests and redirected to the Board URL — a redirect
+loop. The dashboard warns about exactly this misconfiguration.
 
 If you see a redirect loop with a configured proxy, check:
 

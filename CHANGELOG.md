@@ -48,16 +48,21 @@
   addresses listed in `trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`):
   IPv4/IPv6 addresses or CIDR ranges. A forwarded header on its own no longer
   skips the 301, so a client reaching the origin directly cannot opt out of
-  host enforcement. An empty list trusts nobody; one malformed entry invalidates
+  host enforcement. Its first value must also be the Board URL's host (or
+  `host:port` when the Board URL names a port), so a mirrored or custom value
+  does not exempt. An empty list trusts nobody; one malformed entry invalidates
   the whole list, is logged, and fails closed. The dashboard warns when a header
   is configured with no trusted proxy. Client IPs are unchanged: throttling,
   CAPTCHA and audit logs still use the direct peer, and forwarded chains are
   not parsed. See `docs/reverse-proxy.md`.
 - **Upgrade note:** a proxy setup that relied on the old unconditional header
   exemption must add the proxy's address to `trusted_proxy_ips` after
-  upgrading. Without it the proxy's requests are treated as direct requests
-  and redirected to the Board URL (a redirect loop). The dashboard names the
-  misconfiguration.
+  upgrading. The header must also carry the Board URL's host (or the host and
+  its port when the Board URL names one), not a custom shared secret or a
+  presence flag: nginx should use
+  `proxy_set_header X-Forwarded-Host $host;`. Without both, the proxy's
+  requests are treated as direct requests and redirected to the Board URL (a
+  redirect loop). The dashboard names the misconfiguration.
 
 ## [0.6.0-beta.2] — 2026-11-08 (pre-release)
 
