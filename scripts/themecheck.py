@@ -1,4 +1,4 @@
-import os, re, sys, urllib.request, urllib.parse, http.cookiejar
+import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
 
@@ -14,4 +14,201 @@ op.open(urllib.request.Request(base + '/theme/dark', data=urllib.parse.urlencode
 html = op.open(base + '/').read().decode()
 check('dark class applied', 'theme-dark' in html)
 check('css has dark vars', 'body.theme-dark' in op.open(base + '/assets/style-retro.css').read().decode())
+
+# --- AdminCP theme customization (issue #15) ------------------------------
+HEAD_RE = re.compile(r'<head>.*?</head>', re.S)
+
+def head_of(html):
+    m = HEAD_RE.search(html)
+    return m.group(0) if m else ''
+
+def session():
+    cj = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+def csrf_of(html):
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+def login(opener, u, p):
+    html = opener.open(base + '/login').read().decode()
+    opener.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
+        {'csrf': csrf_of(html), 'login': u, 'password': p, 'next': '/'}).encode()))
+
+def flatten(prefix, d, out):
+    for k, v in d.items():
+        key = prefix + '[' + k + ']'
+        if isinstance(v, dict):
+            flatten(key, v, out)
+        else:
+            out.append((key, v))
+
+def post_theme(adm, fields):
+    """POST the theme save form (raw hex fields — the no-JS fallback path)."""
+    pairs = [(k, v) for k, v in fields.items() if not isinstance(v, dict)]
+    flatten('tok', fields.get('tok', {}), pairs)
+    flatten('label', fields.get('label', {}), pairs)
+    page = adm.open(base + '/admin/theme').read().decode()
+    pairs.append(('csrf', csrf_of(page)))
+    try:
+        return adm.open(urllib.request.Request(base + '/admin/theme/save',
+            data=urllib.parse.urlencode(pairs).encode())).read().decode(), 200
+    except urllib.error.HTTPError as e:
+        return '', e.code
+
+def post_form(adm, formpage, path, fields):
+    page = adm.open(base + formpage).read().decode()
+    fields = dict(fields, csrf=csrf_of(page))
+    try:
+        return adm.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(fields).encode())).read().decode(), 200
+    except urllib.error.HTTPError as e:
+        return '', e.code
+
+def multipart_post(adm, path, fields, files):
+    B = '----retrobb15form'
+    page = adm.open(base + '/admin/theme').read().decode()
+    fields = dict(fields, csrf=csrf_of(page))
+    body = bytearray()
+    for k, v in fields.items():
+        body += ('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (B, k, v)).encode()
+    for k, (fn, data, ctype) in files.items():
+        body += ('--%s\r\nContent-Disposition: form-data; name="%s"; filename="%s"\r\nContent-Type: %s\r\n\r\n' % (B, k, fn, ctype)).encode()
+        body += data + b'\r\n'
+    body += ('--%s--\r\n' % B).encode()
+    req = urllib.request.Request(base + path, data=bytes(body),
+        headers={'Content-Type': 'multipart/form-data; boundary=' + B})
+    return adm.open(req).read().decode()
+
+def make_png(w, h):
+    def chunk(t, d):
+        c = struct.pack('>I', len(d)) + t + d
+        return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+    idat = zlib.compress((b'\x00' + b'\x66\x77\x88' * w) * h)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', idat) + chunk(b'IEND', b'')
+
+home0 = op.open(base + '/').read().decode()
+head0 = head_of(home0)
+check('nothing set: no override block on the guest page',
+      '--bg:' not in home0 and '--link:' not in home0 and 'theme-overrides' not in home0)
+check('nothing set: shipped mark in the masthead', 'class="floppy"' in home0)
+
+adm = session()
+login(adm, 'admin', 'admin123')
+theme_page = adm.open(base + '/admin/theme').read().decode()
+check('theme page renders for super admin',
+      'AdminCP — Theme' in theme_page and 'name="tok[' in theme_page)
+
+# prior tagline so the suite leaves the board as it found it
+prior_tagline = re.search(r'name="board_tagline"[^>]*value="([^"]*)"', theme_page).group(1)
+
+# Round-trip: one token per skin/mode, a renamed label, a new tagline.
+# The real form prefills every label field, so each save carries the full
+# label set — mirror that here.
+labels = {'classic': 'Y2K Blue'}
+for sk, light, dark in [('classic', '#112233', '#0a0b0c'),
+                        ('midnight', '#334455', '#0d0e0f'),
+                        ('silver', '#556677', '#161718')]:
+    out, _ = post_theme(adm, {'skin': sk, 'mode': 'light',
+                              'tok': {sk: {'light': {'bg': light}, 'dark': {'bg': dark}}},
+                              'label': labels,
+                              'board_tagline': 'Custom Tag 15'})
+    if out:
+        check('save accepted for %s' % sk, 'saved' in out.lower() or 'Theme' in out)
+
+home = op.open(base + '/').read().decode()
+check('inline block appears after the stylesheet link',
+      home.index('assets/style-retro.css') < home.index('--bg:#112233'))
+check('classic light override emitted in :root', ':root { --bg:#112233;' in home)
+check('classic dark override emitted', 'body.theme-dark { --bg:#0a0b0c;' in home)
+check('classic auto override emitted in the media query',
+      re.search(r'@media \(prefers-color-scheme: dark\) \{\s*body\.theme-auto \{ --bg:#0a0b0c;', home) is not None)
+check('midnight light override emitted', 'body.skin-midnight { --bg:#334455;' in home)
+check('silver dark override emitted', 'body.skin-silver.theme-dark { --bg:#161718;' in home)
+check('switcher shows the renamed label', 'Y2K Blue' in home and '<b class="on">Classic</b>' not in home)
+check('tagline renders beside the logo', 'Custom Tag 15' in home)
+check('unedited tokens inherit shipped values', '--panel:' not in home)
+
+# No-JS raw-hex fallback: uppercase hex posts are accepted and stored lowercase.
+post_theme(adm, {'skin': 'classic', 'mode': 'light',
+                 'tok': {'classic': {'light': {'bg': '#112233', 'panel': '#ABCDEF'}}}})
+home = op.open(base + '/').read().decode()
+check('raw hex fallback stored lowercase', '--panel:#abcdef' in home, home[home.index('--panel:') if '--panel:' in home else 0:][:40])
+check('section save keeps re-posted tokens', '--bg:#112233' in home)
+
+# Malicious token values are rejected with nothing written.
+for bad in ['url(#fff)', '#fff}', 'expression(#fff)', 'red', '#0bad0d;']:
+    post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'bg': bad}}}})
+    home = op.open(base + '/').read().decode()
+    check('malicious value rejected: %s' % bad,
+          '--bg:%s' % bad.rstrip(';') not in home and '--bg:#112233' in home)
+# Unknown token names never persist.
+post_theme(adm, {'skin': 'classic', 'mode': 'light',
+                 'tok': {'classic': {'light': {'evil': '#fff', 'bg': '#112233'}}}})
+home = op.open(base + '/').read().decode()
+check('unknown token names never persist', '--evil' not in home and '--bg:#112233' in home)
+
+# The theme page writes only its own keys.
+post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'bg': '#112233'}}},
+                 'board_name': 'HIJACKED_15'})
+home = op.open(base + '/').read().decode()
+check('theme save cannot alter the board name', 'HIJACKED_15' not in home)
+
+# SVG and wrong-type uploads are rejected (nothing stored).
+svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+svg_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                       {'logo_file': ('evil.svg', svg, 'image/svg+xml')})
+check('SVG logo rejected', 'Only PNG, JPEG or WebP logos are accepted' in svg_r)
+fake_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                        {'logo_file': ('fake.png', b'definitely not a png', 'image/png')})
+check('fake PNG rejected', 'Only PNG, JPEG or WebP logos are accepted' in fake_r)
+home = op.open(base + '/').read().decode()
+check('no logo stored from rejected uploads', '/logos/' not in home)
+
+# Oversized images are rejected when the resize extension is unavailable.
+r = os.popen('docker run --rm retrobb-php php -r \'echo (int) (function_exists("imagecreatetruecolor") && function_exists("imagecreatefrompng"));\'').read().strip()
+gd = r == '1'
+big_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                       {'logo_file': ('big.png', make_png(601, 151), 'image/png')})
+home = op.open(base + '/').read().decode()
+if gd:
+    check('oversized logo resized down and stored (GD available)', '/logos/logo_' in home)
+else:
+    check('oversized logo rejected when resize unavailable',
+          'max is 600×150' in big_r and '/logos/' not in home)
+
+# Valid raster upload renders in the masthead.
+multipart_post(adm, '/admin/theme/save',
+               {'skin': 'classic', 'mode': 'light', 'logo': '1'},
+               {'logo_file': ('mark.png', make_png(1, 1), 'image/png')})
+home = op.open(base + '/').read().decode()
+check('valid raster logo renders in the masthead',
+      '/logos/logo_' in home and re.search(r'<img[^>]+src="[^"]*/logos/logo_[A-Za-z0-9_-]+\.png"', home) is not None)
+check('logo alt text is the board name',
+      re.search(r'<img[^>]+alt="RetroBB"', home) is not None)
+
+# Remove checkbox restores the shipped mark.
+multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light', 'remove_logo': '1'}, {})
+home = op.open(base + '/').read().decode()
+check('logo removal restores the shipped mark',
+      '/logos/' not in home and 'class="floppy"' in home)
+
+# Per-skin reset clears that skin only.
+post_form(adm, '/admin/theme', '/admin/theme/reset/midnight', {})
+home = op.open(base + '/').read().decode()
+check('per-skin reset clears that skin', '--link:#334455' not in home)
+check('per-skin reset leaves the others', '--bg:#112233' in home)
+
+# Reset-everything: shipped output, byte-identical head, shipped labels.
+post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
+post_theme(adm, {'skin': 'classic', 'mode': 'light', 'board_tagline': prior_tagline})
+home = op.open(base + '/').read().decode()
+check('reset-all clears every override',
+      '--bg:' not in home and '--link:' not in home)
+check('reset-all restores shipped labels',
+      '<b class="on">Classic</b>' in home and 'Y2K Blue' not in home)
+check('after reset the head is byte-identical to shipped', head_of(home) == head0,
+      'head diff: %s' % (head_of(home)[:120] if head_of(home) != head0 else ''))
+check('reset-all removed the logo', '/logos/' not in home and 'class="floppy"' in home)
+
 finish()

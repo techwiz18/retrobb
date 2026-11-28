@@ -118,7 +118,7 @@ for line in open(os.path.join(ROOT, 'public', 'index.php')).read().splitlines():
         if path not in seen:
             seen.add(path)
             pages.append(path)
-check('route table covers every AdminCP module page', len(pages) == 11, len(pages))
+check('route table covers every AdminCP module page', len(pages) == 12, len(pages))
 for path in pages:
     body, code = get(super_s, path)
     check('AdminCP GET %s still renders' % path, code == 200, code)
