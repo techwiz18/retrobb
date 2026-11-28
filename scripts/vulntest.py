@@ -175,6 +175,50 @@ _, _, nhtml, _ = get(mem, tpath)
 check('legacy row without BBCode source is escaped', '&lt;img src=x' in nhtml)
 check('legacy row without BBCode source emits no raw img', '<img src=x' not in nhtml)
 
+# H1 adjacency: HTML5 starts an attribute after `/`, a closing quote or the
+# tag name, so a whitespace-only detector misses executable handlers. Keep only
+# adjacency forms in this row: a spaced handler would make the whole row look
+# suspicious and hide the bypass. The spaced form is covered above (4242).
+amark = 'legacyadj%d' % _rnd.randint(100000, 999999)
+adj = ('<img src="x"/onerror=alert(4301)>'
+       '<img src="x"onerror=alert(4302)>'
+       '<img/src="x"onerror=alert(4303)>')
+sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) "
+    "VALUES (%s,1,'adj clean text %s','<p>adj clean text %s</p>%s',NOW())"
+    % (tid, amark, amark, adj))
+apid = sql("SELECT id FROM posts WHERE body_bbcode='adj clean text %s'" % amark)
+_, _, ahtml, _ = get(mem, tpath)
+check('adjacency row renders its clean text', 'adj clean text %s' % amark in ahtml)
+check('adjacency row raw img never reaches the topic',
+      all(f not in ahtml for f in ('<img/src', '<img src="x"/onerror', '<img src="x"onerror')))
+for n in range(4301, 4304):
+    check('adjacency handler %d never reaches the topic' % n, 'onerror=alert(%d)' % n not in ahtml)
+
+sql("INSERT INTO pms (sender_id,recipient_id,subject,body_bbcode,body_html,created_at) "
+    "VALUES (1,%s,'legacy adj pm %s','adj pm text %s','<p>adj pm text %s</p>%s',NOW())"
+    % (vid, amark, amark, amark, adj))
+apmid = sql("SELECT id FROM pms WHERE subject='legacy adj pm %s'" % amark)
+_, _, aphtml, _ = get(mem, '/pm/%s' % apmid)
+check('adjacency PM renders its clean text', 'adj pm text %s' % amark in aphtml)
+check('adjacency PM raw img never reaches the page',
+      all(f not in aphtml for f in ('<img/src', '<img src="x"/onerror', '<img src="x"onerror')))
+for n in range(4301, 4304):
+    check('adjacency handler %d never reaches the PM' % n, 'onerror=alert(%d)' % n not in aphtml)
+
+# Legitimate angle brackets and a code block must still render readably.
+lgmark = 'legit%d' % _rnd.randint(100000, 999999)
+legit_bb = '%s 5 < 10 > 3\n\n[code]<img src=x onerror=alert(4321)>[/code]' % lgmark
+legit_html = ('<p>%s 5 &lt; 10 &gt; 3</p>'
+              '<pre class="bbcode-code">&lt;img src=x onerror=alert(4321)&gt;</pre>' % lgmark)
+sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) "
+    "VALUES (%s,1,'%s','%s',NOW())" % (tid, legit_bb.replace("'", "''"), legit_html.replace("'", "''")))
+lgid = sql("SELECT id FROM posts WHERE body_bbcode LIKE 'legit%%' AND body_html LIKE '%%%s%%' ORDER BY id DESC LIMIT 1" % lgmark)
+_, _, lghtml, _ = get(mem, tpath)
+check('legitimate angle brackets render escaped', '5 &lt; 10 &gt; 3' in lghtml)
+check('legitimate code block renders readably',
+      '<pre class="bbcode-code">&lt;img src=x onerror=alert(4321)&gt;</pre>' in lghtml)
+check('legitimate code block keeps no live handler', '<img src=x onerror=alert(4321)>' not in lghtml)
+
 sql("INSERT INTO pms (sender_id,recipient_id,subject,body_bbcode,body_html,created_at) "
     "VALUES (1,%s,'legacy pm %s','legacy pm text %s','<p>legacy pm text %s</p>"
     "<script>alert(4243)</script>',NOW())" % (vid, lmark, lmark, lmark))
@@ -182,7 +226,7 @@ pmid = sql("SELECT id FROM pms WHERE subject='legacy pm %s'" % lmark)
 _, _, phtml, _ = get(mem, '/pm/%s' % pmid)
 check('legacy PM renders its clean text', 'legacy pm text %s' % lmark in phtml)
 check('legacy PM script never reaches the page', '<script>alert(4243)' not in phtml)
-for pid, table in [(lpid, 'posts'), (nsid, 'posts'), (pmid, 'pms')]:
+for pid, table in [(lpid, 'posts'), (nsid, 'posts'), (apid, 'posts'), (lgid, 'posts'), (apmid, 'pms'), (pmid, 'pms')]:
     if pid:
         sql('DELETE FROM %s WHERE id=%s' % (table, pid))
 

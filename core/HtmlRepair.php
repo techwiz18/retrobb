@@ -44,7 +44,10 @@ class HtmlRepair
         }
         foreach (self::tagRanges($html) as $tag) {
             // Inline event handlers only count inside a tag, not in prose.
-            if (preg_match('/\son[a-z]+\s*=/i', $tag)) {
+            // HTML5 starts an attribute after whitespace, `/`, a closing
+            // quote or `=`; anchoring on whitespace alone misses
+            // `<img src="x"/onerror=…>` and `<img src="x"onerror=…>`.
+            if (preg_match('#(?:^|[\s/"\'=])on[a-z]+\s*=#i', $tag)) {
                 return true;
             }
             if (preg_match_all(

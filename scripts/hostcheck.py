@@ -200,6 +200,20 @@ try:
     check('the first forwarded value is the one compared',
           code == 200, '%s %s' % (code, loc))
 
+    # A board URL with a port accepts both the host and host:port forms; nginx
+    # commonly forwards $host (no port) or $http_host (with it) (issue #13 NEW-2).
+    set_board_url('https://board.example:8443/forum')
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example:8443'])
+    check('a host:port forwarded value is accepted when the board URL has that port',
+          code == 200, '%s %s' % (code, loc))
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example'])
+    check('a host-only forwarded value is accepted when the board URL has a port',
+          code == 200, '%s %s' % (code, loc))
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example:443'])
+    check('a different forwarded port is still refused',
+          code == 301 and loc == 'https://board.example:8443/forum/login', '%s %s' % (code, loc))
+    set_board_url('https://board.example/forum')
+
     code, loc, _ = inner('/login', ['Host: evil.example'])
     check('trusted peer without the forwarded header still gets the 301',
           code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))

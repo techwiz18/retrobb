@@ -71,8 +71,46 @@ t('display repairs hostile stored html', !str_contains($hostile, 'onerror') && s
 $nosrc = PostBody::display('', '<p>no source</p><img src=x onerror=alert(1)>');
 t('display escapes hostile html without a source', !str_contains($nosrc, '<img') && str_contains($nosrc, '&lt;img'));
 
+// Adjacency bypass (issue #13 H1): HTML5 starts an attribute after `/`, a
+// closing quote or `=`, not only after whitespace.
+$variants = [
+    'spaced'    => '<img src=x onerror=alert(1)>',
+    'slash'     => '<img src="x"/onerror=alert(2)>',
+    'quote'     => '<img src="x"onerror=alert(3)>',
+    'tag slash' => '<img/src="x"onerror=alert(4)>',
+];
+foreach ($variants as $name => $img) {
+    $out = PostBody::display('safe ' . $name, '<p>safe ' . $name . '</p>' . $img);
+    t('display repairs the ' . $name . ' handler', !str_contains(strtolower($out), 'onerror') && str_contains($out, 'safe ' . $name), $out);
+}
+$nosrc = PostBody::display('', '<p>no source</p><img src="x"/onerror=alert(5)>');
+t('display escapes an adjacency handler without a source',
+    !str_contains($nosrc, '<img') && str_contains($nosrc, '&lt;img'), $nosrc);
+
+// Legitimate text with angle brackets and a code block is still readable.
+$legit = PostBody::display(
+    "5 < 10 > 3\n\n[code]<img src=x onerror=alert(6)>[/code]",
+    '<p>5 &lt; 10 &gt; 3</p><pre class="bbcode-code">&lt;img src=x onerror=alert(6)&gt;</pre>'
+);
+t('legitimate < > and [code] html is kept',
+    str_contains($legit, '5 &lt; 10 &gt; 3') && str_contains($legit, '<pre class="bbcode-code">'), $legit);
+
 // paired writes
 $pdo = RetroBB\Core\Db::pdo();
+
+// The targeted repair shares the detector, so it must catch adjacency too
+// (issue #13 H1). Re-render this one row, then put the table back.
+$mark = 'adjrepair' . bin2hex(random_bytes(4));
+$bad = '<p>' . $mark . '</p><img src="x"/onerror=alert(7)>';
+$pdo->prepare('INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) VALUES (1,1,?,?,NOW())')
+    ->execute([$mark, $bad]);
+$rid = (int) $pdo->lastInsertId();
+$stats = RetroBB\Core\HtmlRepair::run(0, false, false, 500);
+$row = $pdo->query('SELECT body_html FROM posts WHERE id=' . $rid)->fetch();
+t('targeted repair catches the adjacency form',
+    $stats['changed'] >= 1 && !str_contains(strtolower((string) $row['body_html']), 'onerror')
+    && str_contains((string) $row['body_html'], $mark), (string) $row['body_html']);
+$pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$rid]);
 $pid = PostBody::insert(1, 1, '[b]insert[/b]', '2026-01-01 00:00:00');
 $row = $pdo->query('SELECT body_bbcode, body_html, edited_at FROM posts WHERE id=' . $pid)->fetch();
 t('insert writes bbcode', $row['body_bbcode'] === '[b]insert[/b]');

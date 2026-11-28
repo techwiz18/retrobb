@@ -15,9 +15,11 @@ return [
     'base_path' => getenv('RETROBB_BASE_PATH') ?: '',
     // Canonical-host enforcement (e.g. subdomain → hub-subpath
     // consolidation): 301s foreign-Host requests to board_url. Off by
-    // default. A request is exempt only when it carries the trusted proxy
-    // header AND its direct peer is listed in trusted_proxy_ips (below);
-    // the header alone proves nothing. See docs/reverse-proxy.md.
+    // default. A request is exempt only when the configured header's first
+    // value is board_url's host (or host:port when board_url names a port)
+    // AND the direct peer is listed in trusted_proxy_ips (below). The header
+    // is not a shared secret: a presence-only value proves nothing. See
+    // docs/reverse-proxy.md.
     'force_board_host' => (bool) (getenv('RETROBB_FORCE_BOARD_HOST') ?: false),
     'trusted_proxy_header' => getenv('RETROBB_PROXY_HEADER') ?: '',
     // Reverse proxies allowed to use trusted_proxy_header: a comma-separated
