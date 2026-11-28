@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PHP = r'''<?php
 declare(strict_types=1);
 require '/app/core/helpers.php';
+require '/app/core/B64.php';
 require '/app/core/Crypto.php';
 
 use RetroBB\Core\Crypto;
