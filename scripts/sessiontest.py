@@ -447,6 +447,11 @@ else:
                      'echo request_is_https() ? "1" : "0";',
                      env={'RETROBB_TRUSTED_PROXY_IPS': '10.0.0.0/abc'})
         check('a malformed proxy allowlist fails closed', bad == '0', bad)
+        multi, _ = php('require "/app/core/helpers.php"; '
+                       '$_SERVER["REMOTE_ADDR"]="10.1.2.3"; '
+                       '$_SERVER["HTTP_X_FORWARDED_PROTO"]="https, http"; '
+                       'echo request_is_https() ? "1" : "0";')
+        check('a multi-valued forwarded protocol is not trusted', multi == '0', multi)
 
         # Ordinary sessions still expire at the configured idle and absolute
         # limits, with the same message as before.

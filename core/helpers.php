@@ -228,6 +228,24 @@ function proxy_range_matches(string $net, string $ip, int $bits): bool
     return (ord($net[$bytes]) & $mask) === (ord($ip[$bytes]) & $mask);
 }
 
+/** Whether the direct peer (REMOTE_ADDR) is inside trusted_proxy_ips. One
+ *  walk for every consumer, so the canonical-host and HTTPS checks cannot
+ *  disagree about who the proxy is. A malformed list trusts nobody. */
+function peer_is_trusted_proxy(): bool
+{
+    $ranges = proxy_ranges();
+    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if (!$ranges || $peer === false) {
+        return false;
+    }
+    foreach ($ranges as [$net, $bits]) {
+        if (proxy_range_matches($net, $peer, $bits)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * One request-level trust decision for the canonical-host 301 (issue #8):
  * true only when the direct peer is in trusted_proxy_ips AND the configured
@@ -264,44 +282,33 @@ function canonical_host_exempt(): bool
     if (!$match) {
         return false;
     }
-    $ranges = proxy_ranges();
-    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
-    if (!$ranges || $peer === false) {
+    if (!peer_is_trusted_proxy()) {
         return false;
     }
-    foreach ($ranges as [$net, $bits]) {
-        if (proxy_range_matches($net, $peer, $bits)) {
-            return $exempt = true;
-        }
-    }
-    return false;
+    return $exempt = true;
 }
 
 /**
  * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
  * only speak for the protocol when its direct peer is on the configured
  * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
- * header changes nothing, exactly like the direct check it replaces. Uses
- * the same strict parser as the canonical-host exemption: one malformed
- * entry invalidates the whole list, for every consumer.
+ * header changes nothing, exactly like the direct check it replaces. The
+ * forwarded protocol must be single-valued: a proxy that appends instead of
+ * overwriting gives the visitor the first word, and trusting `https, http`
+ * would let them force the Secure flag. Uses the same strict parser as the
+ * canonical-host exemption: one malformed entry invalidates the whole list,
+ * for every consumer.
  */
 function request_is_https(): bool
 {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
         return true;
     }
-    $proto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
-    $ranges = $proto === 'https' ? proxy_ranges() : null;
-    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
-    if (!$ranges || $peer === false) {
+    $proto = (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');
+    if ($proto === '' || str_contains($proto, ',') || strtolower(trim($proto)) !== 'https') {
         return false;
     }
-    foreach ($ranges as [$net, $bits]) {
-        if (proxy_range_matches($net, $peer, $bits)) {
-            return true;
-        }
-    }
-    return false;
+    return peer_is_trusted_proxy();
 }
 
 /**

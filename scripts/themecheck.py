@@ -211,6 +211,22 @@ check('after reset the head is byte-identical to shipped', head_of(home) == head
       'head diff: %s' % (head_of(home)[:120] if head_of(home) != head0 else ''))
 check('reset-all removed the logo', '/logos/' not in home and 'class="floppy"' in home)
 
+# A hostile skin label must not become code (security audit, Low 2): the reset
+# confirmation is static text, and no label ever lands in a JS context. `e()`
+# is HTML escaping, which a browser decodes before the JS parser sees it.
+EVIL_LABEL = "');alert(1)//"
+post_theme(adm, {'skin': 'classic', 'mode': 'light', 'label': {'classic': EVIL_LABEL}})
+tpage = adm.open(base + '/admin/theme').read().decode()
+js_ctx = re.findall(r'<script\b.*?</script>|on[a-z]+\s*=\s*"[^"]*"', tpage, re.S | re.I)
+check('hostile skin label never enters a JS context',
+      not any('alert(1)' in chunk for chunk in js_ctx),
+      [c[:80] for c in js_ctx if 'alert(1)' in c])
+check('reset confirmation is static text, not the skin label',
+      "onclick=\"return confirm('Reset this skin to shipped colours and label?')\"" in tpage)
+check('hostile skin label is still shown HTML-escaped',
+      EVIL_LABEL not in tpage and '&#039;);alert(1)//' in tpage)
+post_theme(adm, {'skin': 'classic', 'mode': 'light', 'label': {'classic': ''}})
+
 # --- Mobile responsiveness (issue #1) -------------------------------------
 # No layout engine in the suite: assert structure only — the served CSS rules
 # and row markup classes, one representative page per layout pattern.
@@ -245,6 +261,11 @@ check('phone block never clamps or truncates titles',
 check('desktop lastpost ellipsis kept', 'text-overflow:ellipsis' in css)
 check('small phones enlarge pagination targets',
       '.pagination a, .pagination b { padding:6px 12px' in m480)
+check('remember-me is a thumb-sized target on phones',
+      re.search(r'\.form label\.remember-label \{[^}]*min-height:44px[^}]*\}', m760) is not None
+      and 'min-width:44px' in m760, m760[:80])
+check('remember-me keeps its desktop size',
+      '.form input.remember { width:20px; height:20px' in css)
 check('emoji panel joins the flow on small phones', '.emoji-panel { position:static' in m480)
 # regression guards: a mobile edit cannot silently restyle desktop or dark mode
 check('desktop topic grid untouched above the breakpoint',

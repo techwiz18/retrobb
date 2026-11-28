@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 ### Added
+- Mobile stacking (issue #1): on phones topic rows become one wrapping meta
+  line (title, author, replies, views, last post), post header/footer actions
+  and recent/profile rows wrap instead of squeezing, composer inputs never
+  widen the page, and Pinned/Locked survive as text badges when the icon cell
+  is hidden. Desktop and dark-mode layouts are unchanged.
+- Upgrade path verification (issue #12): `scripts/upgradetest.py` upgrades
+  every tagged release to the working tree in CI, and `docs/ops/upgrade.md`
+  walks an operator through the same steps.
+- AdminCP theme customization (issue #15): the palette tokens per skin,
+  separately for light and dark, plus per-skin switcher labels, a validated
+  PNG/JPEG/WebP masthead logo and the tagline. Overrides live in one validated
+  setting, reset per skin or everything at once, and a board with no overrides
+  renders byte-identical to shipped.
 - AdminCP Maintenance area (issue #16): database updates and the renamed
   **Rebuild post/PM HTML** tool moved off the dashboard onto `/admin/maintenance`
   (super-only, one dashboard card). The rebuild is on demand (after a renderer
@@ -16,32 +29,39 @@
   existing per-row hooks (`post_username_html`, `postbit_user`) are
   unchanged. Documented in `plugins/hello-world/bootstrap.php`; covered by
   the `hookcheck` suite.
-
-### Added
-- Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
-  super administrator enables it in AdminCP. Manifests now require an `id`
-  equal to the folder name; invalid or renamed copies are listed with a
-  plain-language reason and never load, while a one-time upgrade backfill
-  keeps existing plugins enabled and still runs valid plugins' migrations
-  while they are disabled. After upgrading, run database updates (AdminCP or
-  `php bin/migrate.php`) and check the plugins page for new reason strings.
-
-### Added
 - Opt-in **Remember me** on sign-in (issue #27): a 30-day sliding cookie that
   keeps one browser signed in. The token rotates on every restore; only a
   SHA-256 hash of the validator is stored. Sign-out, password change, email
   reset and bans revoke it, and replaying a rotated cookie revokes every
   remembered browser for that member. Unchecked by default; registration never
-  sets it.
+  sets it. The control is a thumb-sized target on phones.
+- Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
+  super administrator enables it in AdminCP. Manifests now require an `id`
+  equal to the folder name; invalid or renamed copies are listed with a
+  plain-language reason and never load, while a one-time upgrade backfill
+  keeps existing plugins enabled and still runs valid plugins' migrations
+  while they are disabled. Uninstalling an invalid copy removes its files
+  without ever executing it. After upgrading, run database updates (AdminCP or
+  `php bin/migrate.php`) and check the plugins page for new reason strings.
+- Clickable emoji picker in every post and PM composer (issue #29): category
+  tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
+  working without JavaScript, and the panel overlays the composer on wide
+  screens but joins the flow above it on narrow ones.
 
 ### Fixed
+- Staff can reply in locked topics (issue #30): moderators, administrators and
+  the super admin keep the composer and their replies are accepted, while the
+  topic stays locked for members. Locked replies still bump the topic, notify
+  the starter and fire mentions.
 - Sessions now actually last their configured idle and absolute limits. The
   board keeps session files in `storage/sessions` (outside the web root and
   the shared system temp dir) and aligns PHP's GC lifetime with the absolute
   limit, so a host's short stock collector cannot delete a live session early.
 - HTTPS detection for the session and remember-me cookies shares one helper:
   direct HTTPS, or a forwarded protocol from a peer on `trusted_proxy_ips`
-  (issue #8's allowlist). Cookies are never marked Secure on plain HTTP.
+  (issue #8's allowlist). Cookies are never marked Secure on plain HTTP. A
+  forwarded protocol is trusted only when it carries a single value, so a
+  proxy that appends rather than overwrites cannot be used to force the flag.
 
 ### Security
 - **1.0 security audit (issue #13):** the frozen surface at `f06a1427` was
