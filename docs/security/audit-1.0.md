@@ -74,6 +74,19 @@ fails the suite rather than relying on review.
 
 ---
 
+## Re-running this audit
+
+Split by area, never one mega-pass. Dispatch one fresh-context reviewer per
+section of the method above, each reading only the files its area needs and
+writing its rows and findings to a shared findings file; past roughly 150k
+tokens a reviewer stops connecting a suspicious line to a missing guard, which
+is the judgement this work depends on. Then one fix pass works from the findings
+file, and a fresh-context challenger attempts every Critical/High reproduction
+and re-verifies the repair path before sign-off. A green suite is evidence for
+the finding it covers; the challenge is what turns "fixed" into "verified" — the
+first challenge of this audit caught H1 only half-fixed while its suite was
+green.
+
 ## Findings
 
 ### Summary

@@ -36,6 +36,7 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 # the dev image has no GD), and v2test (superseded by v22test/v23test).
 SUITES = [
     'smoke',
+    'hygienecheck',
     'vulntest',
     'supertest',
     'authzcheck',

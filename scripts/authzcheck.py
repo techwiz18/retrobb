@@ -804,6 +804,15 @@ try:
           not missing, 'no probe for: ' + ', '.join(missing) if missing else
           '%d patterns' % len(patterns))
 
+    # ---- matrix coverage: every route needs a row, GET included ----------
+    matrix = open(os.path.join(ROOT, 'docs', 'security', 'route-matrix.md'),
+                  encoding='utf-8').read()
+    routes = re.findall(r"\$r->(?:get|post)\('#\^(.+?)\$#,", router)
+    unmapped = [p for p in routes if '`%s`' % p not in matrix]
+    check('every route in the router has a route-matrix row',
+          not unmapped, 'no row for: ' + ', '.join(unmapped) if unmapped else
+          '%d routes' % len(routes))
+
 finally:
     cleanup()
     for key, value in saved.items():
