@@ -54,6 +54,7 @@ final class Guard
         if (!Auth::isMod()) {
             self::forbidden();
         }
+        self::requireEnrolment();
     }
 
     /** Require an administrator. */
@@ -62,6 +63,7 @@ final class Guard
         if (!Auth::isAdmin()) {
             self::forbidden();
         }
+        self::requireEnrolment();
     }
 
     /** Require a super administrator. */
@@ -69,6 +71,19 @@ final class Guard
     {
         if (!Auth::isSuper()) {
             self::forbidden();
+        }
+        self::requireEnrolment();
+    }
+
+    /**
+     * Staff under an MFA policy who have not enrolled are sent to enrolment,
+     * not refused: the role check already passed, so this is a prompt (spec
+     * #49). With the policy off it is a no-op for everyone.
+     */
+    private static function requireEnrolment(): void
+    {
+        if (\RetroBB\Models\Mfa::enrollmentRequired(Auth::user())) {
+            redirect('/settings/security');
         }
     }
 

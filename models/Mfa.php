@@ -51,6 +51,33 @@ final class Mfa
         }
     }
 
+    /** The board's staff policy: off, admins or staff (ticket #55). */
+    public static function policy(): string
+    {
+        $p = setting('mfa_policy', 'off');
+        return in_array($p, ['admins', 'staff'], true) ? $p : 'off';
+    }
+
+    /**
+     * Whether this account owes enrolment before using staff surfaces: the
+     * policy names its group and it holds no factor yet. Pass the signed-in
+     * user from Auth::user(). A reset drops the credential, so the next
+     * request is unenrolled again with no extra state to maintain.
+     */
+    public static function enrollmentRequired(?array $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        $group = (string) ($user['user_group'] ?? '');
+        $applies = match (self::policy()) {
+            'staff' => in_array($group, ['mod', 'admin'], true),
+            'admins' => $group === 'admin',
+            default => false,
+        };
+        return $applies && !self::hasTotp((int) ($user['id'] ?? 0));
+    }
+
     /**
      * Consume a TOTP code: true only when it matches a credential at a step
      * newer than that credential's last accepted one. The conditional UPDATE

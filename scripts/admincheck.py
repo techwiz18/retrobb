@@ -185,8 +185,8 @@ EXPECTED = {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',
     },
     'Admin\\MaintenanceAdminController': {
-        'index', 'settingsPage', 'featuresPage', 'spamPage', 'saveSettings',
-        'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
+        'index', 'settingsPage', 'featuresPage', 'spamPage', 'securityPage',
+        'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml', 'runMigrate',
     },
 }
 
