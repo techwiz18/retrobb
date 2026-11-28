@@ -188,7 +188,9 @@ function proxy_ranges(): ?array
         }
         $bin = @inet_pton($addr);
         $max = $bin === false ? -1 : strlen($bin) * 8;
-        if ($bin === false || ($bits !== null && (!ctype_digit($bits) || (int) $bits > $max))) {
+        // Canonical prefix only: no sign, no leading zeros, no oversized value.
+        if ($bin === false
+            || ($bits !== null && (!preg_match('/^(?:0|[1-9][0-9]*)$/', $bits) || (int) $bits > $max))) {
             error_log('RetroBB: trusted_proxy_ips entry "' . $entry
                 . '" is not a valid IP address or CIDR range — no proxy is trusted.');
             $ranges = null;
