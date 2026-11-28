@@ -72,7 +72,7 @@ final class WebAuthn
     public static function newChallenge(string $type): string
     {
         Auth::startSession();
-        $challenge = self::b64url(random_bytes(32));
+        $challenge = B64::encode(random_bytes(32));
         $_SESSION['webauthn_challenge'] = [
             'value' => $challenge,
             'type' => $type,
@@ -110,7 +110,7 @@ final class WebAuthn
             'challenge' => self::newChallenge(self::TYPE_CREATE),
             'rp' => ['name' => \board_name(), 'id' => self::rpId()],
             'user' => [
-                'id' => self::b64url('retrobb-user-' . $userId),
+                'id' => B64::encode('retrobb-user-' . $userId),
                 'name' => $username,
                 'displayName' => $username,
             ],
@@ -185,7 +185,7 @@ final class WebAuthn
         }
         $credentialId = substr($authData, $offset, $idLength);
         $offset += $idLength;
-        $credentialIdB64 = self::b64url($credentialId);
+        $credentialIdB64 = B64::encode($credentialId);
         if (strlen($credentialIdB64) > 255) {
             return null;
         }
@@ -205,7 +205,7 @@ final class WebAuthn
         }
         return [
             'credential_id' => $credentialIdB64,
-            'public_key' => self::b64url($spki),
+            'public_key' => B64::encode($spki),
             'sign_count' => $signCount,
         ];
     }
@@ -229,7 +229,7 @@ final class WebAuthn
             || $signature === '' || !self::authDataHeaderOk($authData, false)) {
             return null;
         }
-        $der = self::unb64url($publicKeyB64);
+        $der = B64::decode($publicKeyB64);
         if ($der === null || $der === '') {
             return null;
         }
@@ -389,21 +389,6 @@ final class WebAuthn
         return "-----BEGIN PUBLIC KEY-----\n"
             . chunk_split(base64_encode($der), 64, "\n")
             . "-----END PUBLIC KEY-----\n";
-    }
-
-    public static function b64url(string $raw): string
-    {
-        return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
-    }
-
-    public static function unb64url(string $encoded): ?string
-    {
-        if ($encoded === '' || preg_match('/[^A-Za-z0-9_-]/', $encoded) !== 0) {
-            return null;
-        }
-        $padded = str_pad($encoded, strlen($encoded) + (4 - strlen($encoded) % 4) % 4, '=');
-        $raw = base64_decode(strtr($padded, '-_', '+/'), true);
-        return $raw === false ? null : $raw;
     }
 
     private static function uint16(string $data, int $offset): int

@@ -23,20 +23,20 @@ key before anyone can enrol an authenticator app.
   ```
 
   Generate the value with any cryptographically secure random source.
-- **Missing or malformed key:** the Security page refuses authenticator-app
-  enrolment with "MFA enrolment is unavailable: this board has no valid app
-  key. Ask the site owner to set app_key in config.php." Passkey enrolment does
-  not need the key and still works where passkeys are available. Board pages
-  and password-only sign-in are unaffected. Accounts that already enrolled a
-  TOTP credential fail closed while the key is unusable: their codes cannot be
-  decrypted, so they must sign in with a recovery code (or be reset).
+- **Missing or malformed key:** the Security page refuses enrolment — both
+  authenticator-app and passkey — with "MFA enrolment is unavailable: this
+  board has no valid app key. Ask the site owner to set app_key in config.php."
+  Board pages and password-only sign-in are unaffected. Accounts that already
+  enrolled a TOTP credential fail closed while the key is unusable: their codes
+  cannot be decrypted, so they must sign in with a recovery code (or be reset).
 - **Back up `config.php`, and never rotate `app_key` casually.** Changing it
   makes every stored TOTP secret unreadable. Enrolled members then need a
   recovery code or an MFA reset.
 
 Run the database updates after uploading a build with MFA
-(migrations 020–021 add the credential and recovery-code tables plus the
-passkey credential-id index): AdminCP → Dashboard ("Database updates"), or
+(migrations 020–022 add the credential and recovery-code tables, the passkey
+credential-id index, and the `users.mfa_epoch` column that lets an MFA reset
+evict live sessions): AdminCP → Dashboard ("Database updates"), or
 `php bin/migrate.php` over SSH. There are no MFA-specific CLI commands.
 
 ## Enrolling factors (members)
@@ -50,9 +50,10 @@ Authenticator apps and recovery codes**, or `/settings/security` directly.
    RFC 6238: 6 digits, 30-second period, SHA-1, with one step of clock skew.
 2. **Confirm a live code.** Nothing is stored until a current code proves the
    proposed secret, so a mistyped secret cannot lock the member out.
-3. **Save the recovery codes.** On the first successful enrolment the board
-   shows ten single-use codes, grouped `xxxx-xxxx-xxxx-xxxx`; they are shown
-   exactly once and only hashes are stored.
+3. **Save the recovery codes.** On the first successful enrolment — the first
+   authenticator app or the first passkey — the board shows ten single-use
+   codes, grouped `xxxx-xxxx-xxxx-xxxx`; they are shown exactly once and only
+   hashes are stored.
 
 The Security page lists every enrolled credential and passkey with its label,
 created time and last-used time, so an unrecognised device is visible. Adding
@@ -155,10 +156,12 @@ AdminCP → **Users** → **Reset MFA** on the target account
 (`POST /admin/user/<id>/mfa-reset`). It is super-admin only, refused against
 the actor's own account (a hijacked super session must not strip its own second
 factor), and requires a recent factor proof. It clears every credential and
-recovery code in one transaction, returning the account to the unenrolled
-state, so any staff enforcement applies to it again immediately. Every reset is
-written to the mod log as `mfa_reset`, naming the actor and the target
-username, and appears on AdminCP → Mod log.
+recovery code in one transaction and bumps the account's `mfa_epoch`, so every
+session minted before the reset is signed out on its next request — a stolen
+cookie cannot survive the reset and enrol its own factor. The account returns
+to the unenrolled state, so any staff enforcement applies to it again
+immediately. Every reset is written to the mod log as `mfa_reset`, naming the
+actor and the target username, and appears on AdminCP → Mod log.
 
 ## Routes
 

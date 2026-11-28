@@ -39,7 +39,7 @@ final class Crypto
         if ($ct === false || strlen($tag) !== self::TAG_BYTES) {
             return null;
         }
-        return self::VERSION . '.' . self::b64($nonce) . '.' . self::b64($tag) . '.' . self::b64($ct);
+        return self::VERSION . '.' . B64::encode($nonce) . '.' . B64::encode($tag) . '.' . B64::encode($ct);
     }
 
     /** Open an envelope produced by encrypt(); null when it is bad, tampered or unreadable. */
@@ -53,9 +53,9 @@ final class Crypto
         if (count($parts) !== 4 || $parts[0] !== self::VERSION) {
             return null;
         }
-        $nonce = self::unb64($parts[1]);
-        $tag = self::unb64($parts[2]);
-        $ct = self::unb64($parts[3]);
+        $nonce = B64::decode($parts[1]);
+        $tag = B64::decode($parts[2]);
+        $ct = B64::decode($parts[3]);
         if ($nonce === null || $tag === null || $ct === null
             || strlen($nonce) !== self::NONCE_BYTES || strlen($tag) !== self::TAG_BYTES || $ct === '') {
             return null;
@@ -76,20 +76,5 @@ final class Crypto
             return null;
         }
         return (string) hex2bin($hex);
-    }
-
-    private static function b64(string $raw): string
-    {
-        return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
-    }
-
-    private static function unb64(string $encoded): ?string
-    {
-        if ($encoded === '' || preg_match('/[^A-Za-z0-9_-]/', $encoded)) {
-            return null;
-        }
-        $padded = str_pad($encoded, strlen($encoded) + (4 - strlen($encoded) % 4) % 4, '=');
-        $raw = base64_decode(strtr($padded, '-_', '+/'), true);
-        return $raw === false ? null : $raw;
     }
 }

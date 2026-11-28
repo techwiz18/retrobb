@@ -62,9 +62,16 @@ RESET_TARGET = 'mfa_reset_target'
 # Passkey probes (ticket #57): one with TOTP as a fallback, one passkey-only.
 PASSKEY_PROBE = 'mfa_passkey_probe'
 PASSKEY_ONLY = 'mfa_passkey_only'
+# Review-fix probes: a reset target holding a live session, a password-reset
+# target, and an account whose session leaks into the next sign-in.
+EPOCH_PROBE = 'mfa_epoch_probe'
+PW_RESET_PROBE = 'mfa_pwreset_probe'
+SHARED_PROBE = 'mfa_shared_probe'
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
-               PASSKEY_PROBE, PASSKEY_ONLY]
+               PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
+               SHARED_PROBE]
 BANNER = 'Two-step verification is required for staff'
+PASSKEY_ERROR = 'could not be added'
 
 
 def session():
@@ -187,6 +194,8 @@ def cleanup():
     sql("DELETE m FROM modlog m LEFT JOIN users u ON u.id=m.actor_id"
         " WHERE m.action='mfa_reset'"
         " AND (m.detail IN (%s) OR u.username IN (%s))" % (names, names))
+    sql("DELETE r FROM password_resets r LEFT JOIN users u ON u.id=r.user_id"
+        " WHERE u.username IN (%s)" % names)
     for user in PROBE_USERS:
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % user)
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % user)
@@ -1036,7 +1045,10 @@ try:
     status, _, logpage = get_noredirect(probe_admin, '/admin/modlog')
     check('the modlog page shows the reset', 'mfa_reset' in logpage and RESET_TARGET in logpage)
 
-    # Re-enrol: the remaining refusals must have something to protect.
+    # Re-enrol: the remaining refusals must have something to protect. The
+    # reset evicted the target's session too, so the password signs in again
+    # (the account is unenrolled, so no factor is asked for).
+    target_op, _, _ = sign_in(RESET_TARGET)
     secret_t, _ = enroll(target_op)
     confirm(target_op, totp(secret_t))
     check('the target re-enrols for the refusal checks',
@@ -1075,12 +1087,126 @@ try:
           count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
     check('the refused mod reset writes no modlog row', reset_logs() == before_logs)
 
+    # --- an MFA reset evicts the target's live sessions ---------------------
+    set_policy('off')
+    epoch_op = make_user(EPOCH_PROBE, 'admin')
+    secret_e, _ = enroll(epoch_op)
+    confirm(epoch_op, totp(secret_e))
+    logout(epoch_op)
+    live = gate_session()
+    _, loc, _ = login_gate(live, EPOCH_PROBE, PASS, '/alerts')
+    reset_step_for(EPOCH_PROBE)
+    _, loc, _ = challenge_post(live, {'code': totp(secret_e, offset=1)})
+    check('the reset target signs in with its factor', loc.endswith('/alerts'), loc)
+    _, _, home = get(live, '/')
+    check('the reset target has a live factor-proven session', 'Log out' in home)
+    epoch_id = uid(EPOCH_PROBE)
+
+    reset_step_for(ADMIN_PROBE)
+    status, loc, _ = step_up(probe_admin, {'code': totp(secret)}, '/admin/users')
+    check('the reset actor steps up again', loc.endswith('/admin/users'), loc)
+    status, loc, _ = mfa_reset(probe_admin, epoch_id)
+    check('the session-eviction reset lands',
+          status == 302 and loc.endswith('/admin/users'), loc)
+    _, _, home = get(live, '/')
+    check('the reset evicts the target live session',
+          'Log out' not in home and 'log in again' in home.lower(), home[:160])
+    status, loc, _ = get_noredirect(live, '/settings/security')
+    check('the evicted session cannot reach the enrolment page',
+          status == 302 and '/login' in loc, loc)
+    set_policy('admins')
+    _, url, page = sign_in(EPOCH_PROBE)
+    check('the reset target is unenrolled and forced to enrol under policy',
+          url.endswith('/settings/security') and 'Add authenticator app' in page, url)
+    set_policy('off')
+
+    # --- a password reset leaves MFA intact (ADR-0001) ----------------------
+    pw_op = make_user(PW_RESET_PROBE)
+    secret_pw, _ = enroll(pw_op)
+    confirm(pw_op, totp(secret_pw))
+    pw_id = uid(PW_RESET_PROBE)
+    creds_before = sql("SELECT id, factor_type, secret_ciphertext FROM mfa_credentials"
+                       " WHERE user_id=%s ORDER BY id" % pw_id)
+    codes_before = sql("SELECT code_hash FROM mfa_recovery_codes"
+                       " WHERE user_id=%s ORDER BY id" % pw_id)
+    token = os.urandom(32).hex()
+    sql("INSERT INTO password_resets (user_id, token_hash, expires_at, created_at)"
+        " VALUES (%s, SHA2('%s',256), DATE_ADD(NOW(), INTERVAL 1 HOUR), NOW())"
+        % (pw_id, token))
+    reset_op = session()
+    _, _, page = get(reset_op, '/reset-password?token=' + token)
+    check('the reset form opens for a live token', 'Set new password' in page)
+    _, page = post(reset_op, '/reset-password',
+                   {'csrf': csrf(page), 'token': token,
+                    'password': NEW_PASS, 'password2': NEW_PASS})
+    check('the password reset completes', 'Password set' in page, page[:160])
+    check('a password reset leaves the credential rows unchanged',
+          sql("SELECT id, factor_type, secret_ciphertext FROM mfa_credentials"
+              " WHERE user_id=%s ORDER BY id" % pw_id) == creds_before)
+    check('a password reset leaves the recovery codes unchanged',
+          sql("SELECT code_hash FROM mfa_recovery_codes"
+              " WHERE user_id=%s ORDER BY id" % pw_id) == codes_before)
+    pw_gate = gate_session()
+    _, loc, _ = login_gate(pw_gate, PW_RESET_PROBE, NEW_PASS)
+    check('after a password reset the new password still lands on the challenge',
+          loc.endswith('/login/mfa'), loc)
+    _, _, home = get(pw_gate, '/')
+    check('after a password reset the new password alone issues no session',
+          'Log out' not in home)
+
     # --- passkeys, phase two (ticket #57) ----------------------------------
     set_policy('off')
     set_board_url(base)
     split = urllib.parse.urlsplit(base)
     origin = '%s://%s' % (split.scheme, split.netloc)
     rp_id = split.hostname or 'localhost'
+
+    # --- session state never outlives the account on a shared browser ------
+    shared = make_user(SHARED_PROBE)
+    secret_sh, _ = enroll(shared)
+    confirm(shared, totp(secret_sh))
+    status, loc, _ = step_up(shared, {'code': totp(secret_sh, offset=1)})
+    check('the shared-browser probe steps up', loc.endswith('/settings/security'), loc)
+    secret_half, page = enroll(shared, 'Pending app')
+    check('A starts a half-finished enrolment',
+          bool(secret_half) and secret_half in page)
+    _, _, pkpage = get(shared, '/settings/security/passkey/new')
+    shared_opts = passkey_options(pkpage)
+    check('A starts a passkey registration', shared_opts is not None)
+    shared_challenge = shared_opts['publicKey']['challenge'] if shared_opts else ''
+    # Regenerate last and do not load the security page: the new codes must
+    # still be sitting in A's session when A signs out.
+    _, _, sec = get(shared, '/settings/security')
+    status, loc, _ = post_noredirect(shared, '/settings/security/regenerate',
+                                     {'csrf': csrf(sec)})
+    check('A regenerates recovery codes',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('A has a fresh code set to leak', count_for(SHARED_PROBE,
+                                                      'mfa_recovery_codes') == '10')
+    logout(shared)
+
+    _, _, html = get(shared, '/login')
+    post(shared, '/login', {'csrf': csrf(html), 'login': MEMBER_PROBE, 'password': PASS})
+    _, _, page = get(shared, '/settings/security')
+    check("a previous account's recovery codes never render for the next account",
+          'recovery-codes' not in page and 'Save these recovery codes' not in page,
+          page[:160])
+    status, loc, page = get_noredirect(shared, '/settings/security/enroll')
+    check("a previous account's half-finished enrolment cannot be resumed",
+          loc.endswith('/settings/security') and secret_half not in page, loc)
+
+    auth_b = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_b)
+    _, _, bsec = get(shared, '/settings/security')
+    payload = auth_b.registration(shared_challenge)
+    status, _, page = post_noredirect(shared, '/settings/security/passkey/new',
+                                      {'csrf': csrf(bsec), 'label': 'Leftover',
+                                       'passkey': json.dumps(payload)})
+    check('a passkey challenge left by the previous account is refused',
+          status == 200 and PASSKEY_ERROR in page, page[-160:])
+    check('the left-behind challenge stores no passkey',
+          passkey_rows(MEMBER_PROBE) == [])
+    logout(shared)
 
     pk_user = session()
     _, _, html = get(pk_user, '/register')
@@ -1101,8 +1227,6 @@ try:
 
     # Refused registrations first: with no credential yet, adding needs no
     # step-up, so each attempt can reach the verifier.
-    PASSKEY_ERROR = 'could not be added'
-
     def registration_refused(label, build):
         status, _, page = register_passkey(pk_user, auth, 'Rejected', build)
         check(label, status == 200 and PASSKEY_ERROR in page, page[-160:])
@@ -1133,8 +1257,50 @@ try:
           len(rows) == 1 and rows[0][1] == b64u(auth.cred_id) and rows[0][2] == '0', rows)
     check('the passkey stores a public key (not a secret)',
           len(rows) == 1 and len(rows[0][3]) > 40, rows)
+    check('a first passkey enrolment mints ten recovery codes',
+          count_for(PASSKEY_PROBE, 'mfa_recovery_codes') == '10')
     _, _, page = get(pk_user, '/settings/security')
+    m = re.search(r'id="recovery-codes"[^>]*>(.*?)</textarea>', page, re.S)
+    pk_codes = m.group(1).strip().split() if m else []
+    check('the passkey recovery codes are shown once', len(pk_codes) == 10,
+          len(pk_codes))
+    pk_hashes = set(sql('SELECT code_hash FROM mfa_recovery_codes'
+                        ' WHERE user_id=%s' % uid(PASSKEY_PROBE)).splitlines())
+    check('the passkey recovery codes are stored as SHA-256 hashes',
+          pk_hashes == {hashlib.sha256(normalize(c).encode()).hexdigest()
+                        for c in pk_codes})
+    check('no passkey recovery code is stored in plaintext',
+          not any(c in sql('SELECT code_hash, IFNULL(used_at, "")'
+                           ' FROM mfa_recovery_codes WHERE user_id=%s'
+                           % uid(PASSKEY_PROBE)) for c in pk_codes))
+    _, _, page = get(pk_user, '/settings/security')
+    check('the passkey recovery codes are not shown again',
+          'recovery-codes' not in page)
     check('the passkey is listed on the security page', 'Test passkey' in page)
+
+    # A missing app key refuses passkey enrolment as well as TOTP (spec #49).
+    cfg_path = os.path.join(ROOT, 'storage', 'test-config.php')
+    with open(cfg_path) as fh:
+        cfg_orig = fh.read()
+    try:
+        with open(cfg_path, 'w') as fh:
+            fh.write(re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", cfg_orig))
+        time.sleep(2.5)  # opcache revalidates config.php on a timer
+        status, loc, _ = get_noredirect(pk_user, '/settings/security/passkey/new')
+        check('passkey enrolment is refused without an app key',
+              status == 302 and loc.endswith('/settings/security'), loc)
+        _, _, sec = get(pk_user, '/settings/security')
+        check('the passkey refusal explains the missing app key',
+              'no valid app key' in sec)
+        status, loc, _ = register_passkey(pk_user, auth, 'Keyless')
+        check('a passkey registration without an app key is refused',
+              status == 302 and loc.endswith('/settings/security'), loc)
+        check('the keyless registration stores nothing',
+              len(passkey_rows(PASSKEY_PROBE)) == 1)
+    finally:
+        with open(cfg_path, 'w') as fh:
+            fh.write(cfg_orig)
+        time.sleep(2.5)
 
     # A passkey-only account goes through the same gate, passkey first.
     logout(pk_user)

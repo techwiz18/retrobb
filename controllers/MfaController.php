@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
+use RetroBB\Core\B64;
 use RetroBB\Core\Crypto;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Totp;
@@ -159,16 +160,7 @@ class MfaController
             $this->renderChallenge('Too many attempts. Wait a few minutes and try again.', $user);
             return;
         }
-        $passkey = trim((string) ($_POST['passkey'] ?? ''));
-        $recovery = trim((string) ($_POST['recovery'] ?? ''));
-        if ($passkey !== '') {
-            $ok = $this->verifyPasskeyProof((int) $user['id'], $passkey);
-        } elseif ($recovery !== '') {
-            // Recovery codes are accepted case- and separator-insensitively.
-            $ok = Mfa::useRecoveryCode((int) $user['id'], $recovery);
-        } else {
-            $ok = Mfa::verifyTotp((int) $user['id'], (string) ($_POST['code'] ?? ''));
-        }
+        $ok = $this->verifyProof((int) $user['id']);
         if (!$ok) {
             AuthController::loginFailed($tkey);
             // One message for every failure: never say which factor was
@@ -217,15 +209,7 @@ class MfaController
             $this->renderStepUp('Too many attempts. Wait a few minutes and try again.', $next, $me);
             return;
         }
-        $passkey = trim((string) ($_POST['passkey'] ?? ''));
-        $recovery = trim((string) ($_POST['recovery'] ?? ''));
-        if ($passkey !== '') {
-            $ok = $this->verifyPasskeyProof((int) $me['id'], $passkey);
-        } elseif ($recovery !== '') {
-            $ok = Mfa::useRecoveryCode((int) $me['id'], $recovery);
-        } else {
-            $ok = Mfa::verifyTotp((int) $me['id'], (string) ($_POST['code'] ?? ''));
-        }
+        $ok = $this->verifyProof((int) $me['id']);
         if (!$ok) {
             AuthController::loginFailed($tkey);
             $this->renderStepUp('That code did not match. Try again.', $next, $me);
@@ -292,6 +276,10 @@ class MfaController
     {
         Guard::requireLogin('/settings/security');
         $me = Auth::user();
+        if (Crypto::key() === null) {
+            Guard::flashThenReturn('/settings/security',
+                'MFA enrolment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
+        }
         if (!WebAuthn::available()) {
             Guard::flashThenReturn('/settings/security',
                 'Passkeys need HTTPS or localhost, so they are unavailable on this board URL.'
@@ -307,6 +295,10 @@ class MfaController
         Guard::requireLogin('/settings/security');
         Guard::csrf('/settings/security');
         $me = Auth::user();
+        if (Crypto::key() === null) {
+            Guard::flashThenReturn('/settings/security',
+                'MFA enrolment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
+        }
         if (!WebAuthn::available()) {
             Guard::flashThenReturn('/settings/security',
                 'Passkeys need HTTPS or localhost, so they are unavailable on this board URL.'
@@ -321,9 +313,9 @@ class MfaController
         $data = $payload !== '' ? json_decode($payload, true) : null;
         $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_CREATE);
         $clientData = is_array($data)
-            ? WebAuthn::unb64url((string) ($data['clientDataJSON'] ?? '')) : null;
+            ? B64::decode((string) ($data['clientDataJSON'] ?? '')) : null;
         $attestation = is_array($data)
-            ? WebAuthn::unb64url((string) ($data['attestationObject'] ?? '')) : null;
+            ? B64::decode((string) ($data['attestationObject'] ?? '')) : null;
         $result = ($challenge !== null && $clientData !== null && $attestation !== null)
             ? WebAuthn::verifyRegistration($clientData, $attestation, $challenge)
             : null;
@@ -336,7 +328,35 @@ class MfaController
                 'That passkey could not be added. Try again, or use an authenticator app.'));
             return;
         }
+        // Recovery codes belong to the account, so a first passkey mints them
+        // too. The passkey is already stored: a failure here must not 500.
+        $codes = [];
+        try {
+            $codes = Mfa::ensureRecoveryCodes((int) $me['id']);
+        } catch (\Throwable) {
+        }
+        if ($codes !== []) {
+            $_SESSION['mfa_new_codes'] = $codes;
+        }
         Guard::flashThenReturn('/settings/security', 'Passkey added.', true);
+    }
+
+    /**
+     * One factor proof for this user: passkey, recovery code, or TOTP code.
+     * Shared by the sign-in challenge and step-up so both gates agree.
+     */
+    private function verifyProof(int $userId): bool
+    {
+        $passkey = trim((string) ($_POST['passkey'] ?? ''));
+        if ($passkey !== '') {
+            return $this->verifyPasskeyProof($userId, $passkey);
+        }
+        // Recovery codes are accepted case- and separator-insensitively.
+        $recovery = trim((string) ($_POST['recovery'] ?? ''));
+        if ($recovery !== '') {
+            return Mfa::useRecoveryCode($userId, $recovery);
+        }
+        return Mfa::verifyTotp($userId, (string) ($_POST['code'] ?? ''));
     }
 
     /**
@@ -354,9 +374,9 @@ class MfaController
             return false;
         }
         $credentialId = (string) ($data['credentialId'] ?? '');
-        $clientData = WebAuthn::unb64url((string) ($data['clientDataJSON'] ?? ''));
-        $authData = WebAuthn::unb64url((string) ($data['authenticatorData'] ?? ''));
-        $signature = WebAuthn::unb64url((string) ($data['signature'] ?? ''));
+        $clientData = B64::decode((string) ($data['clientDataJSON'] ?? ''));
+        $authData = B64::decode((string) ($data['authenticatorData'] ?? ''));
+        $signature = B64::decode((string) ($data['signature'] ?? ''));
         if ($credentialId === '' || $clientData === null || $authData === null || $signature === null) {
             return false;
         }

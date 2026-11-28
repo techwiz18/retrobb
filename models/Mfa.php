@@ -37,12 +37,6 @@ final class Mfa
         return $at > 0 && time() - $at <= self::stepUpWindow();
     }
 
-    /** Whether a password sign-in must go through the factor gate. */
-    public static function hasTotp(int $userId): bool
-    {
-        return self::hasCredentialOfType($userId, 'totp');
-    }
-
     /** Whether this account has any factor (TOTP or passkey). */
     public static function hasAnyCredential(int $userId): bool
     {
@@ -52,19 +46,6 @@ final class Mfa
             return $st->fetchColumn() !== false;
         } catch (\Throwable) {
             return false;
-        }
-    }
-
-    private static function hasCredentialOfType(int $userId, string $type): bool
-    {
-        try {
-            $st = Db::pdo()->prepare(
-                'SELECT 1 FROM mfa_credentials WHERE user_id=? AND factor_type=? LIMIT 1'
-            );
-            $st->execute([$userId, $type]);
-            return $st->fetchColumn() !== false;
-        } catch (\Throwable) {
-            return false; // Pre-migration board: password-only sign-in.
         }
     }
 
@@ -292,8 +273,9 @@ final class Mfa
 
     /**
      * Super-admin MFA reset: drop every credential and recovery code in one
-     * transaction, so the account lands in the unenrolled state with no
-     * half-cleared factor. The caller owns the authorisation and the modlog.
+     * transaction with an epoch bump, so the account lands in the unenrolled
+     * state and every session minted before the reset is evicted. The caller
+     * owns the authorisation and the modlog.
      */
     public static function resetForUser(int $userId): bool
     {
@@ -302,6 +284,7 @@ final class Mfa
         try {
             $pdo->prepare('DELETE FROM mfa_credentials WHERE user_id=?')->execute([$userId]);
             $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
+            $pdo->prepare('UPDATE users SET mfa_epoch=mfa_epoch+1 WHERE id=?')->execute([$userId]);
             $pdo->commit();
             return true;
         } catch (\Throwable) {
@@ -343,10 +326,7 @@ final class Mfa
 
     /**
      * Store a confirmed TOTP credential. Returns the plaintext recovery codes
-     * to show once, or [] when the member already has a code set.
-     *
-     * Codes belong to the account, not the credential: a second authenticator
-     * app must not mint a second set.
+     * to show once (none when the member already has an unused code set).
      */
     public static function activateTotp(int $userId, string $label, string $ciphertext, int $step): array
     {
@@ -358,15 +338,7 @@ final class Mfa
                 'INSERT INTO mfa_credentials (user_id, factor_type, label, secret_ciphertext, last_accepted_step, created_at)'
                 . " VALUES (?,'totp',?,?,?,?)"
             )->execute([$userId, $label, $ciphertext, $step, date('Y-m-d H:i:s')]);
-            $count = $pdo->prepare('SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=?');
-            $count->execute([$userId]);
-            if ((int) $count->fetchColumn() === 0) {
-                $codes = self::generateRecoveryCodes();
-                $ins = $pdo->prepare('INSERT INTO mfa_recovery_codes (user_id, code_hash, created_at) VALUES (?,?,?)');
-                foreach ($codes as $code) {
-                    $ins->execute([$userId, self::hashCode($code), date('Y-m-d H:i:s')]);
-                }
-            }
+            $codes = self::ensureRecoveryCodes($userId);
             $pdo->commit();
         } catch (\Throwable $t) {
             if ($pdo->inTransaction()) {
@@ -375,6 +347,34 @@ final class Mfa
             throw $t;
         }
         return $codes;
+    }
+
+    /**
+     * Mint a set of recovery codes only when the account has none unused.
+     * Codes belong to the account, not the credential: a second authenticator
+     * or a first passkey must not mint a second set. Returns the plaintext
+     * codes to show once, or [] when a set already exists.
+     */
+    public static function ensureRecoveryCodes(int $userId): array
+    {
+        return Db::transact(function () use ($userId): array {
+            $pdo = Db::pdo();
+            $count = $pdo->prepare(
+                'SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=? AND used_at IS NULL'
+            );
+            $count->execute([$userId]);
+            if ((int) $count->fetchColumn() > 0) {
+                return [];
+            }
+            $codes = self::generateRecoveryCodes();
+            $ins = $pdo->prepare(
+                'INSERT INTO mfa_recovery_codes (user_id, code_hash, created_at) VALUES (?,?,?)'
+            );
+            foreach ($codes as $code) {
+                $ins->execute([$userId, self::hashCode($code), date('Y-m-d H:i:s')]);
+            }
+            return $codes;
+        });
     }
 
     /** Ten transcribable codes, 80 bits each from random_bytes. */

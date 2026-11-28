@@ -2,7 +2,7 @@
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/settings/security')) ?>">Security</a> &raquo; Add passkey</div>
 <div class="maintitle">Add passkey</div>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
-<p>Your browser will ask you to confirm with this device's screen lock, fingerprint or security key. Nothing is stored until the device answers the challenge.</p>
+<p>Your browser will ask you to confirm with this device's screen lock, fingerprint or hardware authenticator. Nothing is stored until the device answers the challenge.</p>
 <form method="post" action="<?= e(url('/settings/security/passkey/new')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
   <label>Label (so you can tell your devices apart)<br><input type="text" name="label" maxlength="64" value="<?= e($label) ?>" placeholder="This device"></label><br><br>

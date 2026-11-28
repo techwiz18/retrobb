@@ -71,7 +71,8 @@ class Auth
         // Start both clocks here: validateSession() enforces them from now on.
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
-        unset($_SESSION['mfa_pending']);
+        unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
+            $_SESSION['webauthn_challenge']);
         // A new sign-in has not proven a factor yet; the challenge marks it.
         unset($_SESSION['mfa_recent_at']);
         $_SESSION['user'] = [
@@ -83,13 +84,17 @@ class Auth
             'is_super' => (int) ($user['is_super'] ?? 0),
             'super_known' => array_key_exists('is_super', $user),
         ];
+        // An MFA reset bumps the account epoch; validateSession() signs out a
+        // session whose epoch no longer matches the live row.
+        $_SESSION['mfa_epoch'] = (int) ($user['mfa_epoch'] ?? 0);
     }
 
     public static function logout(): void
     {
         self::startSession();
         unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['mfa_pending'],
-            $_SESSION['mfa_recent_at']);
+            $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
+            $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch']);
         session_regenerate_id(true);
     }
 
@@ -219,6 +224,14 @@ class Auth
         }
         if (!$fresh) {
             self::logout();
+            return;
+        }
+        // An MFA reset bumped the account epoch: a session minted before it is
+        // dead even if the cookie survived. Pre-migration rows/sessions both
+        // read as 0, so existing sign-ins are unaffected.
+        if ((int) ($fresh['mfa_epoch'] ?? 0) !== (int) ($_SESSION['mfa_epoch'] ?? 0)) {
+            self::logout();
+            $_SESSION['flash_error'] = 'Your security settings changed. Please log in again.';
             return;
         }
         $_SESSION['user']['username'] = $fresh['username'];
