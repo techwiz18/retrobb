@@ -73,12 +73,17 @@ still honours the old marker, so there is no outage window.
 
 ## Rollback
 
-If the credential path is not working, temporarily add:
+If the credential path is not working, keep the updated Worker (it must still
+send `X-Forwarded-Host: techwiz.dad`) and temporarily use the canonical-host
+fallback:
 
 ```php
+'trusted_proxy_header'      => 'X-Forwarded-Host',
+'trusted_proxy_secret'      => '',
+'trusted_proxy_secret_header' => '',
 'trust_legacy_proxy_header' => true,
 ```
 
-and point `trusted_proxy_header` back at the header the Worker currently sends
-(`X-Hub-Worker`). This is a one-release escape hatch; fix the credential and
-remove the flag.
+Do not point `trusted_proxy_header` back at `X-Hub-Worker`: its secret value is
+not the Board URL host, so it cannot satisfy the canonical-host check. The
+legacy flag is a one-release escape hatch; fix the credential and remove it.

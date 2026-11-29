@@ -85,9 +85,11 @@
   credential lets a proxy with a shared or changing source address (such as a
   Cloudflare Worker) prove itself without maintaining CDN ranges. An empty
   list trusts nobody; a malformed list fails closed. The explicit
-  `trust_legacy_proxy_header` flag preserves the old header-only exemption for
-  one release only. Client IPs are unchanged: throttling, CAPTCHA and audit
-  logs still use the direct peer, and forwarded chains are not parsed. See
+  `trust_legacy_proxy_header` flag preserves a canonical forwarded-host
+  exemption for one release only, but only when the proxy already sends the
+  Board URL's host — a presence marker still needs the credential migration.
+  Client IPs are unchanged: throttling, CAPTCHA and audit logs still use the
+  direct peer, and forwarded chains are not parsed. See
   `docs/reverse-proxy.md` and `docs/ops/proxy-cutover.md`.
 - **Upgrade note:** an empty `trusted_proxy_ips` no longer exempts the
   forwarded header. List the proxy address, configure a proxy credential, or
