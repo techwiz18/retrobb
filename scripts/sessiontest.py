@@ -399,12 +399,12 @@ else:
                  "    'session_absolute_seconds' => %d,\n"
                  "    'trusted_proxy_ips' => '10.0.0.0/8',\n];" % (idle, abs_))
         open(CFG, 'w').write(ORIG_CFG.replace('];', extra, 1))
-        time.sleep(3)  # opcache.revalidate_freq is 2s on the test board
+        time.sleep(0.1)  # flush the write; the test board disables opcache
 
     def restore_config():
         if ORIG_CFG is not None:
             open(CFG, 'w').write(ORIG_CFG)
-            time.sleep(3)
+            time.sleep(0.1)
 
     # A failed assertion must not leave the disposable board on 1-second
     # sessions for whichever suite runs next.
