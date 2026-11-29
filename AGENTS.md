@@ -6,6 +6,8 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 
 - **Repo root is the directory containing this file** (dedicated workspace; moved
   here from inside RandomProjects on 2026-10-08). NEVER use the old nested path.
+- **Start from `origin/main`.** Fetch first and branch from `origin/main`; the
+  workspace can open detached at `live` or on a stale local branch.
 - Always confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb)
   before any git operation.
 - The parent RandomProjects dir is a DIFFERENT repo. A past `git add -A` there
@@ -55,6 +57,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   clean up shared state (reports, bans) so they pass in any order. Hardcoding a
   fixture id or depending on another suite's leftovers is the bug that made the
   old suites fail against drifted databases (issue #9).
+- The test board runs with `opcache.enable=0` (`scripts/testenv.sh`), so config
+  rewrites are visible on the next request. Do not add opcache revalidation
+  sleeps; keep only waits that exercise real time.
 - The user tests concurrently in their browser — page-text counts race; assert
   on DB truth instead.
 - `require_once` is for class files ONLY. `config.php` returns a value, so it
@@ -101,6 +106,9 @@ Durable facts:
 - `live` = `main` + site-only files (`.cpanel.yml`, `DEPLOY.md`,
   `plugins/hub-shell/`). Deploy = push `live`, then cPanel **Update from
   Remote → Deploy**; the operator clicks that, not the agent.
+- **Live proxy:** `docs/ops/proxy-cutover.md` is the runbook; the Worker lives
+  in `techwiz18/techwiz-dad-hub`. After a deploy, run
+  `sh scripts/livecheck.sh`.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
   *Branch discipline* below). Run `--remote` after any push; a pre-push hook
   is installed with `--install-hook`.
@@ -150,3 +158,7 @@ Five canonical labels, names unchanged. See `docs/agents/triage-labels.md`.
 ### Domain docs
 
 Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Coding standards
+
+Reviewers read `CODING_STANDARDS.md` for judgement rules that automated checks cannot cover.
