@@ -77,18 +77,16 @@ def write_config(**extra):
     """Rewrite the test config in place: the container bind-mount follows the
     inode, so a temp-file rename would leave the old config mounted.
 
-    Wait out opcache: config.php is compiled by the first request after the
-    board starts, and revalidation happens on a 2s timer (same pattern as
-    scripts/mfatest.py: revalidation + file-update protection needs ~4s).
-    Without the wait the first phase can read the old config while every
-    phase is still inside the revalidation window.
+    The test board runs with opcache disabled (scripts/testenv.sh), so each
+    request rereads the file. A short beat keeps a request from starting while
+    the write is still being flushed; no revalidation timer to wait out.
     """
     if not BASE_CFG:
         return
     body = ''.join('    %s => %s,\n' % (php_lit(k), php_lit(v)) for k, v in extra.items())
     with open(CFG, 'w') as fh:
         fh.write(BASE_CFG.replace('\n];', '\n' + body + '];'))
-    time.sleep(4)
+    time.sleep(0.1)
 
 
 class NoRedir(urllib.request.HTTPRedirectHandler):

@@ -1285,7 +1285,7 @@ try:
     try:
         with open(cfg_path, 'w') as fh:
             fh.write(re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", cfg_orig))
-        time.sleep(1)  # opcache is disabled for the test board; one beat for the write
+        time.sleep(0.1)  # flush the write; the test board disables opcache
         status, loc, _ = get_noredirect(pk_user, '/settings/security/passkey/new')
         check('passkey enrollment is refused without an app key',
               status == 302 and loc.endswith('/settings/security'), loc)
@@ -1300,7 +1300,7 @@ try:
     finally:
         with open(cfg_path, 'w') as fh:
             fh.write(cfg_orig)
-        time.sleep(1)
+        time.sleep(0.1)
 
     # A passkey-only account goes through the same gate, passkey first.
     logout(pk_user)
