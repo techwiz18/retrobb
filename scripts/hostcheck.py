@@ -4,11 +4,13 @@ With board_url blank, nothing may build absolute links from the request Host:
 canonicals are relative, the sitemap omits locs, and password-reset mail
 refuses to send. With board_url set, absolute links come only from it.
 
-The canonical-host 301 may be skipped only when the direct peer (REMOTE_ADDR)
-is inside the configured trusted_proxy_ips AND the request carries the
-configured forwarded header. A forwarded header on its own proves nothing: a
-direct client can send one too. The suite drives the HTTP surface; the peer is
-whatever the board actually sees, never a guessed address.
+The canonical-host 301 may be skipped only when the request carries the
+configured forwarded header with the Board URL's host as its first value, and
+the request proves it came from the proxy: a direct peer (REMOTE_ADDR) inside
+trusted_proxy_ips, or a matching proxy credential. An empty list trusts
+nobody; the explicit legacy flag is the only header-only path. The suite drives
+the HTTP surface; the peer is whatever the board actually sees, never a guessed
+address.
 
 Peer cheat-sheet for the disposable board:
   - requests from the host through the published port arrive from the docker
@@ -148,15 +150,17 @@ def logs():
     return (r.stdout or '') + (r.stderr or '')
 
 
-def start_env_board(gateway):
+def start_env_board(gateway, extra=None):
     """A second board whose trust config comes only from env vars. Host
     requests arrive from the same bridge gateway, which is what we trust."""
     name = NAME + '-env'
     subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
     args = ['docker', 'run', '-d', '--rm', '--name', name, '-p', '0:8000',
             '-e', 'RETROBB_TRUSTED_PROXY_IPS=' + gateway,
-            '-e', 'RETROBB_PROXY_HEADER=' + HEADER,
-            '-v', ROOT + ':/app', '-w', '/app', '--network', 'retrobb-net']
+            '-e', 'RETROBB_PROXY_HEADER=' + HEADER]
+    for key, value in (extra or {}).items():
+        args += ['-e', '%s=%s' % (key, value)]
+    args += ['-v', ROOT + ':/app', '-w', '/app', '--network', 'retrobb-net']
     if os.path.isfile(CFG):
         args += ['-v', CFG + ':/app/config.php']
     args += ['retrobb-php', 'php', '-S', '0.0.0.0:8000', '-t', 'public', 'public/router.php']
@@ -223,6 +227,43 @@ try:
     check('an empty trusted list ignores the forwarded header',
           code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
 
+    write_config(force_board_host=True, trusted_proxy_header=HEADER, trusted_proxy_ips='',
+                 trust_legacy_proxy_header=True)
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example'])
+    check('the explicit legacy flag restores the header-only exemption',
+          code == 200, '%s %s' % (code, loc))
+
+    # --- proxy credential: proof without a stable peer address --------------
+    secret = 'hostcheck-secret-%d' % os.getpid()
+    write_config(force_board_host=True, trusted_proxy_header=HEADER, trusted_proxy_ips='',
+                 trusted_proxy_secret=secret, trusted_proxy_secret_header='X-Proxy-Secret')
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example',
+                                    'X-Proxy-Secret: ' + secret])
+    check('a valid proxy credential serves the proxied request',
+          code == 200, '%s %s' % (code, loc))
+    code, loc, _ = get(BASE + '/login', {'Host': 'evil.example', HEADER: 'board.example',
+                                         'X-Proxy-Secret': secret})
+    check('a proxy credential works from any source address',
+          code == 200, '%s %s' % (code, loc))
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example',
+                                    'X-Proxy-Secret: wrong-' + secret])
+    check('a wrong proxy credential gets the 301',
+          code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': evil.example',
+                                    'X-Proxy-Secret: ' + secret])
+    check('a valid credential does not excuse a forged forwarded host',
+          code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
+    code, loc, _ = inner('/login', ['Host: evil.example', 'X-Proxy-Secret: ' + secret])
+    check('a valid credential without the forwarded host still gets the 301',
+          code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
+    write_config(force_board_host=True, trusted_proxy_header=HEADER,
+                 trusted_proxy_ips='127.0.0.1',
+                 trusted_proxy_secret=secret, trusted_proxy_secret_header='X-Proxy-Secret')
+    code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example',
+                                    'X-Proxy-Secret: wrong-' + secret])
+    check('a configured credential never falls back to the IP allowlist',
+          code == 301 and loc == 'https://board.example/forum/login', '%s %s' % (code, loc))
+
     write_config(force_board_host=True, trusted_proxy_header='', trusted_proxy_ips='127.0.0.1')
     code, loc, _ = inner('/login', ['Host: evil.example', HEADER + ': board.example'])
     check('a blank forwarded-header name never exempts',
@@ -283,6 +324,32 @@ try:
     finally:
         stop_env_board()
 
+    write_config(force_board_host=True, trusted_proxy_header='', trusted_proxy_ips='')
+    try:
+        env_base = start_env_board('', {
+            'RETROBB_PROXY_SECRET': secret,
+            'RETROBB_PROXY_SECRET_HEADER': 'X-Proxy-Secret',
+        })
+        ready = False
+        for _ in range(20):
+            if env_base:
+                try:
+                    code, _, _ = get(env_base + '/login', {'Host': 'localhost'})
+                    ready = code != 0
+                except Exception:
+                    ready = False
+            if ready:
+                break
+            time.sleep(0.5)
+        code, loc, _ = get(env_base + '/login', {
+            'Host': 'evil.example', HEADER: 'board.example',
+            'X-Proxy-Secret': secret,
+        }) if ready else (0, '', '')
+        check('env vars supply the proxy credential and its header',
+              code == 200, '%s %s' % (code, loc))
+    finally:
+        stop_env_board()
+
     # --- dashboard warnings -------------------------------------------------
     def dashboard():
         cj = http.cookiejar.CookieJar()
@@ -298,17 +365,29 @@ try:
     dash = dashboard()
     check('dashboard keeps warning about a blank board URL',
           'password-reset email is disabled' in dash)
-    check('dashboard warns when the forwarded header has no trusted proxy',
-          'no trusted proxy addresses are listed' in dash)
+    check('dashboard warns when an empty trusted list has no credential',
+          'no usable proxy trust is set' in dash)
+    write_config(trusted_proxy_header=HEADER, trusted_proxy_ips='',
+                 trust_legacy_proxy_header=True)
+    check('dashboard drops the warning under the explicit legacy flag',
+          'no usable proxy trust is set' not in dashboard())
     write_config(trusted_proxy_header=HEADER, trusted_proxy_ips=bad)
     check('dashboard warns when the trusted proxy list is malformed',
-          'no trusted proxy addresses are listed' in dashboard())
+          'no usable proxy trust is set' in dashboard())
     write_config(trusted_proxy_header=HEADER, trusted_proxy_ips='127.0.0.1')
     check('dashboard drops the warning once a proxy is trusted',
-          'no trusted proxy addresses are listed' not in dashboard())
+          'no usable proxy trust is set' not in dashboard())
+    write_config(trusted_proxy_header=HEADER, trusted_proxy_ips='',
+                 trusted_proxy_secret=secret, trusted_proxy_secret_header='X-Proxy-Secret')
+    check('dashboard drops the warning once a credential is configured',
+          'no usable proxy trust is set' not in dashboard())
+    write_config(trusted_proxy_header=HEADER, trusted_proxy_ips='',
+                 trusted_proxy_secret=secret, trusted_proxy_secret_header='')
+    check('dashboard warns when the credential has no header name',
+          'no usable proxy trust is set' in dashboard())
     write_config(trusted_proxy_header='', trusted_proxy_ips='')
     check('dashboard does not warn when no forwarded header is configured',
-          'no trusted proxy addresses are listed' not in dashboard())
+          'no usable proxy trust is set' not in dashboard())
 
     # --- board_url blank: nothing may echo the forged Host ------------------
     # Enforcement is inert without a trusted host, proxy header or not.

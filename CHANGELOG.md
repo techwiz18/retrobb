@@ -36,13 +36,16 @@
   remembered browser for that member. Unchecked by default; registration never
   sets it. The control is a thumb-sized target on phones.
 - Plugin staging (issue #28): a new folder in `plugins/` stays disabled until a
-  super administrator enables it in AdminCP. Manifests now require an `id`
-  equal to the folder name; invalid or renamed copies are listed with a
-  plain-language reason and never load, while a one-time upgrade backfill
-  keeps existing plugins enabled and still runs valid plugins' migrations
-  while they are disabled. Uninstalling an invalid copy removes its files
-  without ever executing it. After upgrading, run database updates (AdminCP or
-  `php bin/migrate.php`) and check the plugins page for new reason strings.
+  super administrator enables it in AdminCP. A manifest declares an `id`
+  equal to the folder name; a manifest without one (written for beta) is
+  accepted for one release, uses the folder name and is flagged as legacy in
+  AdminCP. A manifest that declares an `id` must match the folder exactly;
+  invalid or renamed copies are listed with a plain-language reason and never
+  load, while a one-time upgrade backfill keeps existing plugins enabled and
+  still runs valid plugins' migrations while they are disabled. Uninstalling
+  an invalid copy removes its files without ever executing it. After
+  upgrading, run database updates (AdminCP or `php bin/migrate.php`) and check
+  the plugins page for new reason strings.
 - Clickable emoji picker in every post and PM composer (issue #29): category
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
@@ -58,10 +61,11 @@
   the shared system temp dir) and aligns PHP's GC lifetime with the absolute
   limit, so a host's short stock collector cannot delete a live session early.
 - HTTPS detection for the session and remember-me cookies shares one helper:
-  direct HTTPS, or a forwarded protocol from a peer on `trusted_proxy_ips`
-  (issue #8's allowlist). Cookies are never marked Secure on plain HTTP. A
-  forwarded protocol is trusted only when it carries a single value, so a
-  proxy that appends rather than overwrites cannot be used to force the flag.
+  direct HTTPS, or a forwarded protocol from a trusted proxy (a peer on
+  `trusted_proxy_ips` or a valid proxy credential). Cookies are never marked
+  Secure on plain HTTP. A forwarded protocol is trusted only when it carries a
+  single value, so a proxy that appends rather than overwrites cannot be used
+  to force the flag.
 
 ### Security
 - **1.0 security audit (issue #13):** the frozen surface at `f06a1427` was
@@ -73,25 +77,28 @@
   fresh-context reviewer retested the High and proxy fixes. Report:
   `docs/security/audit-1.0.md`; maintained matrix:
   `docs/security/route-matrix.md`.
-- Canonical-host enforcement now trusts the forwarded proxy header only from
-  addresses listed in `trusted_proxy_ips` (or `RETROBB_TRUSTED_PROXY_IPS`):
-  IPv4/IPv6 addresses or CIDR ranges. A forwarded header on its own no longer
-  skips the 301, so a client reaching the origin directly cannot opt out of
-  host enforcement. Its first value must also be the Board URL's host (or
-  `host:port` when the Board URL names a port), so a mirrored or custom value
-  does not exempt. An empty list trusts nobody; one malformed entry invalidates
-  the whole list, is logged, and fails closed. The dashboard warns when a header
-  is configured with no trusted proxy. Client IPs are unchanged: throttling,
-  CAPTCHA and audit logs still use the direct peer, and forwarded chains are
-  not parsed. See `docs/reverse-proxy.md`.
-- **Upgrade note:** a proxy setup that relied on the old unconditional header
-  exemption must add the proxy's address to `trusted_proxy_ips` after
-  upgrading. The header must also carry the Board URL's host (or the host and
-  its port when the Board URL names one), not a custom shared secret or a
-  presence flag: nginx should use
-  `proxy_set_header X-Forwarded-Host $host;`. Without both, the proxy's
-  requests are treated as direct requests and redirected to the Board URL (a
-  redirect loop). The dashboard names the misconfiguration.
+- Canonical-host enforcement requires the forwarded header's first value to
+  be the Board URL's host (or `host:port` when the Board URL names a port),
+  plus proof that the request came from the proxy: a direct peer in
+  `trusted_proxy_ips`, or a matching `trusted_proxy_secret` sent in
+  `trusted_proxy_secret_header` and compared with `hash_equals()`. A
+  credential lets a proxy with a shared or changing source address (such as a
+  Cloudflare Worker) prove itself without maintaining CDN ranges. An empty
+  list trusts nobody; a malformed list fails closed. The explicit
+  `trust_legacy_proxy_header` flag preserves a canonical forwarded-host
+  exemption for one release only, but only when the proxy already sends the
+  Board URL's host — a presence marker still needs the credential migration.
+  Client IPs are unchanged: throttling, CAPTCHA and audit logs still use the
+  direct peer, and forwarded chains are not parsed. See
+  `docs/reverse-proxy.md` and `docs/ops/proxy-cutover.md`.
+- **Upgrade note:** an empty `trusted_proxy_ips` no longer exempts the
+  forwarded header. List the proxy address, configure a proxy credential, or
+  set `trust_legacy_proxy_header => true` temporarily while migrating. The
+  header must carry the Board URL's host (or the host and its port when the
+  Board URL names one), not a presence flag: nginx should use
+  `proxy_set_header X-Forwarded-Host $host;`. Without a usable trust method
+  the proxy's requests are redirected to the Board URL (a redirect loop); the
+  dashboard names that misconfiguration.
 
 ### Added
 - Two-step verification (MFA, spec #49): members can enroll one or more

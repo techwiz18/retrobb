@@ -18,7 +18,7 @@ class PluginsAdminController
         View::render('admin/plugins', ['plugins' => $this->pluginList(), 'pageTitle' => 'Plugins — AdminCP']);
     }
 
-    /** @return array{name:string,version:string,description:string,author:string,valid:bool,reason:string,enabled:int}[] */
+    /** @return array{name:string,version:string,description:string,author:string,valid:bool,legacy:bool,reason:string,enabled:int}[] */
     private function pluginList(): array
     {
         $states = \RetroBB\Core\Plugins::states();
@@ -31,6 +31,7 @@ class PluginsAdminController
                 'description' => $p['description'],
                 'author' => $p['author'],
                 'valid' => $p['valid'],
+                'legacy' => $p['legacy'],
                 'reason' => $p['reason'],
                 'enabled' => $p['valid'] && \RetroBB\Core\Plugins::isEnabled($p['name'], $states, $backfilled) ? 1 : 0,
             ];

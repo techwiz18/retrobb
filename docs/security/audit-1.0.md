@@ -199,12 +199,16 @@ No Critical findings were confirmed.
   `X-Forwarded-Host: evil.example` and the trusted peer skipped the canonical
   host 301. The app's own URLs never used the request Host, so the impact was
   serving the board under an attacker-chosen host/phishing, not token theft.
-- **Fix:** the exemption requires both the trusted peer and the configured
-  header's first comma-separated value to be the Board URL's host (or
-  `host:port` when the Board URL names that port); otherwise no exemption. The
-  proxy contract — set, never append; header value is the canonical host, not a
-  shared secret — is documented in `docs/reverse-proxy.md` and
-  `config.example.php`.
+- **Fix:** the exemption requires the configured header's first comma-separated
+  value to be the Board URL's host (or `host:port` when the Board URL names
+  that port), plus proxy proof: a direct peer in `trusted_proxy_ips` or a
+  matching high-entropy credential compared with `hash_equals()`. The proxy
+  contract — set, never append; the host header carries the canonical host —
+  is documented in `docs/reverse-proxy.md` and `config.example.php`.
+- **Compatibility:** an empty `trusted_proxy_ips` trusts nobody. A proxy whose
+  source address is shared or unstable uses a credential instead; the explicit
+  `trust_legacy_proxy_header` flag preserves the old value-only exemption for
+  one release as a migration path. A malformed list still fails closed.
 - **Regression test:** `scripts/hostcheck.py:184-215` covers the exploit value,
   canonical host, `host:port`, wrong port, first-value wins, and untrusted peer.
 

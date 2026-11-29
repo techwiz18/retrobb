@@ -128,16 +128,18 @@ nomanifest = 'zz28-nomanifest-%d' % PID
 noboot = 'zz28-noboot-%d' % PID
 broken = 'zz28-broken-%d' % PID
 legacy = 'zz28-legacy-%d' % PID
+noid = 'zz28-noid-%d' % PID
 late = 'zz28-late-%d' % PID
 migr = 'zz28-migr-%d' % PID
 badmigr = 'zz28-badmigr-%d' % PID
-fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, late, migr, badmigr]
+fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, noid, late, migr, badmigr]
 probe_table = 'zz28_probe_%d' % PID
 bad_table = 'zz28_bad_%d' % PID
 stage_marker = 'zz28-mark-stage-%d' % PID
 mismatch_marker = 'zz28-mark-mismatch-%d' % PID
 broken_marker = 'zz28-mark-broken-%d' % PID
 legacy_marker = 'zz28-mark-legacy-%d' % PID
+noid_marker = 'zz28-mark-noid-%d' % PID
 late_marker = 'zz28-mark-late-%d' % PID
 migr_marker = 'zz28-mark-migr-%d' % PID
 
@@ -181,6 +183,20 @@ try:
     check('disabling stores off', row_state(stage) == '1\t0', row_state(stage))
     check('disabled plugin no longer loads', stage_marker not in home)
     check('disabled plugin lists as off', '[off]' in row)
+
+    # --- a beta manifest without id still uses the folder name -------------
+    write_plugin(noid, '{"name":"%s","version":"0","description":"beta probe","author":"test"}' % noid,
+                 footer(noid_marker))
+    page, row = listing(noid)
+    check('manifest without id falls back to the folder name', '[off]' in row, row)
+    check('id-less manifest is flagged as legacy',
+          'Legacy manifest' in block(page, noid) and noid in block(page, noid),
+          block(page, noid))
+    post(super_s, '/admin/plugins', '/admin/plugin/' + noid)
+    home, _ = get(super_s, '/')
+    check('id-less plugin enables and loads',
+          noid_marker in home and row_state(noid) == '1\t1',
+          row_state(noid))
 
     # --- invalid plugins: listed with a reason, never load ------------------
     write_plugin(mismatch, manifest(stage), footer(mismatch_marker))

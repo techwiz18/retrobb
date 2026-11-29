@@ -1,8 +1,8 @@
 # RetroBB
 
 A self-hosted forum board. This glossary fixes the vocabulary for its
-multi-factor authentication, so specs, code, tests and UI copy name the same
-concept the same way.
+authentication, proxy trust and plugin concepts so specs, code, tests and UI
+copy name the same concept the same way.
 
 ## Multi-factor authentication
 
@@ -59,3 +59,51 @@ _Avoid_: Team, crew
 An administrator holding the super tier, which grants board-wide powers such as
 settings, plugins and MFA resets.
 _Avoid_: Root, owner
+
+## Hosts and proxies
+
+**Board URL**:
+The configured public address of the board. Its host is the canonical host.
+_Avoid_: Site URL, base URL
+
+**Canonical host**:
+The hostname in the Board URL. Every other hostname is foreign.
+_Avoid_: Public host, domain
+
+**Canonical-host redirect**:
+The 301 that sends a foreign-host request to the Board URL.
+_Avoid_: Host redirect, domain redirect
+
+**Trusted proxy**:
+A reverse proxy allowed to assert the Board URL's host for a request it
+forwarded.
+_Avoid_: Proxy allowlist, reverse proxy (alone)
+
+**Proxy credential**:
+A high-entropy secret a trusted proxy presents to prove it forwarded the
+request.
+_Avoid_: Shared secret, API key
+
+**Forwarded host header**:
+The header carrying the public hostname from the trusted proxy to the origin.
+_Avoid_: Proxy header, host override
+
+**Legacy proxy header mode**:
+The temporary, explicit mode that accepts a canonical forwarded host without
+an address or credential.
+_Avoid_: Compatibility mode, unsafe mode
+
+## Plugins
+
+**Plugin identity**:
+The value that names a plugin, equal to its directory name.
+_Avoid_: Plugin name, plugin slug
+
+**Manifest ID**:
+The `id` field that declares a plugin identity in its manifest.
+_Avoid_: Plugin key, plugin GUID
+
+**Legacy manifest**:
+A plugin manifest written before manifest IDs, identified by its directory
+name until it is updated.
+_Avoid_: Old plugin, beta plugin

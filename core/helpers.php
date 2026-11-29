@@ -156,13 +156,66 @@ function proxy_header_name(): string
     return trim((string) ($name === false ? config_value('trusted_proxy_header', '') : $name));
 }
 
+/** Configured proxy credential; empty disables credential mode. */
+function proxy_secret(): string
+{
+    $secret = getenv('RETROBB_PROXY_SECRET');
+    return trim((string) ($secret === false ? config_value('trusted_proxy_secret', '') : $secret));
+}
+
+/** Header carrying the proxy credential (must be set with proxy_secret()). */
+function proxy_secret_header_name(): string
+{
+    $name = getenv('RETROBB_PROXY_SECRET_HEADER');
+    return trim((string) ($name === false ? config_value('trusted_proxy_secret_header', '') : $name));
+}
+
+/** True when the credential header exactly matches the configured secret. A
+ *  configured secret with no header name fails closed rather than downgrading
+ *  to the IP allowlist. */
+function proxy_credential_valid(): bool
+{
+    $secret = proxy_secret();
+    $header = proxy_secret_header_name();
+    if ($secret === '' || $header === '') {
+        return false;
+    }
+    $value = trim((string) ($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? ''));
+    return $value !== '' && hash_equals($secret, $value);
+}
+
+/** Explicit one-release escape hatch for a pre-#8 allowlist-less proxy. */
+function proxy_legacy_header_allowed(): bool
+{
+    $raw = getenv('RETROBB_TRUST_LEGACY_PROXY_HEADER');
+    return filter_var(
+        $raw === false ? config_value('trust_legacy_proxy_header', false) : $raw,
+        FILTER_VALIDATE_BOOLEAN
+    );
+}
+
+/** Whether this request is sent by a trusted proxy: a valid credential, or a
+ *  direct peer inside a non-empty trusted_proxy_ips list. The legacy flag
+ *  never enables forwarded-protocol trust, only the canonical-host exemption. */
+function proxy_request_trusted(): bool
+{
+    if (proxy_secret() !== '') {
+        return proxy_credential_valid();
+    }
+    $ranges = proxy_ranges();
+    if ($ranges === null || $ranges === []) {
+        return false;
+    }
+    return peer_is_trusted_proxy();
+}
+
 /**
  * Parsed trusted_proxy_ips ranges, once per request. A bare address is its
  * own /32 or /128. Null means the list is malformed: one bad entry must fail
  * the whole list closed, never be skipped — skipping is how a typo ends up
  * trusting everyone instead of nobody.
  *
- * @internal Use proxy_list_valid() or canonical_host_exempt(), not this.
+ * @internal Use canonical_host_exempt() (or the dashboard's malformed check).
  * @return array<int, array{0: string, 1: int}>|null
  */
 function proxy_ranges(): ?array
@@ -199,12 +252,6 @@ function proxy_ranges(): ?array
         $ranges[] = [$bin, $bits === null ? $max : (int) $bits];
     }
     return $ranges;
-}
-
-/** True when trusted_proxy_ips is non-empty and every entry parses. */
-function proxy_list_valid(): bool
-{
-    return (bool) proxy_ranges();
 }
 
 /** Whether $ip (binary) falls inside the binary range started at $net. */
@@ -248,11 +295,11 @@ function peer_is_trusted_proxy(): bool
 
 /**
  * One request-level trust decision for the canonical-host 301 (issue #8):
- * true only when the direct peer is in trusted_proxy_ips AND the configured
- * forwarded header's first value is the board's canonical host (or host:port
- * when the Board URL names a port). A forwarded header alone is not proof —
- * any direct client can send one, and a proxy that mirrors the client Host
- * forwards the attacker's value. Client IPs are deliberately not rewritten:
+ * the configured forwarded header's first value must be the board's
+ * canonical host (or host:port when the Board URL names a port), and the
+ * request must come from a trusted proxy — a valid credential, or a direct
+ * peer in trusted_proxy_ips. An empty list trusts nobody unless the explicit
+ * one-release legacy flag is on. Client IPs are deliberately not rewritten:
  * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
  */
 function canonical_host_exempt(): bool
@@ -282,22 +329,28 @@ function canonical_host_exempt(): bool
     if (!$match) {
         return false;
     }
-    if (!peer_is_trusted_proxy()) {
-        return false;
+    if (proxy_secret() !== '') {
+        return $exempt = proxy_credential_valid();
     }
-    return $exempt = true;
+    $ranges = proxy_ranges();
+    if ($ranges === null) {
+        return false; // malformed list: fail closed
+    }
+    if ($ranges === []) {
+        // Explicit, temporary: the silent default is "trust nobody".
+        return $exempt = proxy_legacy_header_allowed();
+    }
+    return $exempt = peer_is_trusted_proxy();
 }
 
 /**
  * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
- * only speak for the protocol when its direct peer is on the configured
- * trusted_proxy_ips allowlist (#8) — without that list, a forged forwarded
- * header changes nothing, exactly like the direct check it replaces. The
- * forwarded protocol must be single-valued: a proxy that appends instead of
- * overwriting gives the visitor the first word, and trusting `https, http`
- * would let them force the Secure flag. Uses the same strict parser as the
- * canonical-host exemption: one malformed entry invalidates the whole list,
- * for every consumer.
+ * only speak for the protocol when the request is genuinely from a trusted
+ * proxy — a valid credential, or a direct peer in a non-empty
+ * trusted_proxy_ips list. The forwarded protocol must be single-valued: a
+ * proxy that appends instead of overwriting gives the visitor the first
+ * word, and trusting `https, http` would let them force the Secure flag.
+ * The temporary legacy header flag deliberately does not apply here.
  */
 function request_is_https(): bool
 {
@@ -308,7 +361,7 @@ function request_is_https(): bool
     if ($proto === '' || str_contains($proto, ',') || strtolower(trim($proto)) !== 'https') {
         return false;
     }
-    return peer_is_trusted_proxy();
+    return proxy_request_trusted();
 }
 
 /**
