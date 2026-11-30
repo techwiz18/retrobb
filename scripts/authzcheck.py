@@ -663,6 +663,23 @@ try:
               'forum rename: %s stored' % who,
               sql("SELECT name FROM forums WHERE id=%d" % forum_ids[who]) == renamed_forums[who]))
 
+    def perm_truth(who, _got):
+        check('forum permissions: %s stored the guest block' % who,
+              sql("SELECT can_view FROM forum_permissions "
+                  "WHERE forum_id=%d AND group_name='guest'" % forum_ids[who]) == '0')
+        check('forum permissions: %s stored only that override' % who,
+              int_sql("SELECT COUNT(*) FROM forum_permissions "
+                      "WHERE forum_id=%d" % forum_ids[who]) == 1)
+        st, _loc, _ = send(who, '/admin/forum/%d/permissions' % forum_ids[who], {})
+        check('forum permissions: %s restored the defaults' % who, st in (302, 303), st)
+        check('forum permissions: %s removed the override' % who,
+              int_sql("SELECT COUNT(*) FROM forum_permissions "
+                      "WHERE forum_id=%d" % forum_ids[who]) == 0)
+
+    drive('forum permissions', 'admin',
+          lambda who: '/admin/forum/%d/permissions' % forum_ids[who],
+          lambda who: {'perm_guest_view': '0'}, truth=perm_truth)
+
     drive('forum delete', 'admin', lambda who: '/admin/forum/%d/delete' % forum_ids[who],
           lambda who: {},
           truth=lambda who, _got: check(
@@ -701,6 +718,14 @@ try:
           truth=lambda who, _got: check(
               'admin settings save: board name unchanged',
               sql("SELECT `value` FROM settings WHERE `key`='board_name'") == board_name))
+
+    # The test board already has an app key, so the super tier must land on the
+    # refusal (no rotate, no log) — the write paths live in scripts/mfatest.py.
+    drive('app key generate', 'super', '/admin/security/app-key',
+          lambda who: {}, loc='/admin/security',
+          truth=lambda who, _got: check(
+              'app key generate: %s did not rotate the key' % who,
+              sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_app_key_generate'") == '0'))
 
     tagline = sql("SELECT `value` FROM settings WHERE `key`='board_tagline'")
     labels = {sk: sql("SELECT `value` FROM settings WHERE `key`='skin_label_%s'" % sk)

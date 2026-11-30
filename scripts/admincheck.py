@@ -262,6 +262,31 @@ def sql(q):
                                 RETROBB_TEST_DB=os.environ.get('RETROBB_TEST_DB', 'retrobb_test')))
     return r.stdout.strip()
 
+# --- per-forum permission matrix (issue #64) ----------------------------
+forum_id = int(sql("SELECT id FROM forums ORDER BY id LIMIT 1"))
+forum_seg = sql("SELECT CONCAT(slug, '.f', id) FROM forums WHERE id=%d" % forum_id)
+edit = op.open(base + '/admin/forum/%d/edit' % forum_id).read().decode()
+check('forum edit links to its permission matrix',
+      '/admin/forum/%d/permissions' % forum_id in edit)
+matrix = op.open(base + '/admin/forum/%d/permissions' % forum_id).read().decode()
+check('matrix page renders every built-in group',
+      all(('name="perm_%s_view"' % g) in matrix for g in ('guest', 'member', 'mod', 'admin')))
+submit('/admin/forum/%d/permissions' % forum_id,
+       '/admin/forum/%d/permissions' % forum_id, {'perm_guest_view': '0'})
+check('matrix save stores the override',
+      sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='guest'"
+          % forum_id) == '0')
+check('matrix save modlogs the change',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='permissions' AND target_type='forum' "
+          "AND target_id=%d" % forum_id) != '0')
+submit('/admin/forum/%d/permissions' % forum_id, '/admin/forum/%d/permissions' % forum_id, {})
+check('saving all-inherit removes the overrides',
+      sql('SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d' % forum_id) == '0')
+guestop = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+check('default matrix leaves the forum public again',
+      try_get(guestop, '/forum/' + forum_seg) == 200)
+
 mmark = 'maintcheck-%d' % os.getpid()
 sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) VALUES "
     "(1,1,'NEW-RENDER %s','<p>OLD-RENDER %s</p>',NOW())" % (mmark, mmark))
@@ -436,6 +461,7 @@ EXPECTED = {
     'Admin\\StructureAdminController': {
         'structurePage', 'addForum', 'addCategory', 'moveCategory', 'moveForum',
         'editCategoryForm', 'renameCategory', 'deleteCategory', 'editForumForm',
+        'permissionsForm', 'savePermissions',
         'renameForum', 'deleteForum',
     },
     'Admin\\UsersAdminController': {
@@ -447,8 +473,9 @@ EXPECTED = {
     },
     'Admin\\MaintenanceAdminController': {
         'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
-        'securityPage', 'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml',
-        'runMigrate', 'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+        'securityPage', 'generateAppKey', 'saveSettings', 'saveFeatures',
+        'modlogPage', 'repairHtml', 'runMigrate', 'themePage', 'saveTheme',
+        'resetSkin', 'resetAll',
     },
 }
 

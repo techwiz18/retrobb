@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 50 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 51 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **121 routes:** 58 GET, 63 POST.
-- **Tiers:** public 22, public/guest 2, member 36, staff 22, admin 17, super 22.
-- **CSRF:** 63/63 POST routes; 61 session tokens, 2 anonymous.
+- **124 routes:** 59 GET, 65 POST.
+- **Tiers:** public 22, public/guest 2, member 36, staff 22, admin 19, super 23.
+- **CSRF:** 65/65 POST routes; 63 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -165,10 +165,13 @@ page (or flashes and returns) and the action never runs.
 | 115 | POST | `/settings/security/passkey/new` | MfaController::passkeyAdd | member | session | yes |
 | 116 | GET | `/admin/security` | Admin\MaintenanceAdminController::securityPage | super | — | — |
 | 117 | POST | `/admin/user/(\d+)/mfa-reset` | Admin\UsersAdminController::mfaReset | super | session | yes |
-| 118 | GET | `/verify-email` | AuthController::verifyEmailPage | public | — | — |
-| 119 | POST | `/verify-email` | AuthController::verifyEmailSubmit | public | session | yes |
-| 120 | POST | `/verify-email/resend` | AuthController::resendVerification | member | session | yes |
-| 121 | POST | `/admin/user/(\d+)/verify` | Admin\UsersAdminController::verifyUser | admin | session | yes |
+| 118 | POST | `/admin/security/app-key` | Admin\MaintenanceAdminController::generateAppKey | super | session | yes |
+| 119 | GET | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::permissionsForm | admin | — | — |
+| 120 | POST | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::savePermissions | admin | session | yes |
+| 121 | GET | `/verify-email` | AuthController::verifyEmailPage | public | — | — |
+| 122 | POST | `/verify-email` | AuthController::verifyEmailSubmit | public | session | yes |
+| 123 | POST | `/verify-email/resend` | AuthController::resendVerification | member | session | yes |
+| 124 | POST | `/admin/user/(\d+)/verify` | Admin\UsersAdminController::verifyUser | admin | session | yes |
 
 ## Notes
 

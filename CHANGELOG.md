@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 ### Added
+- AdminCP app-key provisioning (issue #78): **AdminCP → Security** (super admin,
+  step-up) gains **Generate app key** when the board has none. It writes a
+  random 64-hex `app_key` into `config.php` by merging the existing returned
+  array through a sibling temp file and `rename()`, preserving the file mode, so
+  a failed write cannot truncate a live config. An unwritable `config.php`
+  shows the exact line to paste and the `RETROBB_APP_KEY` alternative instead;
+  the key is never stored in the settings table. An existing key is shown as
+  "key configured" with an 8-character fingerprint and is never rotated, and
+  each generation is one `mfa_app_key_generate` mod-log entry with no secret.
+  Member-facing copy for a keyless board is now neutral ("Two-step verification
+  isn't available on this board yet."); the actionable notice lives on the
+  AdminCP dashboard and Security tab.
 - Email verification (issue #60): registration mails one single-use activation
   link (stored only as a SHA-256 hash, valid for a day), and a new link retires
   the old one. A member may sign in before verifying but cannot start topics,
@@ -73,6 +85,15 @@
   retried or interrupted phpBB/SMF import skips rows it already created instead
   of duplicating them, and the AdminCP import page now says retries are safe.
   Run database updates after upgrading or the importer asks for them.
+- Per-forum permissions by group (issue #64): each forum carries a
+  view/reply/start matrix for guest, member, moderator and administrator,
+  edited under **AdminCP → Structure → Permissions** (CSRF-guarded and
+  modlogged). The board index, forum and topic pages, search and the sitemap
+  hide what a viewer may not view, a direct URL answers 404 like a missing
+  forum, posting is checked on the server, and move/split/merge only offer
+  targets the actor may use. A forum with no overrides keeps today's
+  behaviour: public, members may post. After upgrading, run database updates
+  (AdminCP or `php bin/migrate.php`) to create the new table.
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and

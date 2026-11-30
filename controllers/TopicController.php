@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -25,11 +26,17 @@ class TopicController
         if (!$topic) {
             Guard::notFound($path);
         }
-        // "Moved" ghosts redirect straight to the topic's new home.
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], $path);
+        // "Moved" ghosts redirect straight to the topic's new home — unless
+        // that home is hidden from this viewer, which answers like no record.
         if (!empty($topic['moved_to_id'])) {
             $target = Topic::find((int) $topic['moved_to_id']);
-            if ($target) {
+            if ($target && ForumAccess::allowed($me, (int) $target['forum_id'], ForumAccess::VIEW)) {
                 redirect(Slug::topicUrl($target), 301);
+            }
+            if ($target) {
+                Guard::notFound($path);
             }
         }
         $canonical = Slug::topicUrl($topic);
@@ -65,7 +72,6 @@ class TopicController
         $pages = max(1, (int) ceil($data['total'] / $perPage));
         $forum = Board::forum((int) $topic['forum_id']);
         $reactions = feature('reactions') ? \RetroBB\Models\Reaction::countsForPosts(array_map(fn($p) => (int) $p['id'], $data['posts'])) : [];
-        $me = Auth::user();
         if ($me) {
             \RetroBB\Models\TopicRead::markRead((int) $me['id'], $id);
         }
@@ -94,6 +100,7 @@ class TopicController
             'reactions' => $reactions,
             'postActions' => $postActions,
             'canModerate' => Auth::isMod(),
+            'canReply' => ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY),
             'total' => $data['total'],
             'page' => $page,
             'pages' => $pages,
@@ -111,6 +118,11 @@ class TopicController
         if (!$forum) {
             Guard::notFound('/new-topic/' . $forumId);
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, $forumId, '/new-topic/' . $forumId);
+        if (!ForumAccess::allowed($me, $forumId, ForumAccess::START)) {
+            Guard::forbidden('New topics are closed in this forum.');
+        }
         View::render('topic/new', ['forum' => $forum, 'pageTitle' => 'New topic — ' . board_name(), 'error' => null]);
     }
 
@@ -121,9 +133,14 @@ class TopicController
         if (!$forum) {
             Guard::notFound('/new-topic/' . $forumId);
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, $forumId, '/new-topic/' . $forumId);
+        if (!ForumAccess::allowed($me, $forumId, ForumAccess::START)) {
+            Guard::forbidden('New topics are closed in this forum.');
+        }
         Guard::csrf(Slug::forumUrl($forum));
         Guard::requireVerified();
-        $res = Topic::create($forumId, (int) Auth::user()['id'], (string) ($_POST['title'] ?? ''), (string) ($_POST['body'] ?? ''));
+        $res = Topic::create($forumId, (int) $me['id'], (string) ($_POST['title'] ?? ''), (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
             View::render('topic/new', ['forum' => $forum, 'pageTitle' => 'New topic', 'error' => $res['error']]);
             return;
@@ -143,9 +160,14 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $segment);
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $segment);
+        if (!ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY)) {
+            Guard::forbidden('Replies are closed in this forum.');
+        }
         Guard::csrf(Slug::topicUrl($topic));
         Guard::requireVerified();
-        $res = Topic::reply($id, (int) Auth::user()['id'], (string) ($_POST['body'] ?? ''));
+        $res = Topic::reply($id, (int) $me['id'], (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
             $_SESSION['flash_error'] = $res['error'];
         }
@@ -159,6 +181,7 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/' . $flag);
         }
+        ForumAccess::requireView(Auth::user(), (int) $topic['forum_id'], '/topic/' . $id . '/' . $flag);
         // POST-only: no token-via-URL fallback.
         Guard::csrf(Slug::topicUrl($topic));
         Topic::setFlags($id, $flag, ((int) $topic[$flag] === 1) ? 0 : 1);
@@ -173,6 +196,7 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/delete');
         }
+        ForumAccess::requireView(Auth::user(), (int) $topic['forum_id'], '/topic/' . $id . '/delete');
         Guard::csrf(Slug::topicUrl($topic));
         self::staffTopicGuard($topic, 'delete');
         Topic::delete($id);
@@ -187,8 +211,11 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/move');
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/move');
         View::render('topic/move', [
-            'topic' => $topic, 'cats' => Board::index(),
+            'topic' => $topic,
+            'cats' => ForumAccess::visibleIndex($me, ForumAccess::START),
             'pageTitle' => 'Move topic — ' . board_name(), 'error' => null,
         ]);
     }
@@ -200,11 +227,18 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/move');
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/move');
         Guard::csrf(Slug::topicUrl($topic));
-        $res = Topic::move($id, (int) ($_POST['forum_id'] ?? 0), isset($_POST['ghost']), (int) Auth::user()['id']);
+        $destId = (int) ($_POST['forum_id'] ?? 0);
+        if (!ForumAccess::allowed($me, $destId, ForumAccess::START)) {
+            Guard::forbidden('You cannot move topics into that forum.');
+        }
+        $res = Topic::move($id, $destId, isset($_POST['ghost']), (int) $me['id']);
         if (!$res['ok']) {
             View::render('topic/move', [
-                'topic' => $topic, 'cats' => Board::index(),
+                'topic' => $topic,
+                'cats' => ForumAccess::visibleIndex($me, ForumAccess::START),
                 'pageTitle' => 'Move topic', 'error' => $res['error'],
             ]);
             return;
@@ -220,6 +254,11 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/split');
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/split');
+        if (!ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::START)) {
+            Guard::forbidden('You cannot split a topic into a forum where you cannot start one.');
+        }
         $all = Topic::posts($id, 1, 10000);
         View::render('topic/split', [
             'topic' => $topic, 'posts' => $all['posts'],
@@ -234,10 +273,15 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/split');
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/split');
+        if (!ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::START)) {
+            Guard::forbidden('You cannot split a topic into a forum where you cannot start one.');
+        }
         Guard::csrf(Slug::topicUrl($topic));
         self::staffTopicGuard($topic, 'split');
         $ids = array_map('intval', (array) ($_POST['post_ids'] ?? []));
-        $res = Topic::split($id, $ids, (string) ($_POST['title'] ?? ''), (int) Auth::user()['id']);
+        $res = Topic::split($id, $ids, (string) ($_POST['title'] ?? ''), (int) $me['id']);
         if (!$res['ok']) {
             $all = Topic::posts($id, 1, 10000);
             View::render('topic/split', [
@@ -257,10 +301,13 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/merge');
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/merge');
+        $q = trim((string) ($_GET['q'] ?? ''));
         View::render('topic/merge', [
             'topic' => $topic,
-            'q' => trim((string) ($_GET['q'] ?? '')),
-            'candidates' => Topic::search(trim((string) ($_GET['q'] ?? '')), $id),
+            'q' => $q,
+            'candidates' => Topic::search($q, $id, ForumAccess::forumIds($me, ForumAccess::REPLY)),
             'pageTitle' => 'Merge topic — ' . board_name(),
         ]);
     }
@@ -272,6 +319,8 @@ class TopicController
         if (!$topic) {
             Guard::notFound('/topic/' . $id . '/merge');
         }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/merge');
         Guard::csrf(Slug::topicUrl($topic));
         self::staffTopicGuard($topic, 'merge');
         // Accept a topic id or a full/partial URL containing ".t123".
@@ -286,13 +335,16 @@ class TopicController
             $_SESSION['flash_error'] = 'Pick a target topic below.';
             redirect('/topic/' . $id . '/merge');
         }
-        $res = Topic::merge($id, $targetId, (int) Auth::user()['id']);
+        $dst = Topic::find($targetId);
+        if ($dst && !ForumAccess::allowed($me, (int) $dst['forum_id'], ForumAccess::REPLY)) {
+            Guard::forbidden('You cannot merge into a forum where you cannot reply.');
+        }
+        $res = Topic::merge($id, $targetId, (int) $me['id']);
         if (!$res['ok']) {
             $_SESSION['flash_error'] = $res['error'];
             redirect(Slug::topicUrl($topic));
         }
         $_SESSION['flash_ok'] = 'Topics merged.';
-        $dst = Topic::find($targetId);
         redirect($dst ? Slug::topicUrl($dst) : '/');
     }
 
@@ -303,6 +355,7 @@ class TopicController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
         $allowed = Moderation::postActionError($post, 'edit');
         if ($allowed !== null) {
             Guard::forbidden($allowed);
@@ -317,6 +370,7 @@ class TopicController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
         $isFirst = $postId === Topic::firstPostId((int) $post['topic_id']);
         $allowed = Moderation::postActionError($post, 'edit');
         if ($allowed !== null) {
@@ -354,6 +408,7 @@ class TopicController
         if (!$post) {
             Guard::notFound('/post/' . $postId);
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId);
         $allowed = Moderation::postActionError($post, 'delete');
         if ($allowed !== null) {
             Guard::forbidden($allowed);

@@ -36,6 +36,10 @@ class MaintenanceAdminController
             // canonicals fall back to relative URLs, the sitemap omits locs,
             // and password-reset mail refuses to send. Always warn.
             'canonicalUnset' => setting('board_url', '') === '',
+            // Two-step verification cannot work until the board has an app
+            // key; only a super admin can provision one (#78).
+            'appKeyMissing' => \RetroBB\Core\Auth::isSuper()
+                && !\RetroBB\Core\AppKey::configured(),
             // A configured header needs a usable trust method: a secret +
             // its header, or a non-empty proxy list. The legacy flag is an
             // explicit one-release opt-in, so it suppresses the warning.
@@ -86,7 +90,43 @@ class MaintenanceAdminController
         // Entering the MFA policy area needs a recent factor proof, like the
         // other credential changes (spec #49, step-up).
         \RetroBB\Controllers\MfaController::requireRecent('/admin/security');
-        View::render('admin/security', ['settings' => $this->settingsRows(), 'pageTitle' => 'Security — AdminCP']);
+        View::render('admin/security', $this->securityVars());
+    }
+
+    /**
+     * Provision an app_key on an existing board (issue #78). Refused when one
+     * is configured; an unwritable config.php gets the exact snippet instead
+     * of a partial write, and the key never reaches the settings table.
+     */
+    public function generateAppKey(): void
+    {
+        Guard::requireSuper();
+        Guard::csrf('/admin/security');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/security');
+        if (\RetroBB\Core\AppKey::configured()) {
+            Guard::flashThenReturn('/admin/security',
+                'An app key is already configured, so nothing was changed.');
+        }
+        $hex = \RetroBB\Core\AppKey::generate();
+        if (!\RetroBB\Core\AppKey::write($hex)) {
+            View::render('admin/security', $this->securityVars($hex));
+            return;
+        }
+        \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'mfa_app_key_generate', 'board');
+        Guard::flashThenReturn('/admin/security',
+            'App key generated. Members can enroll two-step verification now.', true);
+    }
+
+    /** @return array Security-page variables, plus a generated key when a write failed. */
+    private function securityVars(?string $pendingKey = null): array
+    {
+        return [
+            'settings' => $this->settingsRows(),
+            'appKeyReady' => \RetroBB\Core\AppKey::configured(),
+            'appKeyFingerprint' => \RetroBB\Core\AppKey::fingerprint(),
+            'pendingKey' => $pendingKey,
+            'pageTitle' => 'Security — AdminCP',
+        ];
     }
 
     /** Theme customization (issue #15): tokens, labels, logo, tagline. */

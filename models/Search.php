@@ -47,16 +47,23 @@ class Search
     }
 
     /** @return array{topics: array, total: int} */
-    public static function query(array $terms, int $page = 1, int $perPage = 15): array
+    public static function query(array $terms, int $page = 1, int $perPage = 15, ?array $forumIds = null): array
     {
         $pdo = Db::pdo();
         if (!$terms) {
+            return ['topics' => [], 'total' => 0];
+        }
+        // null = unfiltered; [] = nothing visible, so nothing may match.
+        if ($forumIds !== null && !$forumIds) {
             return ['topics' => [], 'total' => 0];
         }
         // Cap the page: deep OFFSETs on a LIKE scan cost more than they return.
         $page = max(1, min(self::MAX_PAGE, $page));
         $where = [];
         $whereParams = [];
+        if ($forumIds !== null) {
+            $where[] = 't.forum_id IN (' . implode(',', array_map('intval', $forumIds)) . ')';
+        }
         foreach ($terms as $t) {
             // LIKE metacharacters in user input match literally, not as wildcards.
             $like = self::like($t);

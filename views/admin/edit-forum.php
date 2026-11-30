@@ -8,5 +8,6 @@
 <label>Description<br><input name="description" value="<?= e($forum['description']) ?>" maxlength="500" style="width:100%"></label><br><br>
 <label>Category<br><select name="category_id"><?php foreach ($cats as $c): ?><option value="<?= (int) $c['id'] ?>" <?= (int) $c['id'] === (int) $forum['category_id'] ? 'selected' : '' ?>><?= e($c['title']) ?></option><?php endforeach; ?></select></label><br><br>
 <button class="btn" type="submit">Save</button>
+<a class="smallbtn" href="<?= e(url('/admin/forum/' . (int) $forum['id'] . '/permissions')) ?>">Permissions</a>
 <a class="smallbtn" href="<?= e(url('/admin/structure')) ?>">Back to structure</a>
 </form>

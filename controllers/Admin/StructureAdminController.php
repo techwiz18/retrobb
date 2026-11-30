@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Controllers\Admin;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -126,6 +127,39 @@ class StructureAdminController
             'forum' => $forum, 'cats' => $this->cats(), 'error' => null,
             'pageTitle' => 'Edit forum — AdminCP',
         ]);
+    }
+
+    public function permissionsForm(int $id): void
+    {
+        Guard::requireAdmin();
+        $forum = \RetroBB\Models\Board::forum($id);
+        if (!$forum) {
+            Guard::notFound('/admin/forum/' . $id . '/permissions');
+        }
+        View::render('admin/forum-permissions', [
+            'forum' => $forum,
+            'overrides' => ForumAccess::overrides($id),
+            'pageTitle' => 'Forum permissions — AdminCP',
+        ]);
+    }
+
+    public function savePermissions(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/forum/' . $id . '/permissions');
+        if (!\RetroBB\Models\Board::forum($id)) {
+            Guard::flashThenReturn('/admin/structure', 'Forum not found.');
+        }
+        $kept = ForumAccess::save($id, $_POST);
+        \RetroBB\Core\Modlog::log(
+            (int) Auth::user()['id'],
+            'permissions',
+            'forum',
+            $id,
+            $kept ? implode(', ', $kept) : 'all groups inherit'
+        );
+        $_SESSION['flash_ok'] = 'Forum permissions saved.';
+        redirect('/admin/forum/' . $id . '/permissions');
     }
 
     public function renameForum(int $id): void
