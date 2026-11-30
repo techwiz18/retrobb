@@ -69,9 +69,12 @@ PW_RESET_PROBE = 'mfa_pwreset_probe'
 SHARED_PROBE = 'mfa_shared_probe'
 # Provisioning probe (ticket #78): a non-super admin refused the app-key action.
 APPKEY_ADMIN = 'mfa_appkey_admin'
+# Enrollment-overview probe (ticket #80): an unenrolled non-super administrator.
+OVERVIEW_ADMIN = 'mfa_overview_admin'
+OVERVIEW_PREFIX = 'mfa_overview_%d' % os.getpid()
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
-               SHARED_PROBE, APPKEY_ADMIN]
+               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN]
 BANNER = 'Two-step verification is required for staff'
 PASSKEY_ERROR = 'could not be added'
 NEUTRAL_MFA = "Two-step verification isn't available on this board yet."
@@ -118,6 +121,47 @@ def uid(username):
 
 def count_for(username, table):
     return sql('SELECT COUNT(*) FROM %s WHERE user_id=%s' % (table, uid(username)))
+
+
+# --- AdminCP enrollment overview (ticket #80) -----------------------------
+
+def overview_rows(html):
+    """The overview rows as dicts, scraped from their stable data attributes."""
+    out = []
+    for m in re.finditer(r'<tr data-user="(\d+)" data-group="([^"]*)"'
+                         r' data-enrolled="(yes|no)">(.*?)</tr>', html, re.S):
+        last = re.search(r'<td class="mfa-lastused">(.*?)</td>', m.group(4), re.S)
+        out.append({'id': int(m.group(1)), 'group': m.group(2),
+                    'enrolled': m.group(3),
+                    'last_used': last.group(1).strip() if last else None,
+                    'html': m.group(0)})
+    return out
+
+
+def overview_counts(html):
+    return {m.group(1): int(m.group(2))
+            for m in re.finditer(r'data-filter="([a-z-]+)" data-count="(\d+)"', html)}
+
+
+def overview_get(op, filter_name='all', page=1):
+    status, _, html = get_noredirect(
+        op, '/admin/security?filter=%s&page=%d' % (filter_name, page))
+    return status, html
+
+
+def overview_statement_count():
+    """Prepared statements that join mfa_credentials (the overview's two)."""
+    out = sql("SELECT COUNT(*) FROM mysql.general_log"
+              " WHERE command_type='Prepare'"
+              " AND argument LIKE '%LEFT JOIN mfa_credentials%'")
+    return int(out or 0)
+
+
+def mfa_unenrolled_count(groups):
+    ins = ','.join("'%s'" % g for g in groups)
+    return int(sql("SELECT COUNT(*) FROM users u WHERE u.user_group IN (%s)"
+                   " AND NOT EXISTS (SELECT 1 FROM mfa_credentials c"
+                   " WHERE c.user_id=u.id)" % ins)) if groups else 0
 
 
 def policy():
@@ -200,6 +244,8 @@ def cleanup():
         " AND (m.detail IN (%s) OR u.username IN (%s))" % (names, names))
     sql("DELETE r FROM password_resets r LEFT JOIN users u ON u.id=r.user_id"
         " WHERE u.username IN (%s)" % names)
+    # Bulk members inserted for the overview's 100+ user fixture (ticket #80).
+    sql("DELETE FROM users WHERE username LIKE '%s_%%'" % OVERVIEW_PREFIX)
     for user in PROBE_USERS:
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % user)
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % user)
@@ -1521,6 +1567,148 @@ try:
                                      {'csrf': csrf(page), 'credential': only_id})
     check('the passkey-only credential is removed after step-up',
           status == 302 and passkey_rows(PASSKEY_ONLY) == [], loc)
+
+    # --- AdminCP enrollment overview (ticket #80) --------------------------
+    # Policy off keeps the staff guard out of mfa_credentials, so the
+    # statement counter below measures the overview itself.
+    set_policy('off')
+    overview_admin = make_user(OVERVIEW_ADMIN, 'admin', 0)
+    status, _, _ = get_noredirect(overview_admin, '/admin/security')
+    check('a non-super administrator cannot load the security tab',
+          status == 403, status)
+    # A board past one page: an N+1 lookup would show up in the counter.
+    bulk = ','.join("('%s_%03d','%s_%03d@example.test','x','member',NOW())"
+                    % (OVERVIEW_PREFIX, i, OVERVIEW_PREFIX, i) for i in range(105))
+    sql('INSERT INTO users (username,email,password_hash,user_group,created_at)'
+        ' VALUES ' + bulk)
+
+    reset_step_for(ADMIN_PROBE)
+    status, loc, _ = step_up(probe_admin, {'code': totp(secret)}, '/admin/security')
+    check('the overview actor steps up',
+          status == 302 and loc.endswith('/admin/security'), loc)
+
+    status, html = overview_get(probe_admin)
+    counts = overview_counts(html)
+    rows = overview_rows(html)
+    by_id = {r['id']: r for r in rows}
+    total = int(sql('SELECT COUNT(*) FROM users'))
+    enrolled_total = int(sql('SELECT COUNT(*) FROM users u WHERE EXISTS'
+                             ' (SELECT 1 FROM mfa_credentials c WHERE c.user_id=u.id)'))
+    check('the security tab renders the enrollment overview',
+          status == 200 and 'mfa-overview' in html, status)
+    check('the overview counts every member', counts.get('all') == total,
+          '%s != %s' % (counts.get('all'), total))
+    check('the enrolled count matches the database',
+          counts.get('enrolled') == enrolled_total,
+          '%s != %s' % (counts.get('enrolled'), enrolled_total))
+    check('the not-enrolled count matches the database',
+          counts.get('not-enrolled') == total - enrolled_total,
+          '%s != %s' % (counts.get('not-enrolled'), total - enrolled_total))
+    check('required-but-missing is empty while the policy is off',
+          counts.get('required-missing') == 0, counts.get('required-missing'))
+
+    enrolled_id = int(uid(ADMIN_PROBE))
+    member_id = int(uid(MEMBER_PROBE))
+    target_id = int(uid(RESET_TARGET))
+    check('the overview marks an enrolled member',
+          by_id.get(enrolled_id, {}).get('enrolled') == 'yes',
+          by_id.get(enrolled_id, {}).get('enrolled'))
+    check('the overview marks an unenrolled member',
+          by_id.get(member_id, {}).get('enrolled') == 'no',
+          by_id.get(member_id, {}).get('enrolled'))
+    check('the overview shows the member group',
+          by_id.get(member_id, {}).get('group') == 'member')
+    stored_last = sql('SELECT IFNULL(MAX(last_used_at), "") FROM mfa_credentials'
+                      ' WHERE user_id=%d' % enrolled_id)
+    check('the overview shows the stored last-used time',
+          by_id.get(enrolled_id, {}).get('last_used') == stored_last,
+          '%s != %s' % (by_id.get(enrolled_id, {}).get('last_used'), stored_last))
+    check('the overview shows no last-used time before enrollment',
+          by_id.get(member_id, {}).get('last_used') == '—')
+    check('the overview links the reset at the existing per-user action',
+          '/admin/user/%d/mfa-reset' % target_id
+          in by_id.get(target_id, {}).get('html', ''))
+
+    for filt, want in (('enrolled', 'yes'), ('not-enrolled', 'no')):
+        status, page_html = overview_get(probe_admin, filt)
+        filt_counts = overview_counts(page_html)
+        filt_rows = overview_rows(page_html)
+        expected_n = enrolled_total if filt == 'enrolled' else total - enrolled_total
+        check('the %s filter count matches the database' % filt,
+              status == 200 and filt_counts.get(filt) == expected_n,
+              '%s != %s' % (filt_counts.get(filt), expected_n))
+        check('the %s filter page holds only matching rows' % filt,
+              len(filt_rows) == min(100, expected_n)
+              and all(r['enrolled'] == want for r in filt_rows), len(filt_rows))
+
+    set_policy('admins')
+    try:
+        status, page_html = overview_get(probe_admin, 'required-missing')
+        filt_counts = overview_counts(page_html)
+        filt_rows = overview_rows(page_html)
+        truth = mfa_unenrolled_count(['admin'])
+        check('required-but-missing under admins matches the database',
+              status == 200 and filt_counts.get('required-missing') == truth,
+              '%s != %s' % (filt_counts.get('required-missing'), truth))
+        check('required-but-missing lists only unenrolled administrators',
+              all(r['group'] == 'admin' and r['enrolled'] == 'no' for r in filt_rows))
+        filt_ids = {r['id'] for r in filt_rows}
+        check('required-but-missing includes an unenrolled admin',
+              int(uid(OVERVIEW_ADMIN)) in filt_ids)
+        check('required-but-missing excludes an enrolled admin',
+              enrolled_id not in filt_ids)
+    finally:
+        set_policy('off')
+
+    set_policy('staff')
+    try:
+        status, page_html = overview_get(probe_admin, 'required-missing')
+        filt_counts = overview_counts(page_html)
+        filt_rows = overview_rows(page_html)
+        truth = mfa_unenrolled_count(['admin', 'mod'])
+        check('required-but-missing under staff matches the database',
+              status == 200 and filt_counts.get('required-missing') == truth,
+              '%s != %s' % (filt_counts.get('required-missing'), truth))
+        check('required-but-missing under staff lists admins and mods only',
+              all(r['group'] in ('admin', 'mod') and r['enrolled'] == 'no'
+                  for r in filt_rows))
+    finally:
+        set_policy('off')
+
+    # Count the statements the request prepares. The digest view is evicted
+    # on a busy shared MySQL, so use the general log (table output) instead.
+    log_output = sql('SELECT @@log_output')
+    general_log = sql('SELECT @@general_log')
+    statements = 0
+    try:
+        sql("SET GLOBAL log_output='TABLE'")
+        sql('SET GLOBAL general_log=ON')
+        sql('TRUNCATE TABLE mysql.general_log')
+        status, page_html = overview_get(probe_admin, 'all')
+        statements = overview_statement_count()
+    finally:
+        sql('SET GLOBAL general_log=OFF')
+        sql("SET GLOBAL log_output='%s'" % log_output)
+        if general_log == '1':
+            sql('SET GLOBAL general_log=ON')
+        sql('TRUNCATE TABLE mysql.general_log')
+    check('the overview paginates a large board at 100 rows',
+          status == 200 and len(overview_rows(page_html)) == 100,
+          len(overview_rows(page_html)))
+    check('the overview runs a fixed number of MFA statements',
+          0 < statements <= 5, statements)
+
+    # Read-only: the existing per-user POST stays the only reset route.
+    before_creds = count_for(RESET_TARGET, 'mfa_credentials')
+    status, _, _ = post_noredirect(probe_admin, '/admin/security',
+                                   {'csrf': csrf(page_html), 'user': str(target_id),
+                                    'target': str(target_id), 'action': 'mfa-reset'})
+    check('the security route accepts no reset POST', status == 404, status)
+    status, _, _ = post_noredirect(probe_admin, '/admin/security/mfa-reset',
+                                   {'csrf': csrf(page_html), 'user': str(target_id)})
+    check('the security route exposes no second reset endpoint', status == 404, status)
+    check('the refused reset POST changes nothing',
+          count_for(RESET_TARGET, 'mfa_credentials') == before_creds)
 
     # --- app-key provisioning (issue #78) ---------------------------------
     # An existing board without an app_key: a super admin generates one from

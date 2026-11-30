@@ -1,4 +1,4 @@
-<?php /** @var array $settings */ /** @var bool $appKeyReady */ /** @var string|null $appKeyFingerprint */ /** @var string|null $pendingKey */ ?>
+<?php /** @var array $settings */ /** @var bool $appKeyReady */ /** @var string|null $appKeyFingerprint */ /** @var string|null $pendingKey */ /** @var array $mfaOverview */ ?>
 <div class="maintitle">AdminCP — Security</div>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'security']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Settings saved.</div><?php endif; ?>
@@ -31,3 +31,28 @@
 </select></label><br><br>
 <button class="btn" type="submit">Save</button>
 </form>
+<?php $me = \RetroBB\Core\Auth::user(); $iAmSuper = \RetroBB\Core\Auth::isSuper(); ?>
+<?php $mfaFilters = ['all' => 'All', 'enrolled' => 'Enrolled', 'not-enrolled' => 'Not enrolled', 'required-missing' => 'Required but missing']; ?>
+<div class="maintitle">Enrollment overview</div>
+<div class="mfa-filters">
+<?php foreach ($mfaFilters as $key => $label): ?><a href="<?= e(url('/admin/security?filter=' . $key)) ?>" data-filter="<?= e($key) ?>" data-count="<?= (int) $mfaOverview['counts'][$key] ?>"<?= $mfaOverview['filter'] === $key ? ' class="on"' : '' ?>><?= e($label) ?> (<?= (int) $mfaOverview['counts'][$key] ?>)</a> <?php endforeach; ?>
+</div>
+<?php if ($mfaOverview['rows'] === []): ?>
+<div class="empty">No members match this filter.</div>
+<?php else: ?>
+<table class="mfa-overview">
+<thead><tr><th>Member</th><th>Group</th><th>Enrolled</th><th>Last used</th><th></th></tr></thead>
+<tbody>
+<?php foreach ($mfaOverview['rows'] as $row): ?>
+<tr data-user="<?= (int) $row['id'] ?>" data-group="<?= e($row['user_group']) ?>" data-enrolled="<?= (int) $row['credential_count'] > 0 ? 'yes' : 'no' ?>">
+<td><?= username_html($row) ?></td>
+<td><span class="group group-<?= e($row['user_group']) ?>"><?= e($row['user_group']) ?></span></td>
+<td class="mfa-enrolled"><?= (int) $row['credential_count'] > 0 ? 'Yes' : 'No' ?></td>
+<td class="mfa-lastused"><?= $row['last_used_at'] ? e((string) $row['last_used_at']) : '—' ?></td>
+<td><?php if ($iAmSuper && (int) $row['id'] !== (int) ($me['id'] ?? 0)): ?><form method="post" action="<?= e(url('/admin/user/' . (int) $row['id'] . '/mfa-reset')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn" title="Clear this member's authenticator apps and recovery codes">Reset</button></form><?php endif; ?></td>
+</tr>
+<?php endforeach; ?>
+</tbody>
+</table>
+<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $mfaOverview['page'], 'pages' => $mfaOverview['pages'], 'query' => '&filter=' . $mfaOverview['filter']]); ?>
+<?php endif; ?>
