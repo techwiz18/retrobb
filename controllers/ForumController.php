@@ -38,8 +38,14 @@ class ForumController
             array_column($data['topics'], 'user_id'),
             array_column($data['topics'], 'last_user_id'),
         ));
+        $ancestors = Board::ancestry($id);
+        array_pop($ancestors);
+        $children = ForumAccess::filterTree($me, Board::children($id));
         View::render('forum/show', [
             'forum' => $forum,
+            'ancestors' => $ancestors,
+            'children' => $children,
+            'unreadForums' => $me ? \RetroBB\Models\TopicRead::forumsUnread((int) $me['id']) : [],
             'canStart' => ForumAccess::allowed($me, $id, ForumAccess::START),
             'topics' => $data['topics'],
             'unread' => $unread,

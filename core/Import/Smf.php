@@ -6,8 +6,8 @@ namespace RetroBB\Core\Import;
 /**
  * SMF 2.x reader. What maps and what doesn't:
  * - users: activated accounts (guests post as Guest; their names are kept)
- * - structure: categories + boards (redirect boards skipped, child boards
- *   flattened into their category — RetroBB is two levels)
+ * - structure: categories + boards (redirect boards skipped; child boards
+ *   keep their parent board)
  * - topics: approved only; sticky passes through; titles come from each
  *   topic's first message (SMF stores no title on the topic itself)
  * - posts: approved messages ordered by id
@@ -69,7 +69,10 @@ class Smf extends Base
         return $out;
     }
 
-    /** @return [categories[], forums[]] with parent links resolved to category keys. */
+    /**
+     * @return [categories[], forums[]] where a board carries its nearest real
+     * parent board (`parentkey`) and its board depth, so nesting survives.
+     */
     public function fetchStructure(): array
     {
         $c = $this->table('categories');
@@ -78,10 +81,28 @@ class Smf extends Base
             $cats[] = ['old_id' => (int) $r['id_cat'], 'title' => mb_substr(trim((string) $r['name']), 0, 190)];
         }
         $b = $this->table('boards');
+        $byId = [];
         $forums = [];
-        foreach ($this->src->query("SELECT id_board, id_cat, name, description FROM $b WHERE redirect='' ORDER BY board_order, id_board")->fetchAll() as $r) {
+        foreach ($this->src->query("SELECT id_board, id_cat, id_parent, name, description, redirect FROM $b ORDER BY board_order, id_board")->fetchAll() as $r) {
+            $byId[(int) $r['id_board']] = $r;
+            if ((string) ($r['redirect'] ?? '') !== '') {
+                continue;
+            }
+            $parentKey = null;
+            $depth = 1;
+            $seen = [];
+            $p = (int) $r['id_parent'];
+            while ($p > 0 && isset($byId[$p]) && !isset($seen[$p])) {
+                $seen[$p] = true;
+                if ((string) ($byId[$p]['redirect'] ?? '') === '') {
+                    $parentKey = $parentKey ?? $p;
+                    $depth++;
+                }
+                $p = (int) $byId[$p]['id_parent'];
+            }
             $forums[] = [
                 'old_id' => (int) $r['id_board'], 'catkey' => (int) $r['id_cat'],
+                'parentkey' => $parentKey, 'depth' => $depth,
                 'name' => mb_substr(trim((string) $r['name']), 0, 190),
                 'desc' => mb_substr(trim((string) ($r['description'] ?? '')), 0, 500),
             ];

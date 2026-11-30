@@ -511,9 +511,13 @@ maint = sources['Admin\\MaintenanceAdminController']
 def only_in(needle, owner):
     return needle in sources[owner] and all(needle not in s for c, s in sources.items() if c != owner)
 
+# Forum/category rows are written by the structure module, with forum inserts
+# owned by models/Board.php so #67's re-parenting shares one path.
+board_src = open(os.path.join(ROOT, 'models', 'Board.php')).read()
 check('structure writes live only in the structure module',
-      only_in('INSERT INTO forums', 'Admin\\StructureAdminController')
-      and only_in('INSERT INTO categories', 'Admin\\StructureAdminController'))
+      only_in('INSERT INTO categories', 'Admin\\StructureAdminController')
+      and 'INSERT INTO forums' in board_src
+      and not any('INSERT INTO forums' in s for c, s in sources.items()))
 check('user tier writes live only in the users module',
       only_in('User::setGroup', 'Admin\\UsersAdminController')
       and only_in('User::setSuper', 'Admin\\UsersAdminController'))

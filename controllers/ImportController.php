@@ -181,6 +181,7 @@ class ImportController
                     $n++;
                 }
                 $this->bump('forums', $n);
+                $this->linkImportParents($forums);
                 $this->progress('forums', $next('topics', 0));
                 return;
             }
@@ -311,6 +312,46 @@ class ImportController
         )->execute([$name, $email, $r['passhash'], $r['scheme'], $r['salt'], $r['group'], $r['posts'], $r['created']]);
         $this->guard->put('user', (int) $r['old_id'], (int) Db::pdo()->lastInsertId());
         return true;
+    }
+
+    /**
+     * Second forums pass: give each imported forum its source parent. A
+     * source chain deeper than Board::MAX_DEPTH is flattened onto the deepest
+     * legal ancestor, never dropped.
+     */
+    private function linkImportParents(array $forums): void
+    {
+        $bySource = [];
+        foreach ($forums as $f) {
+            $bySource[(int) $f['old_id']] = $f;
+        }
+        usort($forums, fn(array $a, array $b): int => (int) ($a['depth'] ?? 1) <=> (int) ($b['depth'] ?? 1));
+        $depthOf = [];
+        foreach ($forums as $f) {
+            $local = $this->guard->local('forum', (int) $f['old_id']);
+            if ($local <= 0) {
+                continue;
+            }
+            $parentLocal = 0;
+            $seen = [];
+            $p = (int) ($f['parentkey'] ?? 0);
+            while ($p > 0 && isset($bySource[$p]) && !isset($seen[$p])) {
+                $seen[$p] = true;
+                $candidate = $this->guard->local('forum', $p);
+                if ($candidate > 0 && ($depthOf[$candidate] ?? 1) < \RetroBB\Models\Board::MAX_DEPTH) {
+                    $parentLocal = $candidate;
+                    break;
+                }
+                $p = (int) ($bySource[$p]['parentkey'] ?? 0);
+            }
+            $depthOf[$local] = ($parentLocal > 0 ? ($depthOf[$parentLocal] ?? 1) : 0) + 1;
+            if ($parentLocal > 0) {
+                $parent = \RetroBB\Models\Board::forum($parentLocal);
+                Db::pdo()->prepare('UPDATE forums SET parent_id=?, category_id=? WHERE id=?')
+                    ->execute([$parentLocal, (int) ($parent['category_id'] ?? 0), $local]);
+            }
+            $this->guard->put('forum', (int) $f['old_id'], $local, $parentLocal ?: null);
+        }
     }
 
     /** @return bool true when this run created the topic. */
