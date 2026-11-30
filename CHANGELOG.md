@@ -50,6 +50,12 @@
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
   screens but joins the flow above it on narrow ones.
+- Board-wide closed state (issue #63): a super admin can close the board from
+  AdminCP Settings with a configurable notice (CSRF-guarded, modlogged).
+  Non-staff get the notice with HTTP 503 and `Retry-After` on every board
+  route, while moderators and administrators browse and post normally.
+  Sign-in, sign-out, the installer and static assets stay reachable, and
+  reopening applies on the next request.
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and

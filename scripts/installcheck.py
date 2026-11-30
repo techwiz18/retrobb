@@ -131,7 +131,9 @@ try:
     EXPECTED = {
         'avatar_max_height': '200', 'avatar_max_kb': '100', 'avatar_max_width': '200',
         'board_name': 'RetroBB', 'board_tagline': 'An old-school forum for the modern web',
-        'board_url': '', 'captcha_provider': 'honeypot', 'captcha_secret': '',
+        'board_url': '', 'board_closed': '0',
+        'board_closed_message': 'The board is closed for maintenance. Please check back soon.',
+        'captcha_provider': 'honeypot', 'captcha_secret': '',
         'captcha_sitekey': '', 'default_skin': 'classic', 'default_theme': 'auto',
         'delete_window_mins': '30', 'edit_window_mins': '30',
         'feature_alerts': '1', 'feature_avatars_link': '1', 'feature_avatars_upload': '1',
