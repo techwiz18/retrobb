@@ -58,15 +58,17 @@ def setup_source():
     sql("CREATE TABLE `%s`.phpbb_forums (forum_id INT PRIMARY KEY, parent_id INT NOT NULL,"
         " forum_type INT NOT NULL, forum_name VARCHAR(255) NOT NULL, forum_desc TEXT NOT NULL)" % SRC)
     sql("INSERT INTO `%s`.phpbb_forums VALUES "
-        "(1,0,0,'%s category',''),(2,1,1,'%s forum','desc'),(3,1,2,'%s link','')"
-        % (SRC, MARK, MARK, MARK))
+        "(1,0,0,'%s category',''),(2,1,1,'%s forum','desc'),(3,1,2,'%s link',''),"
+        "(4,2,1,'%s sub forum','subdesc')"
+        % (SRC, MARK, MARK, MARK, MARK))
     sql("CREATE TABLE `%s`.phpbb_topics (topic_id INT PRIMARY KEY, forum_id INT NOT NULL,"
         " topic_title VARCHAR(255) NOT NULL, topic_poster INT NOT NULL, topic_time INT NOT NULL,"
         " topic_views INT NOT NULL, topic_type INT NOT NULL, topic_status INT NOT NULL,"
         " topic_approved INT NOT NULL)" % SRC)
     sql("INSERT INTO `%s`.phpbb_topics VALUES "
-        "(1,2,'%s topic A',1,1000000100,10,0,0,1),(2,2,'%s topic B',2,1000000200,0,0,1,1)"
-        % (SRC, MARK, MARK))
+        "(1,2,'%s topic A',1,1000000100,10,0,0,1),(2,2,'%s topic B',2,1000000200,0,0,1,1),"
+        "(3,4,'%s sub topic',1,1000000300,0,0,0,1)"
+        % (SRC, MARK, MARK, MARK))
     sql("CREATE TABLE `%s`.phpbb_posts (post_id INT PRIMARY KEY, topic_id INT NOT NULL,"
         " poster_id INT NOT NULL, post_time INT NOT NULL, post_subject VARCHAR(255) NOT NULL,"
         " post_text MEDIUMTEXT NOT NULL, bbcode_uid VARCHAR(8) NOT NULL,"
@@ -88,25 +90,28 @@ def setup_source():
         " cat_order INT NOT NULL)" % SRC)
     sql("INSERT INTO `%s`.smf_categories VALUES (1,'%s smf cat',1)" % (SRC, MARK))
     sql("CREATE TABLE `%s`.smf_boards (id_board INT PRIMARY KEY, id_cat INT NOT NULL,"
-        " name VARCHAR(255) NOT NULL, description TEXT NOT NULL, redirect VARCHAR(255) NOT NULL,"
-        " board_order INT NOT NULL)" % SRC)
+        " id_parent INT NOT NULL, name VARCHAR(255) NOT NULL, description TEXT NOT NULL,"
+        " redirect VARCHAR(255) NOT NULL, board_order INT NOT NULL)" % SRC)
     sql("INSERT INTO `%s`.smf_boards VALUES "
-        "(1,1,'%s smf board','desc','',1),(2,1,'%s smf redirect','','http://x',2)"
-        % (SRC, MARK, MARK))
+        "(1,1,0,'%s smf board','desc','',1),(2,1,1,'%s smf redirect','','http://x',2),"
+        "(3,1,1,'%s smf subboard','subdesc','',3)"
+        % (SRC, MARK, MARK, MARK))
     sql("CREATE TABLE `%s`.smf_topics (id_topic INT PRIMARY KEY, id_board INT NOT NULL,"
         " id_member_started INT NOT NULL, num_views INT NOT NULL, locked INT NOT NULL,"
         " is_sticky INT NOT NULL, approved INT NOT NULL)" % SRC)
-    sql("INSERT INTO `%s`.smf_topics VALUES (1,1,1,5,0,0,1)" % SRC)
+    sql("INSERT INTO `%s`.smf_topics VALUES (1,1,1,5,0,0,1),(2,3,1,5,0,0,1)" % SRC)
     sql("CREATE TABLE `%s`.smf_messages (id_msg INT PRIMARY KEY, id_topic INT NOT NULL,"
         " id_member INT NOT NULL, poster_time INT NOT NULL, subject VARCHAR(255) NOT NULL,"
         " body MEDIUMTEXT NOT NULL, poster_name VARCHAR(255) NOT NULL,"
         " approved INT NOT NULL)" % SRC)
     sql("INSERT INTO `%s`.smf_messages VALUES "
         "(1,1,1,1000000300,'%s smf topic','hi there','%s-sam',1),"
-        "(2,1,2,1000000350,'re: smf topic','second','%s-sue',1)" % (SRC, MARK, MARK, MARK))
+        "(2,1,2,1000000350,'re: smf topic','second','%s-sue',1),"
+        "(3,2,1,1000000400,'%s smf sub topic','sub body','%s-sam',1)"
+        % (SRC, MARK, MARK, MARK, MARK, MARK))
     return check('source fixture created',
                  num('SELECT COUNT(*) FROM `%s`.phpbb_posts' % SRC) == 3
-                 and num('SELECT COUNT(*) FROM `%s`.smf_messages' % SRC) == 2)
+                 and num('SELECT COUNT(*) FROM `%s`.smf_messages' % SRC) == 3)
 
 
 def start(op, source, prefix):
@@ -185,20 +190,29 @@ try:
     after = rows()
     check('phpbb import adds members/category/forum/topics/posts',
           after[0] == before[0] + 3 and after[1] == before[1] + 1
-          and after[2] == before[2] + 1 and after[3] == before[3] + 2
+          and after[2] == before[2] + 2 and after[3] == before[3] + 3
           and after[4] == before[4] + 3, (before, after))
+    check('phpbb import preserved sub-forum nesting',
+          num("SELECT COUNT(*) FROM forums c JOIN forums p ON p.id=c.parent_id"
+              " WHERE c.name='%s sub forum' AND p.name='%s forum'" % (MARK, MARK)) == 1
+          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%'"
+                  " AND entity='forum' AND parent_local_id IS NOT NULL" % SRC) == 1)
+    check('phpbb sub-forum topic stayed in the child forum',
+          num("SELECT COUNT(*) FROM topics t JOIN forums f ON f.id=t.forum_id"
+              " WHERE t.title='%s sub topic' AND f.name='%s sub forum'" % (MARK, MARK)) == 1)
     check('resume did not duplicate the already-imported users',
           num("SELECT COUNT(*) FROM users WHERE username LIKE '%s%%'" % MARK) == 2)
     check('guard mapped every phpBB entity',
           num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%' AND entity='post'" % SRC) == 3
-          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%' AND entity='topic'" % SRC) == 2)
+          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%' AND entity='topic'" % SRC) == 3)
 
     topic_cells = sql("SELECT posts_count,last_post_at,last_post_user_id FROM topics"
                        " WHERE title='%s topic A'" % MARK)
     forum_cells = sql("SELECT topics_count,posts_count,last_topic_id FROM forums"
                        " WHERE name='%s forum'" % MARK)
     member_cells = sql("SELECT p.posts_count FROM users p WHERE p.username='%s-alice'" % MARK)
-    check('recount filled the topic cells', topic_cells.startswith('2\t') and forum_cells.startswith('2\t3\t'),
+    check('recount filled the topic cells',
+          topic_cells.startswith('2\t') and forum_cells.startswith('3\t3\t'),
           (topic_cells, forum_cells))
 
     run2 = drive(op, start(op, 'phpbb', 'phpbb_'))
@@ -220,8 +234,14 @@ try:
     after_smf = rows()
     check('smf import adds members/category/forum/topic/posts',
           after_smf[0] == before_smf[0] + 2 and after_smf[1] == before_smf[1] + 1
-          and after_smf[2] == before_smf[2] + 1 and after_smf[3] == before_smf[3] + 1
-          and after_smf[4] == before_smf[4] + 2, (before_smf, after_smf))
+          and after_smf[2] == before_smf[2] + 2 and after_smf[3] == before_smf[3] + 2
+          and after_smf[4] == before_smf[4] + 3, (before_smf, after_smf))
+    check('smf import preserved child-board nesting',
+          num("SELECT COUNT(*) FROM forums c JOIN forums p ON p.id=c.parent_id"
+              " WHERE c.name='%s smf subboard' AND p.name='%s smf board'" % (MARK, MARK)) == 1)
+    check('smf child-board topic stayed in the child',
+          num("SELECT COUNT(*) FROM topics t JOIN forums f ON f.id=t.forum_id"
+              " WHERE t.title='%s smf sub topic' AND f.name='%s smf subboard'" % (MARK, MARK)) == 1)
 
     smf_cells = sql("SELECT posts_count,last_post_at FROM topics WHERE title='%s smf topic'" % MARK)
     run4 = drive(op, start(op, 'smf', 'smf_'))

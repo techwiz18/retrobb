@@ -99,9 +99,11 @@ class TopicController
         // page_users first (issue #23): the starter plus this page's post
         // authors, so plugin caches are warm before the first postbit renders.
         page_users('topic', array_merge([(int) $topic['user_id']], array_column($data['posts'], 'user_id')));
+        $forumAncestors = $forum ? array_slice(Board::ancestry((int) $forum['id']), 0, -1) : [];
         View::render('topic/show', [
             'topic' => $topic,
             'forum' => $forum,
+            'forumAncestors' => $forumAncestors,
             'posts' => $data['posts'],
             'reactions' => $reactions,
             'postActions' => $postActions,
@@ -130,7 +132,11 @@ class TopicController
         if (!ForumAccess::allowed($me, $forumId, ForumAccess::START)) {
             Guard::forbidden('New topics are closed in this forum.');
         }
-        View::render('topic/new', ['forum' => $forum, 'pageTitle' => 'New topic — ' . board_name(), 'error' => null]);
+        View::render('topic/new', [
+            'forum' => $forum,
+            'ancestors' => array_slice(Board::ancestry($forumId), 0, -1),
+            'pageTitle' => 'New topic — ' . board_name(), 'error' => null,
+        ]);
     }
 
     public function newSubmit(int $forumId): void
@@ -149,7 +155,11 @@ class TopicController
         Guard::requireVerified();
         $res = Topic::create($forumId, (int) $me['id'], (string) ($_POST['title'] ?? ''), (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
-            View::render('topic/new', ['forum' => $forum, 'pageTitle' => 'New topic', 'error' => $res['error']]);
+            View::render('topic/new', [
+                'forum' => $forum,
+                'ancestors' => array_slice(Board::ancestry($forumId), 0, -1),
+                'pageTitle' => 'New topic', 'error' => $res['error'],
+            ]);
             return;
         }
         redirect(Slug::topicUrl($res['topic']));

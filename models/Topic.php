@@ -77,6 +77,7 @@ class Topic
             $tid = (int) $pdo->lastInsertId();
             $pid = PostBody::insert($tid, $userId, $bbcode, $now);
             $pdo->prepare('UPDATE forums SET topics_count=topics_count+1, posts_count=posts_count+1, last_topic_id=? WHERE id=?')->execute([$tid, $forumId]);
+            self::bumpParentForums($pdo, $forumId, 1, 1, $tid);
             $pdo->prepare('UPDATE users SET posts_count=posts_count+1 WHERE id=?')->execute([$userId]);
             \RetroBB\Core\Hooks::do_action('topic_created', $tid);
             self::notifyMentions($bbcode, $userId, $tid, $pid);
@@ -111,6 +112,7 @@ class Topic
             $pid = PostBody::insert($topicId, $userId, $bbcode, $now);
             $pdo->prepare('UPDATE topics SET posts_count=posts_count+1, last_post_at=?, last_post_user_id=? WHERE id=?')->execute([$now, $userId, $topicId]);
             $pdo->prepare('UPDATE forums SET posts_count=posts_count+1, last_topic_id=? WHERE id=?')->execute([$topicId, $topic['forum_id']]);
+            self::bumpParentForums($pdo, (int) $topic['forum_id'], 0, 1, $topicId);
             $pdo->prepare('UPDATE users SET posts_count=posts_count+1 WHERE id=?')->execute([$userId]);
             \RetroBB\Core\Hooks::do_action('post_created', $topicId, $pid, $userId);
             // Reply alert for the topic starter + mention alerts for @names.
@@ -228,10 +230,26 @@ class Topic
     public static function recountForum(int $forumId): void
     {
         $pdo = Db::pdo();
-        $tc = (int) $pdo->query("SELECT COUNT(*) c FROM topics WHERE forum_id=$forumId AND deleted=0")->fetch()['c'];
-        $pc = (int) $pdo->query("SELECT COUNT(*) c FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id=$forumId AND p.deleted=0 AND t.deleted=0")->fetch()['c'];
-        $last = $pdo->query("SELECT id FROM topics WHERE forum_id=$forumId AND deleted=0 ORDER BY last_post_at DESC LIMIT 1")->fetch();
-        $pdo->prepare('UPDATE forums SET topics_count=?, posts_count=?, last_topic_id=? WHERE id=?')->execute([$tc, $pc, $last['id'] ?? null, $forumId]);
+        // A parent's cells are its whole subtree (issue #67), so a change in a
+        // child recounts the child and every ancestor.
+        foreach (array_merge([$forumId], Board::ancestorsOf($forumId)) as $id) {
+            $in = implode(',', array_merge([$id], Board::descendantIds($id)));
+            $tc = (int) $pdo->query("SELECT COUNT(*) c FROM topics WHERE forum_id IN ($in) AND deleted=0")->fetch()['c'];
+            $pc = (int) $pdo->query("SELECT COUNT(*) c FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN ($in) AND p.deleted=0 AND t.deleted=0")->fetch()['c'];
+            $last = $pdo->query("SELECT id FROM topics WHERE forum_id IN ($in) AND deleted=0 ORDER BY last_post_at DESC, id DESC LIMIT 1")->fetch();
+            $pdo->prepare('UPDATE forums SET topics_count=?, posts_count=?, last_topic_id=? WHERE id=?')
+                ->execute([$tc, $pc, $last['id'] ?? null, $id]);
+        }
+    }
+
+    /** Keep each ancestor's cells and last-topic pointer in step with a post. */
+    private static function bumpParentForums(\PDO $pdo, int $forumId, int $topics, int $posts, int $lastTopicId): void
+    {
+        foreach (Board::ancestorsOf($forumId) as $ancestor) {
+            $pdo->prepare(
+                'UPDATE forums SET topics_count=topics_count+?, posts_count=posts_count+?, last_topic_id=? WHERE id=?'
+            )->execute([$topics, $posts, $lastTopicId, $ancestor]);
+        }
     }
 
     /** Seconds a member must still wait before posting (0 = ok). Mods bypass. */

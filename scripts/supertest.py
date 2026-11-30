@@ -328,4 +328,71 @@ finally:
         "(SELECT p.topic_id, p.id, p.deleted, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) p "
         "WHERE p.tdel=0 AND p.deleted=0 AND p.topic_id IN (SELECT id FROM topics WHERE forum_id=f.id))")
 
+# --- sub-forums inherit the parent's matrix (issue #67) -----------------
+# A private parent with a public-ish child: the child stores no rows of its
+# own, so it inherits view/reply blocks from the parent; an explicit child
+# override wins. Observed at the forum page and the reply endpoint.
+pid2 = os.getpid()
+pname = 'zz67p parent %d' % pid2
+cname = 'zz67p child %d' % pid2
+cat = sql("SELECT id FROM categories ORDER BY id LIMIT 1")
+pfor = cfor = 0
+try:
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': pname, 'description': 'nest parent', 'parent_id': '0'})
+    pfor = int(sql("SELECT id FROM forums WHERE name='%s' ORDER BY id DESC LIMIT 1" % pname) or 0)
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': cname, 'description': 'nest child', 'parent_id': str(pfor)})
+    cfor = int(sql("SELECT id FROM forums WHERE name='%s' ORDER BY id DESC LIMIT 1" % cname) or 0)
+    check('nested permission fixture created',
+          pfor > 0 and cfor > 0 and sql("SELECT parent_id FROM forums WHERE id=%d" % cfor) == str(pfor),
+          (pfor, cfor))
+
+    post(super_s, '/admin/forum/%d/permissions' % pfor, '/admin/forum/%d/permissions' % pfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0', 'perm_member_reply': '0'})
+    check('child stores no permission rows of its own',
+          sql("SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d" % cfor) == '0')
+
+    guest3, member3 = session(), session()
+    login(member3, 'dialup_dan', 'password123')
+    cseg = re.sub(r'[^a-z0-9]+', '-', cname.lower()).strip('-') + '.f%d' % cfor
+    for who, op in (('guest', guest3), ('member', member3)):
+        _, code = get(op, '/forum/' + cseg)
+        check('%s gets 404 on a child of a hidden parent' % who, code == 404, code)
+
+    # The child overrides view for members only; guest still inherits the block.
+    post(super_s, '/admin/forum/%d/permissions' % cfor, '/admin/forum/%d/permissions' % cfor,
+         {'perm_member_view': '1'})
+    check('child keeps only its own override',
+          sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='member'" % cfor) == '1'
+          and sql("SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d" % cfor) == '1')
+    _, code = get(member3, '/forum/' + cseg)
+    check('member reaches the child through its own override', code == 200, code)
+    _, code = get(guest3, '/forum/' + cseg)
+    check('guest still inherits the parent view block', code == 404, code)
+
+    # Reply is not overridden on the child, so the parent's block decides.
+    title = pname + ' topic'
+    post(super_s, '/new-topic/%d' % cfor, '/new-topic/%d' % cfor,
+         {'title': title, 'body': 'nested permission body'})
+    tid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % title) or 0)
+    tseg = sql("SELECT CONCAT(slug, '.t', id) FROM topics WHERE id=%d" % tid)
+    _, code = post(member3, '/topic/%s' % tseg, '/topic/%s/reply' % tseg, {'body': 'inherited block'})
+    check('member reply inherits the parent reply block', code == 403, code)
+    check('refused reply stored nothing',
+          sql("SELECT COUNT(*) FROM posts WHERE body_bbcode='inherited block'") == '0')
+finally:
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM topics WHERE forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM forums WHERE id=%d" % cfor)
+    sql("DELETE FROM forums WHERE id=%d" % pfor)
+    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
+        "(SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id "
+        "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
+    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
+        "(SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
+        "(SELECT p.topic_id, p.id FROM posts) p JOIN "
+        "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+
 finish()
