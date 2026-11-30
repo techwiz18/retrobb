@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+
+## [0.7.0-beta.2] - 2026-11-30
 ### Fixed
 - Fresh installs on hosts whose MySQL/MariaDB default engine is MyISAM (common
   on cPanel) no longer die part-way through the migrations with
