@@ -295,7 +295,7 @@ scope, findings with status, residual risk and the go/no-go decision.
 - **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
   queue, mobile finish (360px, last-post cells), and the audit hardening
 
-**Current pre-release — `0.7.0-beta.2`**
+**Current pre-release — `0.7.0-beta.3`**
 
 Two-step verification, complete: authenticator apps, recovery codes, optional
 passkeys, step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP

@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.7.0-beta.3] - 2026-11-30
+### Added
+- The installer's **Board URL** field now starts with the address the install
+  is being completed on (`https://<host>/`, or the detected scheme), so
+  canonical links, the sitemap and password-reset/verification email work
+  without the operator guessing; it stays editable, is skipped for an IP,
+  `localhost` or any host that is not a plain hostname, and is only stored
+  when the form is submitted. The label now says what the field is for, and
+  the success page points to **AdminCP → Settings** when it is left empty.
+
+### Fixed
+- A fresh install on a clean database no longer dies at the last step with the
+  generic **Installation error** page (`Class "RetroBB\Core\PostBody" not
+  found`, then `RetroBB\Models\Board`) before the welcome thread exists:
+  `public/install.php` now loads `core/PostBody.php` and `models/Board.php`,
+  which `Topic::create` needs, and `installcheck` completes the wizard on a
+  clean database and asserts the seeded welcome topic belongs to the new owner.
+
 ## [0.7.0-beta.2] - 2026-11-30
 ### Fixed
 - Fresh installs on hosts whose MySQL/MariaDB default engine is MyISAM (common
