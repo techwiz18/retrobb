@@ -295,8 +295,8 @@ def create_probe(name):
     if code != 0 or not h.startswith('$'):
         note('remember-me probes skipped: could not hash a password')
         return 0
-    sql("INSERT INTO users (username,email,password_hash,user_group,created_at) "
-        "VALUES ('%s','%s@example.com','%s','member',NOW())" % (name, name, h))
+    sql("INSERT INTO users (username,email,password_hash,user_group,email_verified,created_at) "
+        "VALUES ('%s','%s@example.com','%s','member',1,NOW())" % (name, name, h))
     return int(sql("SELECT id FROM users WHERE username='%s'" % name) or 0)
 
 probe_id = create_probe(PROBE)
@@ -575,5 +575,269 @@ else:
         clear_tokens(probe_id)
         sql('DELETE FROM bans WHERE user_id=%d' % probe_id)
         sql("DELETE FROM users WHERE id=%d" % probe_id)
+
+# 9. Email verification (issue #60). Registration mails one single-use,
+#    expiring activation link and stores only its hash. An unverified member
+#    may sign in but cannot post, may request a fresh link (which retires the
+#    old one), and staff can verify the account from AdminCP. Resend and verify
+#    answers never say whether an address belongs to an account.
+MAIL_FLAG = os.path.join(ROOT, 'storage', 'dev-mail.php')
+MAIL_LOG = os.path.join(ROOT, 'storage', 'mail.log')
+HAD_FLAG = os.path.isfile(MAIL_FLAG)
+LOG_BEFORE = open(MAIL_LOG).read() if os.path.isfile(MAIL_LOG) else None
+VPROBE = 'verify_probe'
+VPROBE2 = 'verify_staff_probe'
+VPROBE_EMAIL = 'verify_probe@example.com'
+VPROBE2_EMAIL = 'verify_staff_probe@example.com'
+board_url_before = sql("SELECT `value` FROM settings WHERE `key`='board_url'")
+
+def mails_to(addr):
+    if not os.path.isfile(MAIL_LOG):
+        return []
+    return [b for b in open(MAIL_LOG).read().split('\n---\n') if ('TO %s ' % addr) in b]
+
+def verify_token(blk):
+    m = re.search(r'/verify-email\?token=([0-9a-f]{64})', blk)
+    return m.group(1) if m else ''
+
+def flash_text(html, cls='flash-error'):
+    m = re.search(r'class="%s">([^<]*)</div>' % cls, html)
+    return m.group(1) if m else ''
+
+def sha(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def clean_verify_probes():
+    ids = [int(x) for x in sql("SELECT id FROM users WHERE username IN ('%s','%s')"
+                               % (VPROBE, VPROBE2)).splitlines() if x]
+    joined = ','.join(str(i) for i in ids) or '0'
+    sql("DELETE FROM modlog WHERE action='verify_email' AND target_id IN (%s)" % joined)
+    sql("DELETE FROM pms WHERE subject LIKE 'VERIFY60 %'")
+    sql("DELETE FROM topics WHERE title LIKE 'VERIFY60 %'")
+    sql("DELETE FROM users WHERE id IN (%s)" % joined)
+    sql("DELETE FROM users WHERE username IN ('verify_backfill','verify_new')")
+
+def noredir_session():
+    cj = http.cookiejar.CookieJar()
+    return (urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj)),
+            urllib.request.build_opener(NoRedir, urllib.request.HTTPCookieProcessor(cj)))
+
+def migrate_now():
+    return subprocess.run(['docker', 'exec', NAME, 'php', 'bin/migrate.php'],
+                          cwd=ROOT, capture_output=True, text=True)
+
+clean_verify_probes()
+sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','%s') "
+    "ON DUPLICATE KEY UPDATE `value`='%s'" % (base, base))
+open(MAIL_FLAG, 'w').write("<?php\n// Test-only mail mirror: Mail::send() logs to storage/mail.log.\nreturn true;\n")
+if LOG_BEFORE is None and os.path.isfile(MAIL_LOG):
+    os.remove(MAIL_LOG)  # empty start so one email means one email
+
+try:
+    provider = sql("SELECT `value` FROM settings WHERE `key`='captcha_provider'")
+    if provider != 'honeypot':
+        note('email verification section skipped: captcha provider is ' + (provider or '?'))
+    else:
+        # --- registration mails one hashed, expiring token ----------------
+        vf, vn = noredir_session()
+        _, _, page = get(vf, '/register')
+        post(vf, '/register', {'csrf': csrf(page), 'username': VPROBE,
+                               'email': VPROBE_EMAIL, 'password': 'password123'})
+        check('an unverified member can sign in after registering', logged_in(vf))
+        uid = int(sql("SELECT id FROM users WHERE username='%s'" % VPROBE) or 0)
+        check('registration stores the account unverified',
+              sql("SELECT email_verified FROM users WHERE id=%d" % uid) == '0')
+        sent = mails_to(VPROBE_EMAIL)
+        check('registration sends exactly one activation email', len(sent) == 1, len(sent))
+        tok = verify_token(sent[-1]) if sent else ''
+        check('the activation mail carries a 64-hex link token', len(tok) == 64, tok[:12])
+        check('the link is built from board_url',
+              bool(sent) and (base + '/verify-email?token=' + tok) in sent[-1])
+        stored = sql("SELECT token_hash, expires_at > NOW(), "
+                     "TIMESTAMPDIFF(HOUR, NOW(), expires_at) FROM email_verifications "
+                     "WHERE user_id=%d ORDER BY id DESC LIMIT 1" % uid)
+        parts = stored.split('\t') if stored else ['', '', '']
+        check('the database stores the token hash, never the token',
+              parts[0] == sha(tok) and parts[0] != tok, stored[:24])
+        check('the token expires in the near future',
+              parts[1] == '1' and 0 <= int(parts[2] or 0) <= 24, stored)
+
+        # --- posting is refused until verified ----------------------------
+        home = get(vf, '/')[2]
+        fm = re.search(r'/forum/([a-z0-9\-]+)\.f(\d+)', home)
+        forum_id = fm.group(2)
+        furl = '/forum/%s.f%s' % (fm.group(1), fm.group(2))
+        form = get(vf, '/new-topic/' + forum_id)[2]
+        st, loc = post_noredir(vn, '/new-topic/' + forum_id,
+                               {'csrf': csrf(form), 'title': 'VERIFY60 TOPIC',
+                                'body': 'VERIFY60 BODY'})
+        check('unverified new-topic is refused to the verify page',
+              st in (302, 303) and loc.endswith('/verify-email'), '%s %s' % (st, loc))
+        check('unverified new-topic stores nothing',
+              sql("SELECT COUNT(*) FROM topics WHERE title='VERIFY60 TOPIC'") == '0')
+
+        fhtml = get(vf, furl)[2]
+        tm = re.search(r'/topic/([a-z0-9\-]+)\.t(\d+)', fhtml)
+        topic_path = '/topic/%s.t%s' % (tm.group(1), tm.group(2))
+        thtml = get(vf, topic_path)[2]
+        st, loc = post_noredir(vn, topic_path + '/reply',
+                               {'csrf': csrf(thtml), 'body': 'VERIFY60 REPLY'})
+        check('unverified reply is refused to the verify page',
+              st in (302, 303) and loc.endswith('/verify-email'), '%s %s' % (st, loc))
+        check('unverified reply stores nothing',
+              sql("SELECT COUNT(*) FROM posts WHERE body_bbcode='VERIFY60 REPLY'") == '0')
+
+        pmform = get(vf, '/pm/new')[2]
+        st, loc = post_noredir(vn, '/pm/new', {'csrf': csrf(pmform), 'to': 'admin',
+                                               'subject': 'VERIFY60 PM', 'body': 'x'})
+        check('unverified PM is refused to the verify page',
+              st in (302, 303) and loc.endswith('/verify-email'), '%s %s' % (st, loc))
+        check('unverified PM stores nothing',
+              sql("SELECT COUNT(*) FROM pms WHERE subject='VERIFY60 PM'") == '0')
+        check('the refusal explains that verification is required',
+              'verify your email address before posting'
+              in get(vf, '/verify-email')[2].lower())
+
+        # --- a dead token is refused with a neutral message ---------------
+        sql("UPDATE email_verifications SET expires_at='2000-01-01 00:00:00' WHERE user_id=%d" % uid)
+        page = get(vf, '/verify-email?token=' + tok)[2]
+        check('an expired link offers no confirm button', 'name="token"' not in page)
+        check('an expired link is refused neutrally', 'invalid or has expired' in page.lower())
+        _, html = post(vf, '/verify-email', {'csrf': csrf(page), 'token': tok})
+        expired_msg = flash_text(html)
+        check('an expired token does not verify the account',
+              sql("SELECT email_verified FROM users WHERE id=%d" % uid) == '0')
+        unknown = 'f' * 64
+        page = get(vf, '/verify-email?token=' + unknown)[2]
+        check('an unknown link is refused the same way', 'invalid or has expired' in page.lower())
+        _, html = post(vf, '/verify-email', {'csrf': csrf(page), 'token': unknown})
+        unknown_msg = flash_text(html)
+        check('expired and unknown links are indistinguishable',
+              expired_msg != '' and expired_msg == unknown_msg,
+              '%r / %r' % (expired_msg, unknown_msg))
+
+        # --- a fresh link retires the last one ----------------------------
+        before = len(mails_to(VPROBE_EMAIL))
+        page = get(vf, '/verify-email')[2]
+        post(vf, '/verify-email/resend', {'csrf': csrf(page)})
+        sent = mails_to(VPROBE_EMAIL)
+        check('resend sends exactly one fresh activation email', len(sent) - before == 1)
+        tok2 = verify_token(sent[-1]) if sent else ''
+        check('resend issues a different token', len(tok2) == 64 and tok2 != tok)
+
+        # Asking again kills the previous link while it is still unused and live.
+        page = get(vf, '/verify-email')[2]
+        post(vf, '/verify-email/resend', {'csrf': csrf(page)})
+        sent = mails_to(VPROBE_EMAIL)
+        check('a second resend sends one more email', len(sent) - before == 2)
+        tok3 = verify_token(sent[-1]) if sent else ''
+        check('the newer link is a third token',
+              len(tok3) == 64 and tok3 not in (tok, tok2))
+        check('resend leaves exactly one live token',
+              sql("SELECT COUNT(*) FROM email_verifications WHERE user_id=%d "
+                  "AND used_at IS NULL" % uid) == '1')
+        check('the superseded link is marked used',
+              sql("SELECT COUNT(*) FROM email_verifications WHERE user_id=%d "
+                  "AND token_hash='%s' AND used_at IS NOT NULL" % (uid, sha(tok2))) == '1')
+        _, html = post(vf, '/verify-email',
+                       {'csrf': csrf(get(vf, '/verify-email')[2]), 'token': tok2})
+        check('the superseded link no longer verifies', 'invalid or has expired' in html.lower())
+        check('the account stays unverified after the superseded link',
+              sql("SELECT email_verified FROM users WHERE id=%d" % uid) == '0')
+
+        # --- the happy path -------------------------------------------------
+        page = get(vf, '/verify-email?token=' + tok3)[2]
+        check('a live token offers the confirm button', 'name="token"' in page)
+        _, html = post(vf, '/verify-email', {'csrf': csrf(page), 'token': tok3})
+        check('confirming the link verifies the account',
+              sql("SELECT email_verified FROM users WHERE id=%d" % uid) == '1')
+        check('the confirmed token is burned',
+              sql("SELECT COUNT(*) FROM email_verifications WHERE user_id=%d "
+                  "AND used_at IS NULL" % uid) == '0')
+        check('the member is told the address is verified', 'verified' in html.lower())
+
+        _, html = post(vf, '/verify-email',
+                       {'csrf': csrf(get(vf, '/verify-email')[2]), 'token': tok3})
+        check('a reused token is refused neutrally', 'invalid or has expired' in html.lower())
+        check('a reused token does not unverify the account',
+              sql("SELECT email_verified FROM users WHERE id=%d" % uid) == '1')
+
+        form = get(vf, '/new-topic/' + forum_id)[2]
+        post(vf, '/new-topic/' + forum_id,
+             {'csrf': csrf(form), 'title': 'VERIFY60 TOPIC OK', 'body': 'VERIFY60 BODY OK'})
+        check('a verified member can start a topic',
+              sql("SELECT COUNT(*) FROM topics WHERE title='VERIFY60 TOPIC OK'") == '1')
+
+        # --- staff verify, CSRF-guarded and modlogged ----------------------
+        h, code = php('require "/app/core/helpers.php"; echo password_hash_safe("password123");')
+        sql("INSERT INTO users (username,email,password_hash,user_group,created_at,email_verified) "
+            "VALUES ('%s','%s','%s','member',NOW(),0)" % (VPROBE2, VPROBE2_EMAIL, h))
+        target = int(sql("SELECT id FROM users WHERE username='%s'" % VPROBE2) or 0)
+        pf, pn = noredir_session()
+        login(pf, VPROBE2, 'password123')
+        check('an unverified member can sign in', logged_in(pf))
+
+        # The same answer for an account that needs mail and one that does not.
+        before2 = len(mails_to(VPROBE2_EMAIL))
+        page = get(pf, '/verify-email')[2]
+        _, html = post(pf, '/verify-email/resend', {'csrf': csrf(page)})
+        msg_unverified = flash_text(html, 'flash-ok')
+        check('resend mails the unverified member',
+              len(mails_to(VPROBE2_EMAIL)) - before2 == 1)
+        login(admin, 'admin', 'admin123')
+        before_admin = len(mails_to('admin@example.com'))
+        page = get(admin, '/verify-email')[2]
+        _, html = post(admin, '/verify-email/resend', {'csrf': csrf(page)})
+        msg_verified = flash_text(html, 'flash-ok')
+        check('resend answers a verified account identically',
+              msg_unverified != '' and msg_unverified == msg_verified,
+              '%r / %r' % (msg_unverified, msg_verified))
+        check('resend mails nothing to a verified account',
+              len(mails_to('admin@example.com')) == before_admin)
+
+        login(admin, 'admin', 'admin123')
+        page = get(admin, '/admin/users')[2]
+        check('AdminCP offers a verify action for the unverified member',
+              '/admin/user/%d/verify' % target in page)
+        code, body = stale(admin, '/admin/user/%d/verify' % target, {})
+        check('the verify action refuses a stale token',
+              code == 200 and 'session expired' in body.lower(), code)
+        check('a refused verify action changes nothing',
+              sql("SELECT email_verified FROM users WHERE id=%d" % target) == '0')
+        post(admin, '/admin/user/%d/verify' % target, {'csrf': csrf(page)})
+        check('staff verify marks the account verified',
+              sql("SELECT email_verified FROM users WHERE id=%d" % target) == '1')
+        check('staff verify is modlogged',
+              sql("SELECT COUNT(*) FROM modlog WHERE action='verify_email' "
+                  "AND target_id=%d" % target) == '1')
+
+        # --- upgrade backfill -----------------------------------------------
+        sql("ALTER TABLE users DROP COLUMN email_verified")
+        check('fixture: the pre-upgrade schema loses the column',
+              sql("SHOW COLUMNS FROM users LIKE 'email_verified'") == '')
+        sql("INSERT INTO users (username,email,password_hash,user_group,created_at) "
+            "VALUES ('verify_backfill','verify_backfill@example.com','x','member',NOW())")
+        r = migrate_now()
+        check('the migration re-applies over the old schema', r.returncode == 0,
+              (r.stderr or r.stdout)[-200:])
+        check('the upgrade backfills existing accounts as verified',
+              sql("SELECT email_verified FROM users WHERE username='verify_backfill'") == '1')
+        sql("INSERT INTO users (username,email,password_hash,user_group,created_at) "
+            "VALUES ('verify_new','verify_new@example.com','x','member',NOW())")
+        check('an account added after the upgrade starts unverified',
+              sql("SELECT email_verified FROM users WHERE username='verify_new'") == '0')
+finally:
+    clean_verify_probes()
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','%s') "
+        "ON DUPLICATE KEY UPDATE `value`='%s'" % (board_url_before, board_url_before))
+    if sql("SHOW COLUMNS FROM users LIKE 'email_verified'") == '':
+        migrate_now()
+    if not HAD_FLAG and os.path.isfile(MAIL_FLAG):
+        os.remove(MAIL_FLAG)
+    if LOG_BEFORE is None:
+        if os.path.isfile(MAIL_LOG):
+            os.remove(MAIL_LOG)
+    else:
+        open(MAIL_LOG, 'w').write(LOG_BEFORE)
 
 finish()

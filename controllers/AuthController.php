@@ -95,8 +95,89 @@ class AuthController
         }
         $user = User::find($res['id']);
         Auth::login($user);
+        // Best effort: the account exists and works for reading either way.
+        $sent = $user ? self::sendActivation($user) : false;
+        $_SESSION['flash_ok'] = $sent
+            ? 'Account created. Check your email for the activation link — posting opens once you verify.'
+            : 'Account created. Verify your email to post; ask the board admin if no link arrives.';
         // Local paths only: a control character or "//host" never redirects off-site.
         redirect(Guard::localPath((string) ($_GET['next'] ?? '/')));
+    }
+
+    /**
+     * Mail one activation link (#60), returning whether it went out. Silent
+     * when the board cannot build an absolute link: exactly as with a reset, a
+     * link made from the request Host could point at an attacker's site.
+     */
+    private static function sendActivation(array $user): bool
+    {
+        $token = \RetroBB\Models\EmailVerification::issue((int) $user['id']);
+        if ($token === '') {
+            return false;
+        }
+        $link = \RetroBB\Core\Mail::verifyLink($token);
+        if ($link === '') {
+            error_log('RetroBB: activation mail not sent — set Board URL in AdminCP (a safe link needs it).');
+            return false;
+        }
+        return \RetroBB\Core\Mail::send(
+            (string) ($user['email'] ?? ''),
+            'Verify your email for ' . board_name(),
+            "Welcome to " . board_name() . ", '" . $user['username'] . "'.\n\n"
+            . "Open this link to verify your email address:\n\n"
+            . $link . "\n\n"
+            . "The link works once and expires in a day. You can sign in now; "
+            . "starting topics, replying and sending private messages need the verified address."
+        );
+    }
+
+    /** GET /verify-email: confirm button for a live link, or the resend page. */
+    public function verifyEmailPage(): void
+    {
+        $token = trim((string) ($_GET['token'] ?? ''));
+        View::render('auth/verify', [
+            'pageTitle' => 'Verify email — ' . board_name(),
+            'token' => $token,
+            'valid' => $token !== '' && \RetroBB\Models\EmailVerification::check($token) !== null,
+            'verified' => Auth::check() && Auth::isVerified(),
+        ]);
+    }
+
+    /** POST /verify-email: burn the token, mark the account verified. */
+    public function verifyEmailSubmit(): void
+    {
+        Guard::csrf('/verify-email');
+        $res = \RetroBB\Models\EmailVerification::consume((string) ($_POST['token'] ?? ''));
+        if (!$res['ok']) {
+            Guard::flashThenReturn('/verify-email',
+                'That verification link is invalid or has expired. Request a new one below.');
+        }
+        // The acting session learns it at once; everyone else on the next request.
+        if (Auth::check() && (int) Auth::user()['id'] === $res['user_id']) {
+            $fresh = User::find((int) $res['user_id']);
+            if ($fresh) {
+                Auth::refresh($fresh);
+            }
+        }
+        Guard::flashThenReturn('/verify-email', 'Email verified — you can post now.', true);
+    }
+
+    /**
+     * POST /verify-email/resend: retire the old link and mail a fresh one.
+     * The answer is the same for a verified account, so it reveals nothing.
+     */
+    public function resendVerification(): void
+    {
+        Guard::requireLogin('/verify-email');
+        Guard::csrf('/verify-email');
+        if (!Auth::isVerified()) {
+            $user = User::find((int) Auth::user()['id']);
+            if ($user) {
+                self::sendActivation($user);
+            }
+        }
+        Guard::flashThenReturn('/verify-email',
+            'If your account still needs verifying, a fresh link is on its way. Check spam if it does not arrive.', true);
     }
 
     public function loginForm(): void

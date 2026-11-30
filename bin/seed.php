@@ -36,7 +36,7 @@ function mkuser(PDO $pdo, string $username, string $email, string $group, string
     $plain = $group === 'admin' ? 'admin123' : 'password123';
     $hash = password_hash_safe($plain);
     try {
-        $st = $pdo->prepare('INSERT INTO users (username, email, password_hash, user_group, created_at) VALUES (?,?,?,?,?)');
+        $st = $pdo->prepare('INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) VALUES (?,?,?,?,1,?)');
         $st->execute([$username, $email, $hash, $group, $now]);
         return (int) $pdo->lastInsertId();
     } catch (Throwable $t) {

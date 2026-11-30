@@ -229,8 +229,8 @@ def mkuser(name, group, is_super=0):
     h, code = php('require "/app/core/helpers.php"; echo password_hash_safe("%s");' % PW)
     if code != 0 or not h.startswith('$'):
         die('could not hash a probe password')
-    sql("INSERT INTO users (username, email, password_hash, user_group, is_super, created_at) "
-        "VALUES ('%s', '%s@example.com', '%s', '%s', %d, NOW())"
+    sql("INSERT INTO users (username, email, password_hash, user_group, is_super, email_verified, created_at) "
+        "VALUES ('%s', '%s@example.com', '%s', '%s', %d, 1, NOW())"
         % (name, name, h, group, is_super))
     uid = int_sql("SELECT id FROM users WHERE username='%s'" % name)
     if not uid:
@@ -295,6 +295,8 @@ try:
     AUX['group_target'] = mkuser('zz13_group_target', 'member')
     AUX['admin_target'] = mkuser('zz13_admin_target', 'admin')
     AUX['report_author'] = mkuser('zz13_report_author', 'member')
+    AUX['verify_target'] = mkuser('zz13_verify_target', 'member')
+    sql("UPDATE users SET email_verified=0 WHERE id=%d" % AUX['verify_target'])
 
     FORUM = int_sql("SELECT id FROM forums ORDER BY id LIMIT 1")
     FORUM_IDS = [int(x) for x in sql("SELECT id FROM forums ORDER BY id").splitlines() if x]
@@ -409,6 +411,11 @@ try:
 
     drive('react', 'member', '/post/%d/react' % MAIN_POST,
           lambda who: {'reaction': 'like'}, truth=react_truth)
+
+    # Email verification (#60): the resend page is member-only and answers the
+    # same way for every account, so this asserts the tier, not a stored row.
+    drive('resend verification', 'member', '/verify-email/resend',
+          lambda who: {}, loc='/verify-email')
 
     # PM compose + delete, drafts: shared fixtures per signed-in tier.
     for who in TIERS:
@@ -775,6 +782,14 @@ try:
     drive('user super', 'super', '/admin/user/%d/super' % AUX['admin_target'],
           lambda who: {}, loc='/admin/users', truth=super_toggle_truth)
 
+    def verify_truth(who, _got):
+        check('verify member: %s stored the verified flag' % who,
+              sql("SELECT email_verified FROM users WHERE id=%d" % AUX['verify_target']) == '1')
+        sql("UPDATE users SET email_verified=0 WHERE id=%d" % AUX['verify_target'])
+
+    drive('verify member', 'admin', '/admin/user/%d/verify' % AUX['verify_target'],
+          lambda who: {}, loc='/admin/users', truth=verify_truth)
+
     drive('mfa reset (tier only)', 'super',
           '/admin/user/%d/mfa-reset' % AUX['group_target'], lambda who: {}, stale=True)
 
@@ -798,6 +813,7 @@ try:
         ('reset password', '/reset-password', {'token': 'zz13-dead-token',
                                                'password': 'zz13-newpass',
                                                'password2': 'zz13-newpass'}),
+        ('verify email', '/verify-email', {'token': 'f' * 64}),
         ('logout', '/logout', {}),
     ):
         for who in TIERS:

@@ -145,6 +145,7 @@ class TopicController
             Guard::forbidden('New topics are closed in this forum.');
         }
         Guard::csrf(Slug::forumUrl($forum));
+        Guard::requireVerified();
         $res = Topic::create($forumId, (int) $me['id'], (string) ($_POST['title'] ?? ''), (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
             View::render('topic/new', [
@@ -175,6 +176,7 @@ class TopicController
             Guard::forbidden('Replies are closed in this forum.');
         }
         Guard::csrf(Slug::topicUrl($topic));
+        Guard::requireVerified();
         $res = Topic::reply($id, (int) $me['id'], (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
             $_SESSION['flash_error'] = $res['error'];

@@ -466,6 +466,7 @@ EXPECTED = {
     },
     'Admin\\UsersAdminController': {
         'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
+        'verifyUser',
     },
     'Admin\\PluginsAdminController': {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',

@@ -276,7 +276,7 @@ class ImportController
         if ($chk->fetch()) {
             $name = 'Guest_imported';
         }
-        Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, posts_count, created_at) VALUES (?,?,?,?,?,?)')
+        Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, posts_count, email_verified, created_at) VALUES (?,?,?,?,?,1,?)')
             ->execute([$name, $email, password_hash_safe(bin2hex(random_bytes(16))), 'member', 0, date('Y-m-d H:i:s')]);
     }
 
@@ -308,7 +308,7 @@ class ImportController
         }
         [$name, $email] = $this->uniqueUser($r['username'], $r['email'], $r['old_id']);
         Db::pdo()->prepare(
-            "INSERT INTO users (username, email, password_hash, auth_scheme, passwd_salt, user_group, posts_count, created_at) VALUES (?,?,?,?,?,?,?,?)"
+            "INSERT INTO users (username, email, password_hash, auth_scheme, passwd_salt, user_group, posts_count, email_verified, created_at) VALUES (?,?,?,?,?,?,?,1,?)"
         )->execute([$name, $email, $r['passhash'], $r['scheme'], $r['salt'], $r['group'], $r['posts'], $r['created']]);
         $this->guard->put('user', (int) $r['old_id'], (int) Db::pdo()->lastInsertId());
         return true;
