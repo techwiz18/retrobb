@@ -97,7 +97,7 @@ Pointers, not snapshots — these change every release:
   the running version is `RETROBB_VERSION` in `core/helpers.php`.
 - **Open work:** `gh issue list --state open` — the v1.0 milestone is the gate.
 - **Suites:** the authoritative list is `SUITES` in `scripts/runtests.py`, which
-  `gate.sh` runs. Deliberately not default: `installflow`, `avatartest`, `v2test`.
+  `gate.sh` runs. Deliberately not default: `avatartest`, `v2test`.
 - Remaining roadmap work is in README (v0.4→v0.7); changelog Ideas is the raw
   backlog.
 
