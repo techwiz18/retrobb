@@ -80,6 +80,11 @@ PHP
 # vars is how one run wrote to retrobb_t0 while serving retrobb_test.
 # export, not bare assignment: a caller doing `. storage/test.env` must get the
 # values in its child processes, or the suites fall back to the default board.
+# The namespace goes in too: upgradetest derives its own db/port/container from
+# RETROBB_TEST_NS, and without it every parallel gate used 57 and collided.
+# Only when one was given — an empty value breaks its int(NS).
+NS_LINE=""
+if [ -n "$NS" ]; then NS_LINE="export RETROBB_TEST_NS=${NS}"; fi
 cat > "${ROOT}/storage/test.env" <<ENV
 export RETROBB_TEST_BASE=${RETROBB_TEST_BASE}
 export RETROBB_TEST_DB=${RETROBB_TEST_DB}
@@ -90,6 +95,7 @@ export RETROBB_INSTALL_NAME=${RETROBB_INSTALL_NAME}
 export RETROBB_INSTALL_PORT=${RETROBB_INSTALL_PORT}
 export RETROBB_BIN_NAME=${RETROBB_BIN_NAME}
 export RETROBB_BIN_PORT=${RETROBB_BIN_PORT}
+${NS_LINE}
 ENV
 
 # MySQL must be up (starts the container if needed).
