@@ -320,12 +320,12 @@ finally:
         sql('DELETE FROM forums WHERE id=%s' % uid)
     sql("DELETE FROM topics WHERE title LIKE 'zz64 %'")
     sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
-        "(SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id "
+        "(SELECT id, forum_id, deleted, last_post_at FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0 "
         "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
     sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
-        "(SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+        "(SELECT id, forum_id, deleted FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0)")
     sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
-        "(SELECT p.topic_id, p.id FROM posts) p JOIN "
-        "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+        "(SELECT p.topic_id, p.id, p.deleted, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) p "
+        "WHERE p.tdel=0 AND p.deleted=0 AND p.topic_id IN (SELECT id FROM topics WHERE forum_id=f.id))")
 
 finish()

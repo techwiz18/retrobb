@@ -28,6 +28,9 @@ class TopicController
         }
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], $path);
+        if ((int) $topic['deleted'] === 1 && !Auth::isMod()) {
+            Guard::notFound($path);
+        }
         // "Moved" ghosts redirect straight to the topic's new home — unless
         // that home is hidden from this viewer, which answers like no record.
         if (!empty($topic['moved_to_id'])) {
@@ -68,7 +71,10 @@ class TopicController
             $page = max(1, (int) $_GET['page']);
         }
         $perPage = \RetroBB\Core\Settings::int('posts_per_page');
-        $data = Topic::posts($id, $page, $perPage);
+        // Staff see hidden posts in place (with restore/purge controls); a
+        // hidden topic is a 404 for everyone else (#65).
+        $isStaff = Auth::isMod();
+        $data = Topic::posts($id, $page, $perPage, $isStaff);
         $pages = max(1, (int) ceil($data['total'] / $perPage));
         $forum = Board::forum((int) $topic['forum_id']);
         $reactions = feature('reactions') ? \RetroBB\Models\Reaction::countsForPosts(array_map(fn($p) => (int) $p['id'], $data['posts'])) : [];
@@ -100,7 +106,8 @@ class TopicController
             'reactions' => $reactions,
             'postActions' => $postActions,
             'canModerate' => Auth::isMod(),
-            'canReply' => ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY),
+            'canReply' => (int) $topic['deleted'] === 0
+                && ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY),
             'total' => $data['total'],
             'page' => $page,
             'pages' => $pages,
@@ -199,9 +206,89 @@ class TopicController
         ForumAccess::requireView(Auth::user(), (int) $topic['forum_id'], '/topic/' . $id . '/delete');
         Guard::csrf(Slug::topicUrl($topic));
         self::staffTopicGuard($topic, 'delete');
-        Topic::delete($id);
+        Topic::hide($id, (int) Auth::user()['id']);
         \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'delete', 'topic', $id, mb_substr($topic['title'], 0, 150));
         redirect(Slug::forumUrl(['id' => $topic['forum_id'], 'name' => $topic['forum_name']]));
+    }
+
+    /** Bring a hidden topic back into listings, search and the counters. */
+    public function restore(int $id): void
+    {
+        Guard::requireModerator();
+        $topic = Topic::find($id);
+        if (!$topic) {
+            Guard::notFound('/topic/' . $id . '/restore');
+        }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/restore');
+        Guard::csrf(Slug::topicUrl($topic));
+        self::staffTopicGuard($topic, 'restore');
+        Topic::restore($id);
+        \RetroBB\Core\Modlog::log((int) $me['id'], 'restore', 'topic', $id, mb_substr($topic['title'], 0, 150));
+        redirect(Slug::topicUrl($topic));
+    }
+
+    /** Delete a hidden topic for good. Its counters were refunded at hide. */
+    public function purge(int $id): void
+    {
+        Guard::requireModerator();
+        $topic = Topic::find($id);
+        if (!$topic) {
+            Guard::notFound('/topic/' . $id . '/purge');
+        }
+        $me = Auth::user();
+        ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/purge');
+        Guard::csrf(Slug::topicUrl($topic));
+        self::staffTopicGuard($topic, 'purge');
+        if (!Topic::purge($id)) {
+            Guard::flashThenReturn(Slug::topicUrl($topic), 'Only a hidden topic can be purged.');
+        }
+        \RetroBB\Core\Modlog::log((int) $me['id'], 'purge', 'topic', $id, mb_substr($topic['title'], 0, 150));
+        redirect(Slug::forumUrl(['id' => $topic['forum_id'], 'name' => $topic['forum_name']]));
+    }
+
+    /** Un-hide a single post (staff only; the topic must be visible). */
+    public function restorePost(int $postId): void
+    {
+        Guard::requireModerator();
+        $post = \RetroBB\Models\Post::find($postId);
+        if (!$post) {
+            Guard::notFound('/post/' . $postId . '/restore');
+        }
+        $me = Auth::user();
+        $topicUrl = Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_slug']]);
+        ForumAccess::requireView($me, (int) $post['forum_id'], '/post/' . $postId . '/restore');
+        Guard::csrf($topicUrl . '#p' . $postId);
+        if ($err = Moderation::staffPostError($post, (int) $me['id'], Auth::isSuper(), 'restore')) {
+            Guard::forbidden($err);
+        }
+        if (!\RetroBB\Models\Post::restore($postId)) {
+            Guard::flashThenReturn($topicUrl, 'Only a hidden post can be restored.');
+        }
+        \RetroBB\Core\Modlog::log((int) $me['id'], 'restore', 'post', $postId, 'topic ' . $post['topic_id']);
+        redirect($topicUrl . '#p' . $postId);
+    }
+
+    /** Delete a hidden post for good. */
+    public function purgePost(int $postId): void
+    {
+        Guard::requireModerator();
+        $post = \RetroBB\Models\Post::find($postId);
+        if (!$post) {
+            Guard::notFound('/post/' . $postId . '/purge');
+        }
+        $me = Auth::user();
+        $topicUrl = Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_slug']]);
+        ForumAccess::requireView($me, (int) $post['forum_id'], '/post/' . $postId . '/purge');
+        Guard::csrf($topicUrl . '#p' . $postId);
+        if ($err = Moderation::staffPostError($post, (int) $me['id'], Auth::isSuper(), 'purge')) {
+            Guard::forbidden($err);
+        }
+        if (!\RetroBB\Models\Post::purge($postId)) {
+            Guard::flashThenReturn($topicUrl, 'Only a hidden post can be purged.');
+        }
+        \RetroBB\Core\Modlog::log((int) $me['id'], 'purge', 'post', $postId, 'topic ' . $post['topic_id']);
+        redirect($topicUrl);
     }
 
     public function moveForm(int $id): void
@@ -414,9 +501,11 @@ class TopicController
             Guard::forbidden($allowed);
         }
         Guard::csrf(Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_slug']]) . '#p' . $postId);
-        $topicId = \RetroBB\Models\Post::delete($postId);
+        $topicId = \RetroBB\Models\Post::hide($postId, (int) Auth::user()['id']);
         \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'delete', 'post', $postId, "topic {$post['topic_id']}");
         if ($topicId === null) {
+            // The opening post anchors its topic, so hiding it hid the topic too.
+            \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'delete', 'topic', (int) $post['topic_id'], 'opening post');
             $forum = Board::forum((int) $post['forum_id']);
             redirect($forum ? Slug::forumUrl($forum) : '/');
         }

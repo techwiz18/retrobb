@@ -154,7 +154,7 @@ class Moderation
         // only post (which removes the whole topic) — otherwise mods only.
         $firstPostId ??= Topic::firstPostId((int) $post['topic_id']);
         if ((int) $post['id'] === $firstPostId) {
-            $postCount ??= Db::countQuery('SELECT COUNT(*) c FROM posts WHERE topic_id=?', [(int) $post['topic_id']]);
+            $postCount ??= Db::countQuery('SELECT COUNT(*) c FROM posts WHERE topic_id=? AND deleted=0', [(int) $post['topic_id']]);
             if ($postCount > 1) {
                 return 'The opening post can only be removed by a moderator.';
             }

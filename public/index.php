@@ -165,6 +165,8 @@ $r->get('#^/new-topic/(\d+)$#', [\RetroBB\Controllers\TopicController::class, 'n
 $r->post('#^/new-topic/(\d+)$#', [\RetroBB\Controllers\TopicController::class, 'newSubmit']);
 $r->post('#^/topic/(\d+)/(pinned|locked)$#', [\RetroBB\Controllers\TopicController::class, 'toggleFlag']);
   $r->post('#^/topic/(\d+)/delete$#', [\RetroBB\Controllers\TopicController::class, 'delete']);
+  $r->post('#^/topic/(\d+)/restore$#', [\RetroBB\Controllers\TopicController::class, 'restore']);
+  $r->post('#^/topic/(\d+)/purge$#', [\RetroBB\Controllers\TopicController::class, 'purge']);
   $r->get('#^/topic/(\d+)/move$#', [\RetroBB\Controllers\TopicController::class, 'moveForm']);
   $r->post('#^/topic/(\d+)/move$#', [\RetroBB\Controllers\TopicController::class, 'moveSubmit']);
   $r->get('#^/topic/(\d+)/split$#', [\RetroBB\Controllers\TopicController::class, 'splitForm']);
@@ -174,6 +176,8 @@ $r->post('#^/topic/(\d+)/(pinned|locked)$#', [\RetroBB\Controllers\TopicControll
   $r->get('#^/post/(\d+)/edit$#', [\RetroBB\Controllers\TopicController::class, 'editPostForm']);
   $r->post('#^/post/(\d+)/edit$#', [\RetroBB\Controllers\TopicController::class, 'editPostSubmit']);
   $r->post('#^/post/(\d+)/delete$#', [\RetroBB\Controllers\TopicController::class, 'deletePost']);
+  $r->post('#^/post/(\d+)/restore$#', [\RetroBB\Controllers\TopicController::class, 'restorePost']);
+  $r->post('#^/post/(\d+)/purge$#', [\RetroBB\Controllers\TopicController::class, 'purgePost']);
   $r->get('#^/post/(\d+)/report$#', [\RetroBB\Controllers\ReportController::class, 'reportForm']);
   $r->post('#^/post/(\d+)/report$#', [\RetroBB\Controllers\ReportController::class, 'reportSubmit']);
   $r->post('#^/post/(\d+)/react$#', [\RetroBB\Controllers\ReactionController::class, 'toggle']);

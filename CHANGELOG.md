@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 ### Added
+- Soft deletions (issue #65): deleting a post or topic hides it and records who
+  did it and when (`deleted`, `deleted_by`, `deleted_at` on both tables)
+  instead of removing the row. Hidden content leaves forum and topic listings,
+  search, the sitemap, profile histories, forum stats, last-post cells and the
+  stored forum/user counts; staff see it in place with **Restore** and
+  **Purge** controls and can still open a hidden topic by URL. Deleting a
+  topic's opening post hides the whole topic, a purge is refused unless the
+  content is already hidden (so counts are never refunded twice), and every
+  hide, restore and purge is modlogged with the actor and target.
 - AdminCP app-key provisioning (issue #78): **AdminCP → Security** (super admin,
   step-up) gains **Generate app key** when the board has none. It writes a
   random 64-hex `app_key` into `config.php` by merging the existing returned
