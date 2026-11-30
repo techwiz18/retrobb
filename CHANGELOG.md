@@ -77,6 +77,15 @@
   retried or interrupted phpBB/SMF import skips rows it already created instead
   of duplicating them, and the AdminCP import page now says retries are safe.
   Run database updates after upgrading or the importer asks for them.
+- Per-forum permissions by group (issue #64): each forum carries a
+  view/reply/start matrix for guest, member, moderator and administrator,
+  edited under **AdminCP → Structure → Permissions** (CSRF-guarded and
+  modlogged). The board index, forum and topic pages, search and the sitemap
+  hide what a viewer may not view, a direct URL answers 404 like a missing
+  forum, posting is checked on the server, and move/split/merge only offer
+  targets the actor may use. A forum with no overrides keeps today's
+  behaviour: public, members may post. After upgrading, run database updates
+  (AdminCP or `php bin/migrate.php`) to create the new table.
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and

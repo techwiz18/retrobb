@@ -192,14 +192,19 @@ class Topic
         return max(0, $secs - $since);
     }
 
-    /** Search topics by title for the merge picker. */
-    public static function search(string $q, int $excludeId = 0, int $limit = 20): array
+    /** Search topics by title for the merge picker, within $forumIds (the
+        forums where the actor may reply; [] finds nothing). */
+    public static function search(string $q, int $excludeId, array $forumIds, int $limit = 20): array
     {
         $pdo = Db::pdo();
         $q = trim(mb_substr($q, 0, 100));
+        if (!$forumIds) {
+            return [];
+        }
+        $in = implode(',', array_map('intval', $forumIds));
         if ($q === '') {
             $st = $pdo->prepare(
-                'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? ORDER BY t.last_post_at DESC LIMIT ?'
+                'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.forum_id IN (' . $in . ') ORDER BY t.last_post_at DESC LIMIT ?'
             );
             $st->bindValue(1, $excludeId, \PDO::PARAM_INT);
             $st->bindValue(2, $limit, \PDO::PARAM_INT);
@@ -207,7 +212,7 @@ class Topic
             return $st->fetchAll();
         }
         $st = $pdo->prepare(
-            'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.title LIKE ? ORDER BY t.last_post_at DESC LIMIT ?'
+            'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.forum_id IN (' . $in . ') AND t.title LIKE ? ORDER BY t.last_post_at DESC LIMIT ?'
         );
         $st->bindValue(1, $excludeId, \PDO::PARAM_INT);
         $st->bindValue(2, \RetroBB\Models\Search::like($q), \PDO::PARAM_STR);

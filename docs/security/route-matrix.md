@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 50 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 51 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **117 routes:** 57 GET, 60 POST.
+- **119 routes:** 58 GET, 61 POST.
 - **Tiers:** public 20, public/guest 2, member 35, staff 22, admin 16, super 22.
-- **CSRF:** 60/60 POST routes; 58 session tokens, 2 anonymous.
+- **CSRF:** 61/61 POST routes; 59 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -166,6 +166,8 @@ page (or flashes and returns) and the action never runs.
 | 116 | GET | `/admin/security` | Admin\MaintenanceAdminController::securityPage | super | — | — |
 | 117 | POST | `/admin/user/(\d+)/mfa-reset` | Admin\UsersAdminController::mfaReset | super | session | yes |
 | 118 | POST | `/admin/security/app-key` | Admin\MaintenanceAdminController::generateAppKey | super | session | yes |
+| 119 | GET | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::permissionsForm | admin | — | — |
+| 120 | POST | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::savePermissions | admin | session | yes |
 
 ## Notes
 

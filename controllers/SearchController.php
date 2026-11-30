@@ -18,7 +18,9 @@ class SearchController
         if ($q !== '' && !$terms) {
             $error = 'Search for 2 or more characters.';
         } elseif ($terms) {
-            $data = Search::query($terms, $page);
+            $data = Search::query($terms, $page, 15, \RetroBB\Core\ForumAccess::forumIds(
+                \RetroBB\Core\Auth::user(), \RetroBB\Core\ForumAccess::VIEW
+            ));
         }
         $pages = Search::pageCount($data['total']);
         page_users('search', array_column($data['topics'], 'user_id'));

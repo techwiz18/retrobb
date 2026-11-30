@@ -27,6 +27,7 @@
   <form method="post" action="<?= e(url('/admin/forum/' . (int) $f['id'] . '/move/up')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn" title="Move up">↑</button></form>
   <form method="post" action="<?= e(url('/admin/forum/' . (int) $f['id'] . '/move/down')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn" title="Move down">↓</button></form>
   <?= e($f['name']) ?> <a class="smallbtn" href="<?= e(url('/admin/forum/' . (int) $f['id'] . '/edit')) ?>">Edit</a>
+  <a class="smallbtn" href="<?= e(url('/admin/forum/' . (int) $f['id'] . '/permissions')) ?>">Permissions</a>
   <form method="post" action="<?= e(url('/admin/forum/' . (int) $f['id'] . '/delete')) ?>" style="display:inline" onsubmit="return confirm('Delete this forum? Only empty ones can go.')"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn danger" type="submit">Delete</button></form></span><span class="recent-date"><?= (int) $f['topics_count'] ?> topics / <?= (int) $f['posts_count'] ?> posts</span></div>
 <?php endforeach; ?>
 </div>

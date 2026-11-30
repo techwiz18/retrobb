@@ -1,0 +1,181 @@
+<?php
+declare(strict_types=1);
+
+namespace RetroBB\Core;
+
+use RetroBB\Models\Board;
+
+/**
+ * The one place a per-forum permission is decided (issue #64).
+ *
+ * Every route, listing and picker asks this class; nothing else reads the
+ * matrix. forum_permissions stores one row per (forum, group) with a boolean
+ * per action; a missing row or NULL column means "inherit", which today is
+ * the group default below and in the nesting work (#67) becomes the parent
+ * forum's effective value.
+ *
+ *   ForumAccess::allowed(Auth::user(), $forumId, ForumAccess::REPLY)
+ *   ForumAccess::requireView(Auth::user(), $forumId, $path)  // 404, never 403
+ */
+final class ForumAccess
+{
+    public const VIEW = 'view';
+    public const REPLY = 'reply';
+    public const START = 'start';
+
+    /** Built-in groups, weakest first; custom groups do not exist yet (#64). */
+    public const GROUPS = ['guest', 'member', 'mod', 'admin'];
+    public const ACTIONS = [self::VIEW, self::REPLY, self::START];
+
+    /** @var array<int, array<string, array<string, bool|null>>> */
+    private static array $rows = [];
+    private static bool $loaded = false;
+
+    /**
+     * Today's behaviour: every forum is public and members may post.
+     *
+     * @return array{view: bool, reply: bool, start: bool}
+     */
+    public static function defaults(string $group): array
+    {
+        return $group === 'guest'
+            ? ['view' => true, 'reply' => false, 'start' => false]
+            : ['view' => true, 'reply' => true, 'start' => true];
+    }
+
+    /** The group a viewer acts as. */
+    public static function group(?array $user): string
+    {
+        $g = (string) ($user['user_group'] ?? '');
+        if (in_array($g, self::GROUPS, true)) {
+            return $g;
+        }
+        return $user ? 'member' : 'guest';
+    }
+
+    /** Stored overrides: group => action => bool|null (null = inherit). */
+    public static function overrides(int $forumId): array
+    {
+        self::load();
+        return self::$rows[$forumId] ?? [];
+    }
+
+    /** Effective matrix for one forum: group => action => bool. */
+    public static function matrix(int $forumId): array
+    {
+        $overrides = self::overrides($forumId);
+        $matrix = [];
+        foreach (self::GROUPS as $g) {
+            foreach (self::ACTIONS as $a) {
+                $matrix[$g][$a] = $overrides[$g][$a] ?? self::defaults($g)[$a];
+            }
+        }
+        return $matrix;
+    }
+
+    /** May this viewer do $action (view|reply|start) in $forumId? */
+    public static function allowed(?array $user, int $forumId, string $action): bool
+    {
+        $group = self::group($user);
+        $value = self::overrides($forumId)[$group][$action] ?? null;
+        return $value ?? self::defaults($group)[$action] ?? false;
+    }
+
+    /** 404, not 403, so a hidden forum is indistinguishable from a missing one. */
+    public static function requireView(?array $user, int $forumId, string $path): void
+    {
+        if (!self::allowed($user, $forumId, self::VIEW)) {
+            Guard::notFound($path);
+        }
+    }
+
+    /** Ids of every forum where the viewer may $action. */
+    public static function forumIds(?array $user, string $action = self::VIEW): array
+    {
+        $ids = [];
+        foreach (Db::pdo()->query('SELECT id FROM forums')->fetchAll() as $row) {
+            if (self::allowed($user, (int) $row['id'], $action)) {
+                $ids[] = (int) $row['id'];
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * Board::index() filtered to what the viewer may $action, dropping a
+     * category left with no forums (an empty heading would leak its name).
+     */
+    public static function visibleIndex(?array $user, string $action = self::VIEW): array
+    {
+        $cats = [];
+        foreach (Board::index() as $cat) {
+            $cat['forums'] = array_values(array_filter(
+                $cat['forums'],
+                fn(array $forum): bool => self::allowed($user, (int) $forum['id'], $action)
+            ));
+            if ($cat['forums']) {
+                $cats[] = $cat;
+            }
+        }
+        return $cats;
+    }
+
+    /**
+     * Apply a matrix form: perm_<group>_<action> of '1' (allow), '0' (block)
+     * or '' (inherit). A group with every action inheriting loses its row.
+     * Returns "group.action=value" for the explicit settings, for the modlog.
+     */
+    public static function save(int $forumId, array $post): array
+    {
+        $pdo = Db::pdo();
+        $kept = [];
+        foreach (self::GROUPS as $group) {
+            $cols = [];
+            foreach (self::ACTIONS as $action) {
+                $raw = (string) ($post['perm_' . $group . '_' . $action] ?? '');
+                $cols[$action] = $raw === '1' ? 1 : ($raw === '0' ? 0 : null);
+                if ($cols[$action] !== null) {
+                    $kept[] = $group . '.' . $action . '=' . $cols[$action];
+                }
+            }
+            if ($cols[self::VIEW] === null && $cols[self::REPLY] === null && $cols[self::START] === null) {
+                $pdo->prepare('DELETE FROM forum_permissions WHERE forum_id=? AND group_name=?')
+                    ->execute([$forumId, $group]);
+                continue;
+            }
+            $pdo->prepare(
+                'INSERT INTO forum_permissions (forum_id, group_name, can_view, can_reply, can_start) VALUES (?,?,?,?,?)
+                 ON DUPLICATE KEY UPDATE can_view=VALUES(can_view), can_reply=VALUES(can_reply), can_start=VALUES(can_start)'
+            )->execute([$forumId, $group, $cols[self::VIEW], $cols[self::REPLY], $cols[self::START]]);
+        }
+        self::$rows = [];
+        self::$loaded = false;
+        return $kept;
+    }
+
+    /**
+     * One query for the whole board. A board that has not run the migration
+     * has no overrides, so the defaults above stand.
+     */
+    private static function load(): void
+    {
+        if (self::$loaded) {
+            return;
+        }
+        self::$loaded = true;
+        try {
+            $st = Db::pdo()->query(
+                'SELECT forum_id, group_name, can_view, can_reply, can_start FROM forum_permissions'
+            );
+            foreach ($st->fetchAll() as $row) {
+                self::$rows[(int) $row['forum_id']][(string) $row['group_name']] = [
+                    self::VIEW => $row['can_view'] === null ? null : (bool) (int) $row['can_view'],
+                    self::REPLY => $row['can_reply'] === null ? null : (bool) (int) $row['can_reply'],
+                    self::START => $row['can_start'] === null ? null : (bool) (int) $row['can_start'],
+                ];
+            }
+        } catch (\Throwable) {
+            // Pre-migration schema: there is nothing to override.
+        }
+    }
+}
