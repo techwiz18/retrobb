@@ -17,10 +17,12 @@ class Topic
         return $r ?: null;
     }
 
-    public static function posts(int $topicId, int $page, int $perPage): array
+    /** Staff pass $includeHidden to see soft-deleted posts in place (#65). */
+    public static function posts(int $topicId, int $page, int $perPage, bool $includeHidden = false): array
     {
         $pdo = Db::pdo();
-        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM posts WHERE topic_id=?');
+        $hidden = $includeHidden ? '' : ' AND deleted=0';
+        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM posts WHERE topic_id=?' . $hidden);
         $cnt->execute([$topicId]);
         $total = (int) $cnt->fetch()['c'];
         $offset = max(0, ($page - 1) * $perPage);
@@ -29,7 +31,7 @@ class Topic
                 'SELECT p.*, u.username, u.user_group, u.posts_count AS user_posts, u.created_at AS user_since,
                          u.avatar_kind, u.avatar_url, u.avatar_file
                  FROM posts p JOIN users u ON u.id=p.user_id
-                 WHERE p.topic_id=? ORDER BY p.id ASC LIMIT ? OFFSET ?'
+                 WHERE p.topic_id=? ' . $hidden . ' ORDER BY p.id ASC LIMIT ? OFFSET ?'
             );
             $st->bindValue(1, $topicId, \PDO::PARAM_INT);
             $st->bindValue(2, $perPage, \PDO::PARAM_INT);
@@ -40,7 +42,7 @@ class Topic
             $st = $pdo->prepare(
                 'SELECT p.*, u.username, u.user_group, u.posts_count AS user_posts, u.created_at AS user_since
                  FROM posts p JOIN users u ON u.id=p.user_id
-                 WHERE p.topic_id=? ORDER BY p.id ASC LIMIT ? OFFSET ?'
+                 WHERE p.topic_id=? ' . $hidden . ' ORDER BY p.id ASC LIMIT ? OFFSET ?'
             );
             $st->bindValue(1, $topicId, \PDO::PARAM_INT);
             $st->bindValue(2, $perPage, \PDO::PARAM_INT);
@@ -87,7 +89,7 @@ class Topic
     public static function reply(int $topicId, int $userId, string $bbcode): array
     {
         $topic = self::find($topicId);
-        if (!$topic) {
+        if (!$topic || (int) $topic['deleted'] === 1) {
             return ['ok' => false, 'error' => 'Topic not found.'];
         }
         if ($userId <= 0) {
@@ -135,31 +137,88 @@ class Topic
         Db::pdo()->prepare("UPDATE topics SET $flag=? WHERE id=?")->execute([$val ? 1 : 0, $id]);
     }
 
-    public static function delete(int $id): void
+    /**
+     * Soft-delete a topic (#65): the row stays for staff to restore or purge,
+     * but every listing, search and counter ignores it. The counters are
+     * recomputed from visible rows rather than decremented, so hiding and
+     * restoring the same content is symmetric and purging cannot refund twice.
+     */
+    public static function hide(int $id, int $actorId): void
     {
         $t = self::find($id);
-        if (!$t) {
+        if (!$t || (int) $t['deleted'] === 1) {
             return;
+        }
+        Db::transact(function () use ($id, $t, $actorId): void {
+            Db::pdo()->prepare('UPDATE topics SET deleted=1, deleted_by=?, deleted_at=? WHERE id=?')
+                ->execute([$actorId, date('Y-m-d H:i:s'), $id]);
+            self::recountUsers(self::authors($id));
+            self::recountForum((int) $t['forum_id']);
+        });
+    }
+
+    /** Bring a hidden topic back; counts return exactly once. */
+    public static function restore(int $id): void
+    {
+        $t = self::find($id);
+        if (!$t || (int) $t['deleted'] === 0) {
+            return;
+        }
+        Db::transact(function () use ($id, $t): void {
+            Db::pdo()->prepare('UPDATE topics SET deleted=0, deleted_by=NULL, deleted_at=NULL WHERE id=?')
+                ->execute([$id]);
+            self::recountUsers(self::authors($id));
+            self::recountTopic($id);
+            self::recountForum((int) $t['forum_id']);
+        });
+    }
+
+    /** Remove a hidden topic for good. Its counters were refunded at hide. */
+    public static function purge(int $id): bool
+    {
+        $t = self::find($id);
+        if (!$t || (int) $t['deleted'] !== 1) {
+            return false;
         }
         $pdo = Db::pdo();
         Db::transact(function () use ($pdo, $id, $t): void {
-            // Hand every author back their post count (floored at zero).
-            $authors = $pdo->query('SELECT user_id, COUNT(*) n FROM posts WHERE topic_id=' . $id . ' GROUP BY user_id')->fetchAll();
+            $authors = self::authors($id);
             $pdo->prepare('DELETE FROM posts WHERE topic_id=?')->execute([$id]);
             $pdo->prepare('DELETE FROM topics WHERE id=?')->execute([$id]);
-            $dec = $pdo->prepare('UPDATE users SET posts_count=GREATEST(posts_count-?,0) WHERE id=?');
-            foreach ($authors as $a) {
-                $dec->execute([(int) $a['n'], (int) $a['user_id']]);
-            }
+            self::recountUsers($authors);
             self::recountForum((int) $t['forum_id']);
         });
+        return true;
+    }
+
+    /** @return int[] users who posted in the topic (hidden posts included). */
+    private static function authors(int $topicId): array
+    {
+        $st = Db::pdo()->prepare('SELECT DISTINCT user_id FROM posts WHERE topic_id=?');
+        $st->execute([$topicId]);
+        return array_map('intval', array_column($st->fetchAll(), 'user_id'));
+    }
+
+    /** Recompute users' post counts from visible posts, so hide/restore/purge
+        always leave the same number instead of drifting by increments. */
+    public static function recountUsers(array $userIds): void
+    {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        if (!$userIds) {
+            return;
+        }
+        Db::pdo()->exec(
+            'UPDATE users u SET posts_count = (SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id
+             WHERE p.user_id=u.id AND p.deleted=0 AND t.deleted=0)
+             WHERE u.id IN (' . implode(',', $userIds) . ')'
+        );
     }
 
     public static function recountTopic(int $topicId): void
     {
         $pdo = Db::pdo();
-        $n = (int) $pdo->query('SELECT COUNT(*) c FROM posts WHERE topic_id=' . $topicId)->fetch()['c'];
-        $last = $pdo->query('SELECT user_id, created_at FROM posts WHERE topic_id=' . $topicId . ' ORDER BY id DESC LIMIT 1')->fetch();
+        $n = (int) $pdo->query('SELECT COUNT(*) c FROM posts WHERE topic_id=' . $topicId . ' AND deleted=0')->fetch()['c'];
+        $last = $pdo->query('SELECT user_id, created_at FROM posts WHERE topic_id=' . $topicId . ' AND deleted=0 ORDER BY id DESC LIMIT 1')->fetch();
         if ($last) {
             $pdo->prepare('UPDATE topics SET posts_count=?, last_post_at=?, last_post_user_id=? WHERE id=?')
                 ->execute([$n, $last['created_at'], $last['user_id'], $topicId]);
@@ -175,9 +234,9 @@ class Topic
         // child recounts the child and every ancestor.
         foreach (array_merge([$forumId], Board::ancestorsOf($forumId)) as $id) {
             $in = implode(',', array_merge([$id], Board::descendantIds($id)));
-            $tc = (int) $pdo->query("SELECT COUNT(*) c FROM topics WHERE forum_id IN ($in)")->fetch()['c'];
-            $pc = (int) $pdo->query("SELECT COUNT(*) c FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN ($in)")->fetch()['c'];
-            $last = $pdo->query("SELECT id FROM topics WHERE forum_id IN ($in) ORDER BY last_post_at DESC, id DESC LIMIT 1")->fetch();
+            $tc = (int) $pdo->query("SELECT COUNT(*) c FROM topics WHERE forum_id IN ($in) AND deleted=0")->fetch()['c'];
+            $pc = (int) $pdo->query("SELECT COUNT(*) c FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN ($in) AND p.deleted=0 AND t.deleted=0")->fetch()['c'];
+            $last = $pdo->query("SELECT id FROM topics WHERE forum_id IN ($in) AND deleted=0 ORDER BY last_post_at DESC, id DESC LIMIT 1")->fetch();
             $pdo->prepare('UPDATE forums SET topics_count=?, posts_count=?, last_topic_id=? WHERE id=?')
                 ->execute([$tc, $pc, $last['id'] ?? null, $id]);
         }
@@ -222,7 +281,7 @@ class Topic
         $in = implode(',', array_map('intval', $forumIds));
         if ($q === '') {
             $st = $pdo->prepare(
-                'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.forum_id IN (' . $in . ') ORDER BY t.last_post_at DESC LIMIT ?'
+                'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.deleted=0 AND t.forum_id IN (' . $in . ') ORDER BY t.last_post_at DESC LIMIT ?'
             );
             $st->bindValue(1, $excludeId, \PDO::PARAM_INT);
             $st->bindValue(2, $limit, \PDO::PARAM_INT);
@@ -230,7 +289,7 @@ class Topic
             return $st->fetchAll();
         }
         $st = $pdo->prepare(
-            'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.forum_id IN (' . $in . ') AND t.title LIKE ? ORDER BY t.last_post_at DESC LIMIT ?'
+            'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.deleted=0 AND t.forum_id IN (' . $in . ') AND t.title LIKE ? ORDER BY t.last_post_at DESC LIMIT ?'
         );
         $st->bindValue(1, $excludeId, \PDO::PARAM_INT);
         $st->bindValue(2, \RetroBB\Models\Search::like($q), \PDO::PARAM_STR);

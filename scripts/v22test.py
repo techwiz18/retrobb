@@ -121,12 +121,14 @@ post(admin, '/post/' + dpid + '/report', {'csrf': csrf(rh), 'reason': 'v22 delet
 _, qh = get(admin, '/mod/reports')
 rid2 = find_report(qh, 'v22 delete test')
 post(admin, '/mod/report/' + rid2 + '/delete-post', {'csrf': csrf(qh)})
+check('delete-post hides lone-post topic (#65)',
+      sql("SELECT deleted FROM topics WHERE id=%s" % dtid) == '1')
 try:
-    get(admin, '/topic/x.t' + dtid)
-    gone = False
+    get(m, '/topic/x.t' + dtid)
+    hidden = False
 except urllib.error.HTTPError as e:
-    gone = e.code == 404
-check('delete-post removes lone-post topic', gone)
+    hidden = e.code == 404
+check('delete-post removes the topic from members', hidden)
 
 # profile links present
 _, th = get(admin, '/topic/what-was-your-first-forum.t2')

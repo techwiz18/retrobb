@@ -47,7 +47,7 @@ class ProfileController
             redirect($canonical, 301);
         }
         $pdo = Db::pdo();
-        $st = $pdo->prepare('SELECT t.id, t.title, t.slug, p.created_at FROM posts p JOIN topics t ON t.id=p.topic_id WHERE p.user_id=? ORDER BY p.id DESC LIMIT 10');
+        $st = $pdo->prepare('SELECT t.id, t.title, t.slug, p.created_at FROM posts p JOIN topics t ON t.id=p.topic_id WHERE p.user_id=? AND p.deleted=0 AND t.deleted=0 ORDER BY p.id DESC LIMIT 10');
         $st->execute([$id]);
         $isMod = \RetroBB\Core\Auth::isMod();
         $me = \RetroBB\Core\Auth::user();

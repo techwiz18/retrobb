@@ -157,11 +157,11 @@ class Board
     {
         try {
             $st = Db::pdo()->prepare(
-                'SELECT f.*, (SELECT u.username FROM posts p JOIN users u ON u.id=p.user_id WHERE p.topic_id=f.last_topic_id ORDER BY p.id DESC LIMIT 1) AS last_user,
-                 (SELECT p.user_id FROM posts p WHERE p.topic_id=f.last_topic_id ORDER BY p.id DESC LIMIT 1) AS last_user_id,
-                 (SELECT t.title FROM topics t WHERE t.id=f.last_topic_id) AS last_title,
-                 (SELECT t.slug FROM topics t WHERE t.id=f.last_topic_id) AS last_slug,
-                 (SELECT t.last_post_at FROM topics t WHERE t.id=f.last_topic_id) AS last_at
+                'SELECT f.*, (SELECT u.username FROM posts p JOIN users u ON u.id=p.user_id WHERE p.topic_id=f.last_topic_id AND p.deleted=0 ORDER BY p.id DESC LIMIT 1) AS last_user,
+                 (SELECT p.user_id FROM posts p WHERE p.topic_id=f.last_topic_id AND p.deleted=0 ORDER BY p.id DESC LIMIT 1) AS last_user_id,
+                 (SELECT t.title FROM topics t WHERE t.id=f.last_topic_id AND t.deleted=0) AS last_title,
+                 (SELECT t.slug FROM topics t WHERE t.id=f.last_topic_id AND t.deleted=0) AS last_slug,
+                 (SELECT t.last_post_at FROM topics t WHERE t.id=f.last_topic_id AND t.deleted=0) AS last_at
                  FROM forums f WHERE ' . $where . ' ORDER BY f.sort, f.id'
             );
             $st->execute($params);
@@ -182,7 +182,7 @@ class Board
     public static function topics(int $forumId, int $page, int $perPage): array
     {
         $pdo = Db::pdo();
-        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM topics WHERE forum_id=?');
+        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM topics WHERE forum_id=? AND deleted=0');
         $cnt->execute([$forumId]);
         $total = (int) $cnt->fetch()['c'];
         $offset = max(0, ($page - 1) * $perPage);
@@ -190,7 +190,7 @@ class Board
             'SELECT t.*, u.username AS author, lu.username AS last_user, lu.id AS last_user_id
              FROM topics t JOIN users u ON u.id=t.user_id
              LEFT JOIN users lu ON lu.id=t.last_post_user_id
-             WHERE t.forum_id=? ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT ? OFFSET ?'
+             WHERE t.forum_id=? AND t.deleted=0 ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT ? OFFSET ?'
         );
         $st->bindValue(1, $forumId, \PDO::PARAM_INT);
         $st->bindValue(2, $perPage, \PDO::PARAM_INT);
@@ -205,8 +205,8 @@ class Board
         try {
             return [
                 'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users')->fetch()['c'],
-                'posts' => (int) $pdo->query('SELECT COUNT(*) c FROM posts')->fetch()['c'],
-                'topics' => (int) $pdo->query('SELECT COUNT(*) c FROM topics')->fetch()['c'],
+                'posts' => (int) $pdo->query('SELECT COUNT(*) c FROM posts WHERE deleted=0')->fetch()['c'],
+                'topics' => (int) $pdo->query('SELECT COUNT(*) c FROM topics WHERE deleted=0')->fetch()['c'],
                 'newest' => $pdo->query('SELECT username FROM users ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
                 'newest_id' => (int) ($pdo->query('SELECT id FROM users ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
             ];

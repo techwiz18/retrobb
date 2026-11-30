@@ -12,11 +12,27 @@
   <a class="smallbtn" href="<?= e(url('/topic/' . (int) $topic['id'] . '/move')) ?>">Move</a>
   <a class="smallbtn" href="<?= e(url('/topic/' . (int) $topic['id'] . '/split')) ?>">Split</a>
   <a class="smallbtn" href="<?= e(url('/topic/' . (int) $topic['id'] . '/merge')) ?>">Merge…</a>
+  <?php if ((int) $topic['deleted'] === 0): ?>
   <form method="post" action="<?= e(url('/topic/' . (int) $topic['id'] . '/delete')) ?>" style="display:inline" onsubmit="return confirm('Delete topic?')"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn danger">Delete</button></form>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+<?php if ($canModerate && (int) $topic['deleted'] === 1): ?>
+<div class="modbar">
+  <span class="modlabel">Hidden:</span> this topic is deleted and only staff can see it.
+  <form method="post" action="<?= e(url('/topic/' . (int) $topic['id'] . '/restore')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn">Restore</button></form>
+  <form method="post" action="<?= e(url('/topic/' . (int) $topic['id'] . '/purge')) ?>" style="display:inline" onsubmit="return confirm('Delete this topic permanently?')"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn danger">Purge</button></form>
 </div>
 <?php endif; ?>
 <?php foreach ($posts as $i => $p): ?>
 <div class="postbit" id="p<?= (int) $p['id'] ?>" data-username="<?= e($p['username']) ?>">
+  <?php if ($canModerate && (int) ($p['deleted'] ?? 0) === 1): ?>
+  <div class="hiddennote muted">
+    Hidden post — only staff can see it.
+    <form method="post" action="<?= e(url('/post/' . (int) $p['id'] . '/restore')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn">Restore</button></form>
+    <form method="post" action="<?= e(url('/post/' . (int) $p['id'] . '/purge')) ?>" style="display:inline" onsubmit="return confirm('Delete this post permanently?')"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn danger">Purge</button></form>
+  </div>
+  <?php endif; ?>
   <?php $me = \RetroBB\Core\Auth::user(); ?>
   <div class="posthead">
     <a class="postnum" href="#p<?= (int) $p['id'] ?>">#<?= (($page - 1) * $perPage) + $i + 1 ?></a>
