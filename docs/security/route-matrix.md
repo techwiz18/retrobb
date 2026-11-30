@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 50 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 51 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **117 routes:** 57 GET, 60 POST.
-- **Tiers:** public 20, public/guest 2, member 35, staff 22, admin 16, super 22.
-- **CSRF:** 60/60 POST routes; 58 session tokens, 2 anonymous.
+- **130 routes:** 60 GET, 70 POST.
+- **Tiers:** public 22, public/guest 2, member 36, staff 28, admin 19, super 23.
+- **CSRF:** 70/70 POST routes; 68 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -165,6 +165,19 @@ page (or flashes and returns) and the action never runs.
 | 115 | POST | `/settings/security/passkey/new` | MfaController::passkeyAdd | member | session | yes |
 | 116 | GET | `/admin/security` | Admin\MaintenanceAdminController::securityPage | super | — | — |
 | 117 | POST | `/admin/user/(\d+)/mfa-reset` | Admin\UsersAdminController::mfaReset | super | session | yes |
+| 118 | POST | `/admin/security/app-key` | Admin\MaintenanceAdminController::generateAppKey | super | session | yes |
+| 119 | GET | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::permissionsForm | admin | — | — |
+| 120 | POST | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::savePermissions | admin | session | yes |
+| 121 | GET | `/verify-email` | AuthController::verifyEmailPage | public | — | — |
+| 122 | POST | `/verify-email` | AuthController::verifyEmailSubmit | public | session | yes |
+| 123 | POST | `/verify-email/resend` | AuthController::resendVerification | member | session | yes |
+| 124 | POST | `/admin/user/(\d+)/verify` | Admin\UsersAdminController::verifyUser | admin | session | yes |
+| 125 | POST | `/topic/(\d+)/restore` | TopicController::restore | staff | session | yes |
+| 126 | POST | `/topic/(\d+)/purge` | TopicController::purge | staff | session | yes |
+| 127 | POST | `/post/(\d+)/restore` | TopicController::restorePost | staff | session | yes |
+| 128 | POST | `/post/(\d+)/purge` | TopicController::purgePost | staff | session | yes |
+| 129 | GET | `/mod/topics/bulk` | ModController::bulkForm | staff | — | — |
+| 130 | POST | `/mod/topics/bulk` | ModController::bulkSubmit | staff | session | yes |
 
 ## Notes
 
@@ -178,6 +191,16 @@ page (or flashes and returns) and the action never runs.
   user; the report queue takes a row lock; warn/ban use the staff-target
   shield. The matrix records the primary guard; the handler enforces the
   record rule after it.
+- **Deletes are hides (#65).** `POST /topic/{id}/delete` and
+  `POST /post/{id}/delete` set the row's `deleted` flag; only the staff
+  `restore`/`purge` routes remove content for good. Purging is refused unless
+  the row is already hidden, so a purge never refunds the counters twice.
+- **Bulk actions (#66).** `GET /mod/topics/bulk` is the confirm step and
+  `POST` applies one batch in a single transaction: a refusal on any topic
+  rolls the whole batch back. The selection is capped at `topics_per_page`,
+  every selected topic must be visible to the actor, and a move destination
+  must pass `ForumAccess::allowed(..., START)` — the same check as a
+  single-topic move.
 - **`/admin/reports` and `/admin/report/{id}/...` are staff, not admin.** They
   are the shared moderation queue with AdminCP chrome. A moderator may use
   them; a non-super administrator may not use the super-only routes.
@@ -190,10 +213,10 @@ page (or flashes and returns) and the action never runs.
   `scripts/installcheck.py` and the audit's installer section, not by this
   router table.
 - **Auth forms.** `POST /register`, `/login`, `/login/mfa`, `/forgot-password`,
-  `/reset-password` and `/logout` are public by tier, but every POST requires
-  a session token. `authzcheck` drives a stale-token POST for each session
-  type and asserts no account, reset token or logout happened; the full flows
-  live in `scripts/sessiontest.py`.
+  `/reset-password`, `/verify-email` and `/logout` are public by tier, but every
+  POST requires a session token. `authzcheck` drives a stale-token POST for each
+  session type and asserts no account, reset token or logout happened; the full
+  flows live in `scripts/sessiontest.py`.
 
 ## Adding a route
 

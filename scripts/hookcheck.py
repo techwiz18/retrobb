@@ -86,9 +86,9 @@ def drop_member(uid):
 
 def recount_forums():
     """Put the counters back after a raw fixture delete."""
-    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM (SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
-    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM (SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
-    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM (SELECT p.topic_id, p.id FROM posts) p JOIN (SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM (SELECT id, forum_id, deleted, last_post_at FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0 ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
+    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM (SELECT id, forum_id, deleted FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0)")
+    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM (SELECT p.id, p.topic_id, p.deleted, t.forum_id, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) v WHERE v.forum_id=f.id AND v.deleted=0 AND v.tdel=0)")
 
 
 def preclean():
@@ -114,8 +114,8 @@ def make_member():
     h = (r.stdout or '').strip()
     if r.returncode != 0 or not h.startswith('$'):
         return 0
-    sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
-        "VALUES ('%s', '%s@example.com', '%s', 'member', NOW())" % (MEMBER, MEMBER, h))
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "VALUES ('%s', '%s@example.com', '%s', 'member', 1, NOW())" % (MEMBER, MEMBER, h))
     return int(sql("SELECT id FROM users WHERE username='%s'" % MEMBER) or 0)
 
 
@@ -278,8 +278,8 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
 
     # --- member list with pagination: only the current page -----------------
     for i in range(55):
-        sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
-            "VALUES ('zz23u%d', 'zz23u%d@example.com', 'x', 'member', NOW())" % (i, i))
+        sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+            "VALUES ('zz23u%d', 'zz23u%d@example.com', 'x', 'member', 1, NOW())" % (i, i))
     total_users = int(sql("SELECT COUNT(*) FROM users"))
     pages = max(1, -(-total_users // 50))
     page1 = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50")

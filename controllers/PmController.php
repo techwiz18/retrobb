@@ -173,6 +173,7 @@ class PmController
             $_SESSION['flash_ok'] = 'Draft saved.';
             redirect('/pm/draft/' . $res['id']);
         }
+        Guard::requireVerified();
         $to = Pm::resolveRecipient($toName);
         if (!$to) {
             View::render('pm/new', $compose('Recipient not found.'));
@@ -238,6 +239,7 @@ class PmController
         ];
         $send = ($_POST['send'] ?? '') !== '';
         if ($send) {
+            Guard::requireVerified();
             $to = Pm::resolveRecipient((string) ($_POST['to'] ?? ''));
             if (!$to) {
                 $vars['error'] = 'Recipient not found.';

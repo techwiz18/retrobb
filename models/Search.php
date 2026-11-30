@@ -47,20 +47,29 @@ class Search
     }
 
     /** @return array{topics: array, total: int} */
-    public static function query(array $terms, int $page = 1, int $perPage = 15): array
+    public static function query(array $terms, int $page = 1, int $perPage = 15, ?array $forumIds = null): array
     {
         $pdo = Db::pdo();
         if (!$terms) {
             return ['topics' => [], 'total' => 0];
         }
+        // null = unfiltered; [] = nothing visible, so nothing may match.
+        if ($forumIds !== null && !$forumIds) {
+            return ['topics' => [], 'total' => 0];
+        }
         // Cap the page: deep OFFSETs on a LIKE scan cost more than they return.
         $page = max(1, min(self::MAX_PAGE, $page));
-        $where = [];
+        // Hidden content never matches: a soft-deleted topic and its posts
+        // (or a single hidden post) are gone as far as search is concerned.
+        $where = ['t.deleted=0'];
         $whereParams = [];
+        if ($forumIds !== null) {
+            $where[] = 't.forum_id IN (' . implode(',', array_map('intval', $forumIds)) . ')';
+        }
         foreach ($terms as $t) {
             // LIKE metacharacters in user input match literally, not as wildcards.
             $like = self::like($t);
-            $where[] = '(t.title LIKE ? OR EXISTS (SELECT 1 FROM posts p WHERE p.topic_id=t.id AND p.body_bbcode LIKE ?))';
+            $where[] = '(t.title LIKE ? OR EXISTS (SELECT 1 FROM posts p WHERE p.topic_id=t.id AND p.deleted=0 AND p.body_bbcode LIKE ?))';
             $whereParams[] = $like;
             $whereParams[] = $like;
         }
@@ -80,7 +89,7 @@ class Search
         $st = $pdo->prepare(
             "SELECT t.id, t.title, t.slug, t.user_id, t.posts_count, t.last_post_at, f.id AS forum_id, f.name AS forum_name,
               ($orderSql) AS title_hits,
-              (SELECT p.body_bbcode FROM posts p WHERE p.topic_id=t.id ORDER BY p.id LIMIT 1) AS snippet
+              (SELECT p.body_bbcode FROM posts p WHERE p.topic_id=t.id AND p.deleted=0 ORDER BY p.id LIMIT 1) AS snippet
              FROM topics t JOIN forums f ON f.id=t.forum_id
              WHERE $whereSql ORDER BY title_hits DESC, t.last_post_at DESC LIMIT ? OFFSET ?"
         );

@@ -90,6 +90,22 @@ class UsersAdminController
         Guard::flashThenReturn('/admin/users', 'MFA reset for ' . $target['username'] . '.', true);
     }
 
+    /** Staff verify an account by hand (ticket #60): for boards without mail. */
+    public function verifyUser(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/users');
+        $target = User::find($id);
+        if (!$target) {
+            Guard::flashThenReturn('/admin/users', 'That member no longer exists.');
+        }
+        if (!User::markVerified($id)) {
+            Guard::flashThenReturn('/admin/users', 'Could not verify that member — try again.');
+        }
+        \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'verify_email', 'user', $id, (string) $target['username']);
+        Guard::flashThenReturn('/admin/users', $target['username'] . ' marked as verified.', true);
+    }
+
     public function unban(int $banId): void
     {
         Guard::requireAdmin();

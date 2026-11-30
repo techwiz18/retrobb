@@ -2,6 +2,9 @@
 $user = \RetroBB\Core\Auth::user();
 $skinClass = 'skin-' . skin() . ' theme-' . theme();
 $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
+// Optional external homepage (issue #61): coerced again at render so a bad
+// value written straight to the DB can never become a live link.
+$homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url', '')) ?? '';
 ?>
 <!doctype html>
 <html lang="en">
@@ -41,7 +44,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
       <?php \RetroBB\Core\Hooks::render_template_hook('userbox', ['user' => $user]); ?>
     </div>
   </div>
-  <nav class="navrow"><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
+  <nav class="navrow"><?php if ($homeNav !== ''): ?><a href="<?= e($homeNav) ?>">Home</a> · <?php endif; ?><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
     <?php if (\RetroBB\Core\Auth::isMod()): ?>
       · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount(); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
     <?php endif; ?>
@@ -67,7 +70,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
   <?php if (!empty($_SESSION['flash_error'])): ?><div class="flash-error"><?= e($_SESSION['flash_error']); unset($_SESSION['flash_error']); ?></div><?php endif; ?>
   <?php if (!empty($_SESSION['flash_ok'])): ?><div class="flash-ok"><?= e($_SESSION['flash_ok']); unset($_SESSION['flash_ok']); ?></div><?php endif; ?>
   <?php if ($user && ($wc = \RetroBB\Models\Moderation::warningCount((int) $user['id'])) > 0): ?><div class="flash-error">⚠ You have <?= $wc ?> warning<?= $wc === 1 ? '' : 's' ?> on record. <a href="<?= e(\RetroBB\Core\Slug::memberUrl($user)) ?>">View your profile</a> for details.</div><?php endif; ?>
-  <?php if (\RetroBB\Models\Mfa::enrollmentRequired($user)): ?><div class="flash-error">Two-step verification is required for staff. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep your staff access.</div><?php endif; ?>
+  <?php if (\RetroBB\Models\Mfa::enrollmentRequired($user)): ?><div class="flash-error"><?php if (\RetroBB\Models\Mfa::policy() === 'everyone'): ?>Two-step verification is required for every account. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep posting.<?php else: ?>Two-step verification is required for staff. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep your staff access.<?php endif; ?></div><?php endif; ?>
 
   <main><?= $content ?></main>
 

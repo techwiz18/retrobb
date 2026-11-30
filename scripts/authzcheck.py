@@ -216,21 +216,21 @@ def cleanup():
     sql("DELETE FROM users WHERE username LIKE 'zz13%'")
     # Raw deletes bypass the model, so put the counters the templates read back.
     sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
-        "(SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id "
+        "(SELECT id, forum_id, deleted, last_post_at FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0 "
         "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
     sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
-        "(SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+        "(SELECT id, forum_id, deleted FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0)")
     sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
-        "(SELECT p.topic_id, p.id FROM posts) p JOIN "
-        "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+        "(SELECT p.topic_id, p.id, p.deleted, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) p "
+        "WHERE p.tdel=0 AND p.deleted=0 AND p.topic_id IN (SELECT id FROM topics WHERE forum_id=f.id))")
 
 
 def mkuser(name, group, is_super=0):
     h, code = php('require "/app/core/helpers.php"; echo password_hash_safe("%s");' % PW)
     if code != 0 or not h.startswith('$'):
         die('could not hash a probe password')
-    sql("INSERT INTO users (username, email, password_hash, user_group, is_super, created_at) "
-        "VALUES ('%s', '%s@example.com', '%s', '%s', %d, NOW())"
+    sql("INSERT INTO users (username, email, password_hash, user_group, is_super, email_verified, created_at) "
+        "VALUES ('%s', '%s@example.com', '%s', '%s', %d, 1, NOW())"
         % (name, name, h, group, is_super))
     uid = int_sql("SELECT id FROM users WHERE username='%s'" % name)
     if not uid:
@@ -295,6 +295,8 @@ try:
     AUX['group_target'] = mkuser('zz13_group_target', 'member')
     AUX['admin_target'] = mkuser('zz13_admin_target', 'admin')
     AUX['report_author'] = mkuser('zz13_report_author', 'member')
+    AUX['verify_target'] = mkuser('zz13_verify_target', 'member')
+    sql("UPDATE users SET email_verified=0 WHERE id=%d" % AUX['verify_target'])
 
     FORUM = int_sql("SELECT id FROM forums ORDER BY id LIMIT 1")
     FORUM_IDS = [int(x) for x in sql("SELECT id FROM forums ORDER BY id").splitlines() if x]
@@ -390,8 +392,9 @@ try:
     drive('delete post', 'member', lambda who: '/post/%d/delete' % delpost_posts[who],
           lambda who: {},
           truth=lambda who, _got: check(
-              'delete post: %s removed the post/topic' % who,
-              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d" % delpost_posts[who]) == 0))
+              'delete post: %s hid the post/topic' % who,
+              int_sql("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id "
+                      "WHERE p.id=%d AND (p.deleted=1 OR t.deleted=1)" % delpost_posts[who]) == 1))
 
     def report_truth(who, _got):
         report_ids[who] = int_sql(
@@ -409,6 +412,11 @@ try:
 
     drive('react', 'member', '/post/%d/react' % MAIN_POST,
           lambda who: {'reaction': 'like'}, truth=react_truth)
+
+    # Email verification (#60): the resend page is member-only and answers the
+    # same way for every account, so this asserts the tier, not a stored row.
+    drive('resend verification', 'member', '/verify-email/resend',
+          lambda who: {}, loc='/verify-email')
 
     # PM compose + delete, drafts: shared fixtures per signed-in tier.
     for who in TIERS:
@@ -503,8 +511,53 @@ try:
     drive('delete topic', 'staff', lambda who: '/topic/%d/delete' % deltopic[who]['id'],
           lambda who: {},
           truth=lambda who, _got: check(
-              'delete topic: %s removed it' % who,
-              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d" % deltopic[who]['id']) == 0))
+              'delete topic: %s hid it' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d AND deleted=1" % deltopic[who]['id']) == 1))
+
+    # ---- soft deletions (#65): restore and purge are staff actions -------
+    # A hidden reply per staff tier is restored, re-hidden and purged; then a
+    # hidden topic per tier gets the same treatment.
+    soft = {}
+    for who in ('mod', 'admin', 'super'):
+        topic = new_topic('member', 'zz13 soft %s' % who)
+        add_reply('member', topic, 'zz13 soft reply %s' % who)
+        reply = int_sql("SELECT MAX(id) FROM posts WHERE topic_id=%d" % topic['id'])
+        st, _loc, _body = send('member', '/post/%d/delete' % reply, {}, csrf='valid')
+        if st not in (302, 303):
+            die('fixture soft post delete failed: %s' % st)
+        soft[who] = {'topic': topic, 'post': reply}
+
+    drive('restore post', 'staff', lambda who: '/post/%d/restore' % soft[who]['post'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'restore post: %s cleared the hidden flag' % who,
+              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d AND deleted=0"
+                      % soft[who]['post']) == 1))
+    for who in soft:
+        send('member', '/post/%d/delete' % soft[who]['post'], {}, csrf='valid')
+    drive('purge post', 'staff', lambda who: '/post/%d/purge' % soft[who]['post'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'purge post: %s removed the row' % who,
+              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d" % soft[who]['post']) == 0))
+
+    for who in soft:
+        st, _loc, _body = send('admin', '/topic/%d/delete' % soft[who]['topic']['id'], {}, csrf='valid')
+        if st not in (302, 303):
+            die('fixture soft topic delete failed: %s' % st)
+    drive('restore topic', 'staff', lambda who: '/topic/%d/restore' % soft[who]['topic']['id'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'restore topic: %s cleared the hidden flag' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d AND deleted=0"
+                      % soft[who]['topic']['id']) == 1))
+    for who in soft:
+        send('admin', '/topic/%d/delete' % soft[who]['topic']['id'], {}, csrf='valid')
+    drive('purge topic', 'staff', lambda who: '/topic/%d/purge' % soft[who]['topic']['id'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'purge topic: %s removed the row' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d" % soft[who]['topic']['id']) == 0))
 
     move_dest = {'mod': FORUM_IDS[1], 'admin': FORUM_IDS[2], 'super': FORUM_IDS[0]}
     drive('move topic', 'staff', '/topic/%d/move' % move_topic['id'],
@@ -512,6 +565,27 @@ try:
           truth=lambda who, _got: check(
               'move topic: %s landed in forum %d' % (who, move_dest[who]),
               int_sql("SELECT forum_id FROM topics WHERE id=%d" % move_topic['id']) == move_dest[who]))
+
+    # Bulk topic actions (#66): one request, one transaction. The confirm step
+    # renders for staff; only staff reach the POST, and the batch really runs.
+    bulk_each = {who: new_topic('member', 'zz13 bulk %s' % who)
+                 for who in ('mod', 'admin', 'super')}
+    bulk_get = new_topic('member', 'zz13 bulkget')
+    st, _loc, html = send('mod', '/mod/topics/bulk?action=lock&topic_ids[]=%d'
+                          % bulk_get['id'])
+    check('bulk confirm step renders for staff',
+          st == 200 and 'Confirm bulk lock' in html, '%s %s' % (st, html[:120]))
+    check('bulk confirm step names the topic', 'zz13 bulkget' in html)
+
+    def bulk_truth(who, _got):
+        check('bulk delete: %s hid its topic' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d AND deleted=1"
+                      % bulk_each[who]['id']) == 1)
+
+    drive('bulk topic action', 'staff', '/mod/topics/bulk',
+          lambda who: {'action': 'delete', 'topic_ids[]': bulk_each[who]['id'],
+                       'return': '/'},
+          truth=bulk_truth)
 
     split_post = {who: int_sql("SELECT id FROM posts WHERE topic_id=%d ORDER BY id DESC LIMIT 1"
                                % split[who]['id'])
@@ -577,8 +651,9 @@ try:
     reportdel_posts = {who: post_id(reportdel[who]['id']) for who in reportdel}
 
     def reportdel_truth(who, _got):
-        check('report delete-post: %s deleted the post' % who,
-              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d" % reportdel_posts[who]) == 0)
+        check('report delete-post: %s hid the post/topic' % who,
+              int_sql("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id "
+                      "WHERE p.id=%d AND (p.deleted=1 OR t.deleted=1)" % reportdel_posts[who]) == 1)
         check('report delete-post: %s resolved the report' % who,
               sql("SELECT status FROM reports WHERE id=%d" % reportdel_reports[who]) == 'resolved')
 
@@ -656,6 +731,23 @@ try:
               'forum rename: %s stored' % who,
               sql("SELECT name FROM forums WHERE id=%d" % forum_ids[who]) == renamed_forums[who]))
 
+    def perm_truth(who, _got):
+        check('forum permissions: %s stored the guest block' % who,
+              sql("SELECT can_view FROM forum_permissions "
+                  "WHERE forum_id=%d AND group_name='guest'" % forum_ids[who]) == '0')
+        check('forum permissions: %s stored only that override' % who,
+              int_sql("SELECT COUNT(*) FROM forum_permissions "
+                      "WHERE forum_id=%d" % forum_ids[who]) == 1)
+        st, _loc, _ = send(who, '/admin/forum/%d/permissions' % forum_ids[who], {})
+        check('forum permissions: %s restored the defaults' % who, st in (302, 303), st)
+        check('forum permissions: %s removed the override' % who,
+              int_sql("SELECT COUNT(*) FROM forum_permissions "
+                      "WHERE forum_id=%d" % forum_ids[who]) == 0)
+
+    drive('forum permissions', 'admin',
+          lambda who: '/admin/forum/%d/permissions' % forum_ids[who],
+          lambda who: {'perm_guest_view': '0'}, truth=perm_truth)
+
     drive('forum delete', 'admin', lambda who: '/admin/forum/%d/delete' % forum_ids[who],
           lambda who: {},
           truth=lambda who, _got: check(
@@ -694,6 +786,14 @@ try:
           truth=lambda who, _got: check(
               'admin settings save: board name unchanged',
               sql("SELECT `value` FROM settings WHERE `key`='board_name'") == board_name))
+
+    # The test board already has an app key, so the super tier must land on the
+    # refusal (no rotate, no log) — the write paths live in scripts/mfatest.py.
+    drive('app key generate', 'super', '/admin/security/app-key',
+          lambda who: {}, loc='/admin/security',
+          truth=lambda who, _got: check(
+              'app key generate: %s did not rotate the key' % who,
+              sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_app_key_generate'") == '0'))
 
     tagline = sql("SELECT `value` FROM settings WHERE `key`='board_tagline'")
     labels = {sk: sql("SELECT `value` FROM settings WHERE `key`='skin_label_%s'" % sk)
@@ -750,6 +850,14 @@ try:
     drive('user super', 'super', '/admin/user/%d/super' % AUX['admin_target'],
           lambda who: {}, loc='/admin/users', truth=super_toggle_truth)
 
+    def verify_truth(who, _got):
+        check('verify member: %s stored the verified flag' % who,
+              sql("SELECT email_verified FROM users WHERE id=%d" % AUX['verify_target']) == '1')
+        sql("UPDATE users SET email_verified=0 WHERE id=%d" % AUX['verify_target'])
+
+    drive('verify member', 'admin', '/admin/user/%d/verify' % AUX['verify_target'],
+          lambda who: {}, loc='/admin/users', truth=verify_truth)
+
     drive('mfa reset (tier only)', 'super',
           '/admin/user/%d/mfa-reset' % AUX['group_target'], lambda who: {}, stale=True)
 
@@ -773,6 +881,7 @@ try:
         ('reset password', '/reset-password', {'token': 'zz13-dead-token',
                                                'password': 'zz13-newpass',
                                                'password2': 'zz13-newpass'}),
+        ('verify email', '/verify-email', {'token': 'f' * 64}),
         ('logout', '/logout', {}),
     ):
         for who in TIERS:

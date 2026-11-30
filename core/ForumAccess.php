@@ -1,0 +1,289 @@
+<?php
+declare(strict_types=1);
+
+namespace RetroBB\Core;
+
+use RetroBB\Models\Board;
+
+/**
+ * The one place a per-forum permission is decided (issue #64).
+ *
+ * Every route, listing and picker asks this class; nothing else reads the
+ * matrix. forum_permissions stores one row per (forum, group) with a boolean
+ * per action; a missing row or NULL column means "inherit", which resolves up
+ * the forum's ancestor chain and falls back to the group default when no
+ * ancestor sets it (issue #67).
+ *
+ *   ForumAccess::allowed(Auth::user(), $forumId, ForumAccess::REPLY)
+ *   ForumAccess::requireView(Auth::user(), $forumId, $path)  // 404, never 403
+ */
+final class ForumAccess
+{
+    public const VIEW = 'view';
+    public const REPLY = 'reply';
+    public const START = 'start';
+
+    /** Built-in groups, weakest first; custom groups do not exist yet (#64). */
+    public const GROUPS = ['guest', 'member', 'mod', 'admin'];
+    public const ACTIONS = [self::VIEW, self::REPLY, self::START];
+
+    /** @var array<int, array<string, array<string, bool|null>>> */
+    private static array $rows = [];
+    private static bool $loaded = false;
+
+    /**
+     * Today's behaviour: every forum is public and members may post.
+     *
+     * @return array{view: bool, reply: bool, start: bool}
+     */
+    public static function defaults(string $group): array
+    {
+        return $group === 'guest'
+            ? ['view' => true, 'reply' => false, 'start' => false]
+            : ['view' => true, 'reply' => true, 'start' => true];
+    }
+
+    /** The group a viewer acts as. */
+    public static function group(?array $user): string
+    {
+        $g = (string) ($user['user_group'] ?? '');
+        if (in_array($g, self::GROUPS, true)) {
+            return $g;
+        }
+        return $user ? 'member' : 'guest';
+    }
+
+    /** Stored overrides: group => action => bool|null (null = inherit). */
+    public static function overrides(int $forumId): array
+    {
+        self::load();
+        return self::$rows[$forumId] ?? [];
+    }
+
+    /** Effective matrix for one forum: group => action => bool. */
+    public static function matrix(int $forumId): array
+    {
+        self::load();
+        $matrix = [];
+        foreach (self::GROUPS as $g) {
+            foreach (self::ACTIONS as $a) {
+                $matrix[$g][$a] = self::resolve($forumId, $g, $a);
+            }
+        }
+        return $matrix;
+    }
+
+    /** May this viewer do $action (view|reply|start) in $forumId? */
+    public static function allowed(?array $user, int $forumId, string $action): bool
+    {
+        self::load();
+        return self::resolve($forumId, self::group($user), $action);
+    }
+
+    /**
+     * Nearest explicit setting up the ancestor chain, else the group default.
+     * A NULL column and an absent row both mean "ask the parent".
+     */
+    private static function resolve(int $forumId, string $group, string $action): bool
+    {
+        $parents = Board::parentMap();
+        $seen = [];
+        for ($id = $forumId; $id > 0 && !isset($seen[$id]); $id = $parents[$id] ?? 0) {
+            $seen[$id] = true;
+            $value = self::$rows[$id][$group][$action] ?? null;
+            if ($value !== null) {
+                return $value;
+            }
+        }
+        return (bool) (self::defaults($group)[$action] ?? false);
+    }
+
+    /** 404, not 403, so a hidden forum is indistinguishable from a missing one. */
+    public static function requireView(?array $user, int $forumId, string $path): void
+    {
+        if (!self::allowed($user, $forumId, self::VIEW)) {
+            Guard::notFound($path);
+        }
+    }
+
+    /** Ids of every forum where the viewer may $action. */
+    public static function forumIds(?array $user, string $action = self::VIEW): array
+    {
+        $ids = [];
+        foreach (Db::pdo()->query('SELECT id FROM forums')->fetchAll() as $row) {
+            if (self::allowed($user, (int) $row['id'], $action)) {
+                $ids[] = (int) $row['id'];
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * Board::index() filtered to what the viewer may $action, dropping a
+     * category left with no forums (an empty heading would leak its name).
+     */
+    public static function visibleIndex(?array $user, string $action = self::VIEW): array
+    {
+        $cats = [];
+        $shown = $total = 0;
+        foreach (Board::index() as $cat) {
+            $kept = self::filterTree($user, $cat['forums'], $action);
+            $shown += count(Board::flatten($kept));
+            $total += count(Board::flatten($cat['forums']));
+            if ($kept) {
+                $cat['forums'] = $kept;
+                $cats[] = $cat;
+            }
+        }
+        if ($shown < $total) {
+            foreach ($cats as &$cat) {
+                $cat['forums'] = self::pruneLastPosts($cat['forums']);
+            }
+            unset($cat);
+        }
+        return $cats;
+    }
+
+    /** filterTree for a forum page's child list, with viewer-safe last posts. */
+    public static function visibleChildren(?array $user, array $forums, string $action = self::VIEW): array
+    {
+        $kept = self::filterTree($user, $forums, $action);
+        return count(Board::flatten($kept)) < count(Board::flatten($forums))
+            ? self::pruneLastPosts($kept) : $kept;
+    }
+
+    /**
+     * A parent's last-post cell rolls up from its whole subtree (issue #67),
+     * so a topic in a hidden child would leak its title and author on the
+     * index. Keep the stored cell only when its topic still sits in a visible
+     * forum of that subtree; otherwise fall back to a visible child's cell.
+     */
+    private static function pruneLastPosts(array $forums): array
+    {
+        $pointerForum = [];
+        $pointers = [];
+        foreach (Board::flatten($forums) as $f) {
+            if (!empty($f['last_topic_id'])) {
+                $pointers[(int) $f['last_topic_id']] = true;
+            }
+        }
+        if ($pointers) {
+            $st = Db::pdo()->query(
+                'SELECT id, forum_id FROM topics WHERE id IN (' . implode(',', array_keys($pointers)) . ')'
+            );
+            foreach ($st->fetchAll() as $t) {
+                $pointerForum[(int) $t['id']] = (int) $t['forum_id'];
+            }
+        }
+        $walk = function (array $forums) use (&$walk, $pointerForum): array {
+            $out = [];
+            $visible = [];
+            foreach ($forums as $f) {
+                $child = $walk($f['children'] ?? []);
+                $f['children'] = $child['nodes'];
+                $subtree = [(int) $f['id'] => true] + $child['ids'];
+                $topicId = (int) ($f['last_topic_id'] ?? 0);
+                if ($topicId > 0 && !isset($subtree[$pointerForum[$topicId] ?? 0])) {
+                    $best = null;
+                    foreach ($child['nodes'] as $c) {
+                        if (!empty($c['last_topic_id'])
+                            && ($best === null || self::newerLastPost($c, $best))) {
+                            $best = $c;
+                        }
+                    }
+                    foreach (['last_topic_id', 'last_title', 'last_slug', 'last_user', 'last_user_id', 'last_at'] as $key) {
+                        $f[$key] = $best[$key] ?? null;
+                    }
+                }
+                $out[] = $f;
+                $visible += $subtree;
+            }
+            return ['nodes' => $out, 'ids' => $visible];
+        };
+        return $walk($forums)['nodes'];
+    }
+
+    /** Newest rolled-up cell: last post time, then topic id (see recountForum). */
+    private static function newerLastPost(array $a, array $b): bool
+    {
+        $at = (string) ($a['last_at'] ?? '');
+        $bt = (string) ($b['last_at'] ?? '');
+        return $at !== $bt ? $at > $bt : (int) $a['last_topic_id'] > (int) $b['last_topic_id'];
+    }
+
+    /**
+     * A forum tree (children keyed) pruned to what the viewer may $action.
+     * A hidden parent hides its subtree: a child's name is content too.
+     */
+    public static function filterTree(?array $user, array $forums, string $action = self::VIEW): array
+    {
+        $out = [];
+        foreach ($forums as $forum) {
+            if (!self::allowed($user, (int) $forum['id'], $action)) {
+                continue;
+            }
+            $forum['children'] = self::filterTree($user, $forum['children'] ?? [], $action);
+            $out[] = $forum;
+        }
+        return $out;
+    }
+
+    /**
+     * Apply a matrix form: perm_<group>_<action> of '1' (allow), '0' (block)
+     * or '' (inherit). A group with every action inheriting loses its row.
+     * Returns "group.action=value" for the explicit settings, for the modlog.
+     */
+    public static function save(int $forumId, array $post): array
+    {
+        $pdo = Db::pdo();
+        $kept = [];
+        foreach (self::GROUPS as $group) {
+            $cols = [];
+            foreach (self::ACTIONS as $action) {
+                $raw = (string) ($post['perm_' . $group . '_' . $action] ?? '');
+                $cols[$action] = $raw === '1' ? 1 : ($raw === '0' ? 0 : null);
+                if ($cols[$action] !== null) {
+                    $kept[] = $group . '.' . $action . '=' . $cols[$action];
+                }
+            }
+            if ($cols[self::VIEW] === null && $cols[self::REPLY] === null && $cols[self::START] === null) {
+                $pdo->prepare('DELETE FROM forum_permissions WHERE forum_id=? AND group_name=?')
+                    ->execute([$forumId, $group]);
+                continue;
+            }
+            $pdo->prepare(
+                'INSERT INTO forum_permissions (forum_id, group_name, can_view, can_reply, can_start) VALUES (?,?,?,?,?)
+                 ON DUPLICATE KEY UPDATE can_view=VALUES(can_view), can_reply=VALUES(can_reply), can_start=VALUES(can_start)'
+            )->execute([$forumId, $group, $cols[self::VIEW], $cols[self::REPLY], $cols[self::START]]);
+        }
+        self::$rows = [];
+        self::$loaded = false;
+        return $kept;
+    }
+
+    /**
+     * One query for the whole board. A board that has not run the migration
+     * has no overrides, so the defaults above stand.
+     */
+    private static function load(): void
+    {
+        if (self::$loaded) {
+            return;
+        }
+        self::$loaded = true;
+        try {
+            $st = Db::pdo()->query(
+                'SELECT forum_id, group_name, can_view, can_reply, can_start FROM forum_permissions'
+            );
+            foreach ($st->fetchAll() as $row) {
+                self::$rows[(int) $row['forum_id']][(string) $row['group_name']] = [
+                    self::VIEW => $row['can_view'] === null ? null : (bool) (int) $row['can_view'],
+                    self::REPLY => $row['can_reply'] === null ? null : (bool) (int) $row['can_reply'],
+                    self::START => $row['can_start'] === null ? null : (bool) (int) $row['can_start'],
+                ];
+            }
+        } catch (\Throwable) {
+            // Pre-migration schema: there is nothing to override.
+        }
+    }
+}

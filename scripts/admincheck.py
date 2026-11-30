@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, session, login, csrf
+from _webtest import BASE as base, session, login, csrf, sql as db_sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 op = session()
@@ -14,6 +14,16 @@ check('structure has no stray topic rows', 'topic-row' not in struct)
 check('users page lists members', 'dialup_dan' in op.open(base + '/admin/users').read().decode())
 check('modlog page renders', 'Mod log' in op.open(base + '/admin/modlog').read().decode())
 check('bans page renders', 'Bans' in op.open(base + '/admin/bans').read().decode())
+
+# --- MFA enrollment overview (issue #80) --------------------------------
+sec = op.open(base + '/admin/security').read().decode()
+check('security tab renders the enrollment overview', 'mfa-overview' in sec)
+check('security overview offers every enrollment filter',
+      all(('data-filter="%s"' % f) in sec
+          for f in ('all', 'enrolled', 'not-enrolled', 'required-missing')))
+member_id = db_sql("SELECT id FROM users WHERE username='dialup_dan'")
+check('security overview resets through the existing user route',
+      '/admin/user/%s/mfa-reset' % member_id in sec, member_id)
 
 # --- settings registry contract (issue #45) ------------------------------
 def field(html, name):
@@ -41,6 +51,7 @@ prior_src = op.open(base + '/admin/settings').read().decode()
 PRIOR = {k: field(prior_src, k) for k in
          ('board_name', 'posts_per_page',
           'flood_seconds', 'edit_window_mins', 'delete_window_mins')}
+PRIOR_HOME = db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'")
 PRIOR_PROVIDER = selected(op.open(base + '/admin/spam').read().decode(), 'captcha_provider')
 PRIOR_FEATURES = op.open(base + '/admin/features').read().decode()
 FEATURE_KEYS = ['feature_alerts', 'feature_mentions', 'feature_reactions', 'feature_pms',
@@ -70,6 +81,19 @@ check('settings save clamps through the registry', settings_field('posts_per_pag
 save_settings({'return': 'settings', 'flood_seconds': '7200', 'edit_window_mins': '7200', 'delete_window_mins': '7200'})
 windows = [settings_field(k) for k in ('flood_seconds', 'edit_window_mins', 'delete_window_mins')]
 check('settings save keeps windows above an hour', windows == ['7200', '7200', '7200'], windows)
+
+# Optional homepage link (issue #61): a full absolute http(s) URL, or empty.
+# Anything else is refused with a message and the stored value stays put.
+HOME = 'https://example.org/portal'
+save_settings({'return': 'settings', 'homepage_url': HOME})
+check('homepage setting stores a valid absolute URL',
+      db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'") == HOME,
+      db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'"))
+for bad in ('/portal', 'javascript:alert(1)', 'example.org', 'https://exa mple.org', 'https://'):
+    page = save_settings({'return': 'settings', 'homepage_url': bad})
+    check('homepage setting rejects ' + repr(bad),
+          db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'") == HOME
+          and 'flash-error' in page and 'Homepage link was not saved' in page)
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': 'builtin'})
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': 'bogus'})
 spam_html = op.open(base + '/admin/spam').read().decode()
@@ -78,7 +102,7 @@ check('spam save rejects a provider outside the registry allowlist',
 
 # Restore the captured values so later suites and the operator's board see the
 # same settings they had before this suite ran.
-save_settings(dict(PRIOR, **{'return': 'settings'}))
+save_settings(dict(PRIOR, **{'return': 'settings', 'homepage_url': PRIOR_HOME}))
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': PRIOR_PROVIDER})
 submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
 # --- theme customization contract (issue #15) ----------------------------
@@ -143,6 +167,37 @@ r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/ap
 check('theme_overrides registry validation is strict', r.returncode == 0,
       (r.stdout + r.stderr).strip()[:200])
 
+# The homepage link is a registry rule too (issue #61): absolute http(s) or
+# empty, never a relative path, script URL or malformed address.
+php = r'''
+require "/app/core/Settings.php";
+$cases = [
+  ["", ""],
+  ["https://example.org/portal", "https://example.org/portal"],
+  ["http://example.org", "http://example.org"],
+  ["/portal", null],
+  ["example.org", null],
+  ["javascript:alert(1)", null],
+  ["ftp://example.org", null],
+  ["https://", null],
+  ["https://exa mple.org", null],
+];
+$bad = 0;
+foreach ($cases as [$in, $want]) {
+  $got = \RetroBB\Core\Settings::coerce("homepage_url", $in);
+  if ($got !== $want) {
+    $bad++;
+    fwrite(STDERR, "coerce(" . $in . ") = " . var_export($got, true) . " want " . var_export($want, true) . "\n");
+  }
+}
+exit($bad ? 1 : 0);
+'''
+r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/app',
+                    'retrobb-php', 'php', '-r', php],
+                   capture_output=True, text=True)
+check('homepage_url registry validation is strict', r.returncode == 0,
+      (r.stdout + r.stderr).strip()[:200])
+
 # A non-super admin POST gets 403 (the promoted member, per the fixture note).
 submit('/admin/users', '/admin/user/3/group', {'group': 'admin'})
 member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -183,6 +238,8 @@ check('non-super admin cannot rebuild content',
       try_post(member, '/admin/repair-html', {'op': 'run'}) == 403)
 check('maintenance entry is hidden from the non-super dashboard and nav',
       '/admin/maintenance' not in member.open(base + '/admin').read().decode())
+check('non-super admin blocked from the security tab',
+      try_get(member, '/admin/security') == 403)
 submit('/admin/users', '/admin/user/3/group', {'group': 'member'})
 
 # --- AdminCP Maintenance area (issue #16) --------------------------------
@@ -216,6 +273,31 @@ def sql(q):
                        env=dict(os.environ,
                                 RETROBB_TEST_DB=os.environ.get('RETROBB_TEST_DB', 'retrobb_test')))
     return r.stdout.strip()
+
+# --- per-forum permission matrix (issue #64) ----------------------------
+forum_id = int(sql("SELECT id FROM forums ORDER BY id LIMIT 1"))
+forum_seg = sql("SELECT CONCAT(slug, '.f', id) FROM forums WHERE id=%d" % forum_id)
+edit = op.open(base + '/admin/forum/%d/edit' % forum_id).read().decode()
+check('forum edit links to its permission matrix',
+      '/admin/forum/%d/permissions' % forum_id in edit)
+matrix = op.open(base + '/admin/forum/%d/permissions' % forum_id).read().decode()
+check('matrix page renders every built-in group',
+      all(('name="perm_%s_view"' % g) in matrix for g in ('guest', 'member', 'mod', 'admin')))
+submit('/admin/forum/%d/permissions' % forum_id,
+       '/admin/forum/%d/permissions' % forum_id, {'perm_guest_view': '0'})
+check('matrix save stores the override',
+      sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='guest'"
+          % forum_id) == '0')
+check('matrix save modlogs the change',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='permissions' AND target_type='forum' "
+          "AND target_id=%d" % forum_id) != '0')
+submit('/admin/forum/%d/permissions' % forum_id, '/admin/forum/%d/permissions' % forum_id, {})
+check('saving all-inherit removes the overrides',
+      sql('SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d' % forum_id) == '0')
+guestop = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+check('default matrix leaves the forum public again',
+      try_get(guestop, '/forum/' + forum_seg) == 200)
 
 mmark = 'maintcheck-%d' % os.getpid()
 sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) VALUES "
@@ -391,18 +473,21 @@ EXPECTED = {
     'Admin\\StructureAdminController': {
         'structurePage', 'addForum', 'addCategory', 'moveCategory', 'moveForum',
         'editCategoryForm', 'renameCategory', 'deleteCategory', 'editForumForm',
+        'permissionsForm', 'savePermissions',
         'renameForum', 'deleteForum',
     },
     'Admin\\UsersAdminController': {
         'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
+        'verifyUser',
     },
     'Admin\\PluginsAdminController': {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',
     },
     'Admin\\MaintenanceAdminController': {
         'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
-        'securityPage', 'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml',
-        'runMigrate', 'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+        'securityPage', 'generateAppKey', 'saveSettings', 'saveFeatures',
+        'modlogPage', 'repairHtml', 'runMigrate', 'themePage', 'saveTheme',
+        'resetSkin', 'resetAll',
     },
 }
 
@@ -439,9 +524,13 @@ maint = sources['Admin\\MaintenanceAdminController']
 def only_in(needle, owner):
     return needle in sources[owner] and all(needle not in s for c, s in sources.items() if c != owner)
 
+# Forum/category rows are written by the structure module, with forum inserts
+# owned by models/Board.php so #67's re-parenting shares one path.
+board_src = open(os.path.join(ROOT, 'models', 'Board.php')).read()
 check('structure writes live only in the structure module',
-      only_in('INSERT INTO forums', 'Admin\\StructureAdminController')
-      and only_in('INSERT INTO categories', 'Admin\\StructureAdminController'))
+      only_in('INSERT INTO categories', 'Admin\\StructureAdminController')
+      and 'INSERT INTO forums' in board_src
+      and not any('INSERT INTO forums' in s for c, s in sources.items()))
 check('user tier writes live only in the users module',
       only_in('User::setGroup', 'Admin\\UsersAdminController')
       and only_in('User::setSuper', 'Admin\\UsersAdminController'))

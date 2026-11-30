@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Modlog;
 use RetroBB\Core\Router;
@@ -21,6 +22,7 @@ class ReportController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/report');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
         View::render('report/new', ['post' => $post, 'pageTitle' => 'Report post — ' . board_name(), 'error' => null]);
     }
 
@@ -31,6 +33,7 @@ class ReportController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/report');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
         Guard::csrf(Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_title']]) . '#p' . $postId);
         if ((int) $post['user_id'] === (int) Auth::user()['id']) {
             View::render('report/new', ['post' => $post, 'pageTitle' => 'Report post', 'error' => 'You cannot report your own post.']);
@@ -183,9 +186,12 @@ class ReportController
                 $_SESSION['flash_error'] = $err;
                 return;
             }
-            $topicId = $post ? Post::delete((int) $rep['post_id']) : null;
+            $topicId = $post ? Post::hide((int) $rep['post_id'], $me) : null;
             Report::handle($id, $me, 'resolved', 'reported post deleted');
             Modlog::log($me, 'delete', 'post', (int) $rep['post_id'], 'via report #' . $id);
+            if ($post && $topicId === null) {
+                Modlog::log($me, 'delete', 'topic', (int) $post['topic_id'], 'opening post via report #' . $id);
+            }
             $_SESSION['flash_ok'] = 'Reported post deleted.';
             if ($topicId !== null) {
                 $topic = \RetroBB\Models\Topic::find($topicId);

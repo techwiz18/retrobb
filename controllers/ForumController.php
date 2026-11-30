@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace RetroBB\Controllers;
 
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -21,6 +22,9 @@ class ForumController
         if (!$forum) {
             Guard::notFound('/forum/' . $segment);
         }
+        $me = \RetroBB\Core\Auth::user();
+        // Before the canonical redirect: a hidden forum must not leak its slug.
+        ForumAccess::requireView($me, $id, '/forum/' . $segment);
         $canonical = Slug::forumUrl($forum);
         if (!\is_canonical($canonical)) {
             redirect($canonical, 301);
@@ -29,14 +33,21 @@ class ForumController
         $perPage = \RetroBB\Core\Settings::int('topics_per_page');
         $data = Board::topics($id, $page, $perPage);
         $pages = (int) ceil($data['total'] / $perPage);
-        $me = \RetroBB\Core\Auth::user();
         $unread = $me ? \RetroBB\Models\TopicRead::unreadMap((int) $me['id'], array_map(fn($t) => (int) $t['id'], $data['topics'])) : [];
         page_users('forum', array_merge(
             array_column($data['topics'], 'user_id'),
             array_column($data['topics'], 'last_user_id'),
         ));
+        $ancestors = Board::ancestry($id);
+        array_pop($ancestors);
+        $children = ForumAccess::visibleChildren($me, Board::children($id));
         View::render('forum/show', [
             'forum' => $forum,
+            'ancestors' => $ancestors,
+            'children' => $children,
+            'unreadForums' => $me ? \RetroBB\Models\TopicRead::forumsUnread((int) $me['id']) : [],
+            'canStart' => ForumAccess::allowed($me, $id, ForumAccess::START),
+            'canModerate' => \RetroBB\Core\Auth::isMod(),
             'topics' => $data['topics'],
             'unread' => $unread,
             'total' => $data['total'],

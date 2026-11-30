@@ -1,6 +1,7 @@
 import os, re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 cj = http.cookiejar.CookieJar()
@@ -71,4 +72,134 @@ rresp = op.open(urllib.request.Request(base + tpath + '/reply', data=urllib.pars
 check('reply posted', 'Automated test reply' in op.open(base + tpath).read().decode())
 profile = op.open(base + '/members/admin.u1').read().decode()
 all_canonical(links(profile, r'href="(/topic/[^"#]+\.t\d+)"'), 'profile recent post links are canonical')
+
+# --- optional homepage nav link (issue #61) ------------------------------
+def nav_of(page):
+    m = re.search(r'<nav class="navrow">(.*?)</nav>', page, re.S)
+    return m.group(1) if m else ''
+
+def set_home(value):
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('homepage_url','%s') "
+        "ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)" % value)
+
+def switch_skin(skin):
+    tok = re.search(r'name="anon_csrf" value="([^"]+)"',
+                    op.open(base + '/').read().decode()).group(1)
+    op.open(urllib.request.Request(base + '/skin/' + skin,
+        data=urllib.parse.urlencode({'anon_csrf': tok}).encode()))
+
+prior_home = sql("SELECT `value` FROM settings WHERE `key`='homepage_url'")
+set_home('')
+check('empty homepage setting renders no extra nav entry',
+      '>Home</a>' not in nav_of(op.open(base + '/').read().decode()))
+
+HOME_URL = 'https://example.org/portal'
+set_home(HOME_URL)
+try:
+    for skin in ('classic', 'midnight', 'silver'):
+        switch_skin(skin)
+        page = op.open(base + '/').read().decode()
+        nav = nav_of(page)
+        check('homepage link renders once in skin %s' % skin,
+              'skin-' + skin in page and nav.count('href="%s">Home</a>' % HOME_URL) == 1,
+              'skin %s, Home x%d' % (skin, nav.count('href="%s">Home</a>' % HOME_URL)))
+finally:
+    set_home(prior_home)
+    switch_skin('classic')
+check('restoring the setting removes the Home link',
+      '>Home</a>' not in nav_of(op.open(base + '/').read().decode()))
+
+# --- sub-forums (issue #67) ---------------------------------------------
+# A parent + child + grandchild built through the AdminCP; the index shows
+# the tree, the parent page lists the child, breadcrumbs reach the root, and
+# the parent's cells roll up from its children. Cycles and depth 4 are refused.
+mark = 'zz67 %d' % os.getpid()
+pname, cname, gname = mark + ' parent', mark + ' child', mark + ' grandchild'
+cat = sql("SELECT id FROM categories ORDER BY id LIMIT 1")
+struct = op.open(base + '/admin/structure').read().decode()
+tok = re.search(r'name="csrf" value="([^"]+)"', struct).group(1)
+pfor = cfor = gfor = 0
+
+def apost(path, fields):
+    fields = dict(fields, csrf=tok)
+    return op.open(urllib.request.Request(
+        base + path, data=urllib.parse.urlencode(fields).encode())).read().decode()
+
+try:
+    apost('/admin/add-forum', {'category_id': cat, 'name': pname,
+                               'description': 'parent', 'parent_id': '0'})
+    pfor = int(sql("SELECT id FROM forums WHERE name='%s'" % pname) or 0)
+    apost('/admin/add-forum', {'category_id': cat, 'name': cname,
+                               'description': 'child', 'parent_id': str(pfor)})
+    cfor = int(sql("SELECT id FROM forums WHERE name='%s'" % cname) or 0)
+    apost('/admin/add-forum', {'category_id': cat, 'name': gname,
+                               'description': 'grandchild', 'parent_id': str(cfor)})
+    gfor = int(sql("SELECT id FROM forums WHERE name='%s'" % gname) or 0)
+    check('AdminCP creates a three-level forum chain',
+          pfor > 0 and cfor > 0 and gfor > 0
+          and sql("SELECT parent_id FROM forums WHERE id=%d" % cfor) == str(pfor)
+          and sql("SELECT parent_id FROM forums WHERE id=%d" % gfor) == str(cfor), (pfor, cfor, gfor))
+
+    title = mark + ' topic'
+    apost('/new-topic/%d' % cfor, {'title': title, 'body': 'nested body'})
+    tid = int(sql("SELECT id FROM topics WHERE title='%s'" % title) or 0)
+    check('topic created in the child forum', tid > 0, tid)
+    check('parent cells roll up from the child',
+          sql("SELECT topics_count,posts_count FROM forums WHERE id=%d" % pfor) == '1\t1'
+          and sql("SELECT last_topic_id FROM forums WHERE id=%d" % pfor) == str(tid),
+          sql("SELECT topics_count,posts_count,last_topic_id FROM forums WHERE id=%d" % pfor))
+
+    home = op.open(base + '/').read().decode()
+    check('index renders the parent forum', pname in home)
+    check('index renders the child and grandchild', cname in home and gname in home)
+
+    pseg = '/forum/%s.f%d' % (re.sub(r'[^a-z0-9]+', '-', pname.lower()).strip('-'), pfor)
+    cseg = '/forum/%s.f%d' % (re.sub(r'[^a-z0-9]+', '-', cname.lower()).strip('-'), cfor)
+    parent_page = op.open(base + pseg).read().decode()
+    child_page = op.open(base + cseg).read().decode()
+    check('parent page lists its sub-forums', cname in parent_page and gname in parent_page)
+    check('child breadcrumb resolves the parent link', pseg in child_page)
+    check('child page lists its topics', title in child_page)
+
+    # A cycle and a fourth level are refused server-side, not only hidden.
+    apost('/admin/forum/%d/rename' % pfor, {'name': pname, 'description': 'parent',
+                                            'category_id': cat, 'parent_id': str(cfor)})
+    check('parent cannot become its own descendant',
+          sql("SELECT COALESCE(parent_id,0) FROM forums WHERE id=%d" % pfor) == '0')
+    apost('/admin/add-forum', {'category_id': cat, 'name': mark + ' too deep',
+                               'description': '', 'parent_id': str(gfor)})
+    check('a fourth nesting level is refused',
+          sql("SELECT COUNT(*) FROM forums WHERE name='%s'" % (mark + ' too deep')) == '0')
+
+    # Re-parenting a subtree must count its whole height: moving the parent
+    # (with child and grandchild below it) under a depth-2 forum would put the
+    # grandchild at level 4, so the move is refused (review fix).
+    xname, tname = mark + ' other root', mark + ' depth two'
+    apost('/admin/add-forum', {'category_id': cat, 'name': xname,
+                               'description': '', 'parent_id': '0'})
+    xfor = int(sql("SELECT id FROM forums WHERE name='%s'" % xname) or 0)
+    apost('/admin/add-forum', {'category_id': cat, 'name': tname,
+                               'description': '', 'parent_id': str(xfor)})
+    tfor = int(sql("SELECT id FROM forums WHERE name='%s'" % tname) or 0)
+    check('the depth-2 target forum was created',
+          xfor > 0 and tfor > 0
+          and sql("SELECT parent_id FROM forums WHERE id=%d" % tfor) == str(xfor), (xfor, tfor))
+    apost('/admin/forum/%d/rename' % pfor, {'name': pname, 'description': 'parent',
+                                            'category_id': cat, 'parent_id': str(tfor)})
+    check('a subtree that would pass depth 3 is refused',
+          sql("SELECT COALESCE(parent_id,0) FROM forums WHERE id=%d" % pfor) == '0')
+finally:
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.title LIKE 'zz67 %'")
+    sql("DELETE FROM topics WHERE title LIKE 'zz67 %'")
+    sql("DELETE FROM forums WHERE name LIKE 'zz67 %' AND parent_id IS NOT NULL")
+    sql("DELETE FROM forums WHERE name LIKE 'zz67 %'")
+    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
+        "(SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id "
+        "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
+    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
+        "(SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
+        "(SELECT p.topic_id, p.id FROM posts) p JOIN "
+        "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+
 finish()

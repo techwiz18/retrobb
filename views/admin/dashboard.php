@@ -1,4 +1,4 @@
-<?php /** @var array $stats */ /** @var int $openReports */ /** @var int $activeBans */ /** @var bool $installPresent */ /** @var bool $installDisabledPresent */ /** @var array $update */ /** @var bool $canonicalUnset */ /** @var bool $proxyHeaderIgnored */ ?>
+<?php /** @var array $stats */ /** @var int $openReports */ /** @var int $activeBans */ /** @var bool $installPresent */ /** @var bool $installDisabledPresent */ /** @var array $update */ /** @var bool $canonicalUnset */ /** @var bool $proxyHeaderIgnored */ /** @var bool $appKeyMissing */ ?>
 <div class="maintitle">AdminCP — Dashboard</div>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'dashboard']); ?>
 <?php [$latest, $upToDate] = $update + [null, null]; ?>
@@ -7,6 +7,7 @@
 <?php if (!empty($installDisabledPresent)): ?><div class="flash-error"><b>Security:</b> <code>public/install.disabled.php</code> is still on the server and is still executable. Delete it via your hosting panel.</div><?php endif; ?>
 <?php if (!empty($canonicalUnset)): ?><div class="flash-error"><b>Action needed:</b> no <a href="<?= e(url('/admin/settings')) ?>">Board URL</a> is set. Canonical tags fall back to relative URLs, the sitemap omits its links, and <b>password-reset email is disabled</b> (it will not send a link built from a request's Host). Set the board's real address to restore them.</div><?php endif; ?>
 <?php if (!empty($proxyHeaderIgnored)): ?><div class="flash-error"><b>Action needed:</b> a forwarded proxy header is configured, but no usable proxy trust is set, so the header is ignored. Add the proxy's address (IPv4/IPv6 or CIDR) to <code>trusted_proxy_ips</code>, or set <code>trusted_proxy_secret</code> and <code>trusted_proxy_secret_header</code>, in <code>config.php</code> (or the matching <code>RETROBB_*</code> environment variables).</div><?php endif; ?>
+<?php if (!empty($appKeyMissing)): ?><div class="flash-error"><b>Action needed:</b> two-step verification is unavailable because this board has no app key. <a href="<?= e(url('/admin/security')) ?>">Generate one in AdminCP → Security</a> so members can enroll an authenticator app or passkey.</div><?php endif; ?>
 <?php if ($openReports > 0): ?><div class="flash-error"><a href="<?= e(url('/admin/reports')) ?>"><b><?= $openReports ?> open report<?= $openReports === 1 ? '' : 's' ?></b> in the mod queue</a></div><?php endif; ?>
 <div class="dash-grid">
   <?php $dashSuper = \RetroBB\Core\Auth::isSuper(); ?>

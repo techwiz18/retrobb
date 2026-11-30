@@ -523,7 +523,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
 
             // --- owner account ---
             require_once $root . '/models/User.php';
-            $res = \RetroBB\Models\User::create($values['admin_user'], $values['admin_email'], $adminPass);
+            $res = \RetroBB\Models\User::create($values['admin_user'], $values['admin_email'], $adminPass, true);
             if (!$res['ok']) {
                 $errors[] = $res['errors'][0];
             } else {

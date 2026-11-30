@@ -22,7 +22,17 @@ _Avoid_: Method, provider
 **TOTP secret**:
 The shared secret behind an authenticator-app credential, from which its codes
 are derived.
-_Avoid_: Key, seed, QR code
+_Avoid_: Key, seed
+
+**QR code**:
+The scannable square on the enrollment page that carries the `otpauth://`
+provisioning link into the authenticator app.
+_Avoid_: Scan code, barcode
+
+**Provisioning link**:
+The `otpauth://` URI that hands an authenticator app the TOTP secret, issuer
+and account label in one string.
+_Avoid_: otpauth URL, setup link
 
 **Passkey**:
 A credential held by a device's platform authenticator, proven without typing

@@ -49,16 +49,30 @@ final class Mfa
         }
     }
 
-    /** The board's staff policy: off, admins or staff (ticket #55). */
+    /** The board's policy: off, admins, staff or everyone (tickets #55/#81). */
     public static function policy(): string
     {
         $p = setting('mfa_policy', 'off');
-        return in_array($p, ['admins', 'staff'], true) ? $p : 'off';
+        return in_array($p, ['admins', 'staff', 'everyone'], true) ? $p : 'off';
+    }
+
+    /** Groups that owe enrollment under the current policy (tickets #55/#81). */
+    private static function requiredGroups(): array
+    {
+        return match (self::policy()) {
+            'staff' => ['mod', 'admin'],
+            'admins' => ['admin'],
+            // No group table exists: member, mod and admin are every real
+            // user_group value, so the set form still holds under everyone.
+            'everyone' => ['member', 'mod', 'admin'],
+            default => [],
+        };
     }
 
     /**
-     * Whether this account owes enrollment before using staff surfaces: the
-     * policy names its group and it holds no factor yet. Pass the signed-in
+     * Whether this account owes enrollment before using gated surfaces (staff
+     * pages; posting under the everyone policy): the policy names who it
+     * applies to and the account holds no factor yet. Pass the signed-in
      * user from Auth::user(). A reset drops the credential, so the next
      * request is unenrolled again with no extra state to maintain.
      */
@@ -68,12 +82,74 @@ final class Mfa
             return false;
         }
         $group = (string) ($user['user_group'] ?? '');
-        $applies = match (self::policy()) {
-            'staff' => in_array($group, ['mod', 'admin'], true),
-            'admins' => $group === 'admin',
-            default => false,
-        };
-        return $applies && !self::hasAnyCredential((int) ($user['id'] ?? 0));
+        return in_array($group, self::requiredGroups(), true)
+            && !self::hasAnyCredential((int) ($user['id'] ?? 0));
+    }
+
+    /**
+     * One page of the AdminCP enrollment overview (ticket #80) and the counts
+     * behind each filter. Two statements whatever the board size: the LEFT
+     * JOIN is the set form of hasAnyCredential(), never a query per member.
+     *
+     * @return array{rows: array, counts: array<string,int>, filter: string, page: int, pages: int}
+     */
+    public static function enrollmentOverview(string $filter, int $page, int $perPage = 100): array
+    {
+        $filters = ['all', 'enrolled', 'not-enrolled', 'required-missing'];
+        $filter = in_array($filter, $filters, true) ? $filter : 'all';
+        $perPage = max(1, min(200, $perPage));
+        $required = self::requiredGroups();
+
+        $counts = ['all' => 0, 'enrolled' => 0, 'not-enrolled' => 0, 'required-missing' => 0];
+        $sql = 'SELECT COUNT(DISTINCT u.id) AS total,'
+            . ' COUNT(DISTINCT CASE WHEN c.user_id IS NOT NULL THEN u.id END) AS enrolled,'
+            . ' COUNT(DISTINCT CASE WHEN c.user_id IS NULL THEN u.id END) AS unenrolled,';
+        if ($required) {
+            $sql .= ' COUNT(DISTINCT CASE WHEN c.user_id IS NULL'
+                . " AND u.user_group IN ('" . implode("','", $required) . "')"
+                . ' THEN u.id END) AS required_missing';
+        } else {
+            $sql .= ' 0 AS required_missing';
+        }
+        $sql .= ' FROM users u LEFT JOIN mfa_credentials c ON c.user_id = u.id';
+        $row = Db::pdo()->query($sql)->fetch() ?: [];
+        $counts['all'] = (int) ($row['total'] ?? 0);
+        $counts['enrolled'] = (int) ($row['enrolled'] ?? 0);
+        $counts['not-enrolled'] = $counts['all'] - $counts['enrolled'];
+        $counts['required-missing'] = (int) ($row['required_missing'] ?? 0);
+
+        $pages = max(1, (int) ceil($counts[$filter] / $perPage));
+        $page = max(1, min($page, $pages));
+        $rows = [];
+        if ($filter !== 'required-missing' || $required) {
+            $where = '';
+            $having = '';
+            if ($filter === 'required-missing') {
+                $where = " WHERE u.user_group IN ('" . implode("','", $required) . "')";
+                $having = ' HAVING COUNT(c.id) = 0';
+            } elseif ($filter === 'enrolled') {
+                $having = ' HAVING COUNT(c.id) > 0';
+            } elseif ($filter === 'not-enrolled') {
+                $having = ' HAVING COUNT(c.id) = 0';
+            }
+            $rows = Db::pdo()->query(
+                'SELECT u.id, u.username, u.user_group,'
+                . ' MAX(c.last_used_at) AS last_used_at, COUNT(c.id) AS credential_count'
+                . ' FROM users u LEFT JOIN mfa_credentials c ON c.user_id = u.id'
+                . $where
+                . ' GROUP BY u.id, u.username, u.user_group'
+                . $having
+                . ' ORDER BY u.id ASC LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage)
+            )->fetchAll();
+        }
+
+        return [
+            'rows' => $rows,
+            'counts' => $counts,
+            'filter' => $filter,
+            'page' => $page,
+            'pages' => $pages,
+        ];
     }
 
     /**

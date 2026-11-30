@@ -10,6 +10,7 @@ require_once $root . '/core/Auth.php';
 require_once $root . '/core/Csrf.php';
 require_once $root . '/core/B64.php';
 require_once $root . '/core/Crypto.php';
+require_once $root . '/core/AppKey.php';
 require_once $root . '/core/Guard.php';
 require_once $root . '/core/Passwords.php';
 require_once $root . '/core/Mail.php';
@@ -18,14 +19,17 @@ require_once $root . '/core/PostBody.php';
 require_once $root . '/core/HtmlRepair.php';
 require_once $root . '/core/Mentions.php';
 require_once $root . '/core/Import/Base.php';
+require_once $root . '/core/Import/Guard.php';
 require_once $root . '/core/Import/Phpbb.php';
 require_once $root . '/core/Import/Smf.php';
 require_once $root . '/core/View.php';
 require_once $root . '/core/Router.php';
 require_once $root . '/core/Plugins.php';
 require_once $root . '/core/Modlog.php';
+require_once $root . '/core/ForumAccess.php';
 require_once $root . '/core/Captcha.php';
 require_once $root . '/core/Totp.php';
+require_once $root . '/core/Qr.php';
 require_once $root . '/core/Cbor.php';
 require_once $root . '/core/WebAuthn.php';
 require_once $root . '/models/User.php';
@@ -35,6 +39,7 @@ require_once $root . '/models/Post.php';
 require_once $root . '/models/Report.php';
 require_once $root . '/models/Moderation.php';
 require_once $root . '/models/PasswordReset.php';
+require_once $root . '/models/EmailVerification.php';
 require_once $root . '/models/RememberToken.php';
 require_once $root . '/models/Search.php';
 require_once $root . '/models/TopicRead.php';
@@ -161,6 +166,8 @@ $r->get('#^/new-topic/(\d+)$#', [\RetroBB\Controllers\TopicController::class, 'n
 $r->post('#^/new-topic/(\d+)$#', [\RetroBB\Controllers\TopicController::class, 'newSubmit']);
 $r->post('#^/topic/(\d+)/(pinned|locked)$#', [\RetroBB\Controllers\TopicController::class, 'toggleFlag']);
   $r->post('#^/topic/(\d+)/delete$#', [\RetroBB\Controllers\TopicController::class, 'delete']);
+  $r->post('#^/topic/(\d+)/restore$#', [\RetroBB\Controllers\TopicController::class, 'restore']);
+  $r->post('#^/topic/(\d+)/purge$#', [\RetroBB\Controllers\TopicController::class, 'purge']);
   $r->get('#^/topic/(\d+)/move$#', [\RetroBB\Controllers\TopicController::class, 'moveForm']);
   $r->post('#^/topic/(\d+)/move$#', [\RetroBB\Controllers\TopicController::class, 'moveSubmit']);
   $r->get('#^/topic/(\d+)/split$#', [\RetroBB\Controllers\TopicController::class, 'splitForm']);
@@ -170,6 +177,8 @@ $r->post('#^/topic/(\d+)/(pinned|locked)$#', [\RetroBB\Controllers\TopicControll
   $r->get('#^/post/(\d+)/edit$#', [\RetroBB\Controllers\TopicController::class, 'editPostForm']);
   $r->post('#^/post/(\d+)/edit$#', [\RetroBB\Controllers\TopicController::class, 'editPostSubmit']);
   $r->post('#^/post/(\d+)/delete$#', [\RetroBB\Controllers\TopicController::class, 'deletePost']);
+  $r->post('#^/post/(\d+)/restore$#', [\RetroBB\Controllers\TopicController::class, 'restorePost']);
+  $r->post('#^/post/(\d+)/purge$#', [\RetroBB\Controllers\TopicController::class, 'purgePost']);
   $r->get('#^/post/(\d+)/report$#', [\RetroBB\Controllers\ReportController::class, 'reportForm']);
   $r->post('#^/post/(\d+)/report$#', [\RetroBB\Controllers\ReportController::class, 'reportSubmit']);
   $r->post('#^/post/(\d+)/react$#', [\RetroBB\Controllers\ReactionController::class, 'toggle']);
@@ -195,6 +204,8 @@ $r->post('#^/topic/(\d+)/(pinned|locked)$#', [\RetroBB\Controllers\TopicControll
   $r->post('#^/mod/report/(\d+)/delete-post$#', [\RetroBB\Controllers\ReportController::class, 'deletePost']);
   $r->post('#^/mod/report/(\d+)/warn-author$#', [\RetroBB\Controllers\ReportController::class, 'warnAuthor']);
   $r->get('#^/mod/bans$#', [\RetroBB\Controllers\ModController::class, 'bans']);
+  $r->get('#^/mod/topics/bulk$#', [\RetroBB\Controllers\ModController::class, 'bulkForm']);
+  $r->post('#^/mod/topics/bulk$#', [\RetroBB\Controllers\ModController::class, 'bulkSubmit']);
 $r->get('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerForm']);
 $r->post('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerSubmit']);
 $r->get('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginForm']);
@@ -205,6 +216,9 @@ $r->get('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'fo
 $r->post('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotSubmit']);
 $r->get('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetForm']);
 $r->post('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetSubmit']);
+$r->get('#^/verify-email$#', [\RetroBB\Controllers\AuthController::class, 'verifyEmailPage']);
+$r->post('#^/verify-email$#', [\RetroBB\Controllers\AuthController::class, 'verifyEmailSubmit']);
+$r->post('#^/verify-email/resend$#', [\RetroBB\Controllers\AuthController::class, 'resendVerification']);
 $r->post('#^/logout$#', [\RetroBB\Controllers\AuthController::class, 'logout']);
 $r->get('#^/members$#', [\RetroBB\Controllers\ProfileController::class, 'index']);
 $r->get('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsForm']);
@@ -240,6 +254,7 @@ $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class
 $r->post('#^/admin/import/run$#', [\RetroBB\Controllers\ImportController::class, 'run']);
 $r->get('#^/admin/spam$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'spamPage']);
 $r->get('#^/admin/security$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'securityPage']);
+$r->post('#^/admin/security/app-key$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'generateAppKey']);
 $r->get('#^/admin/structure$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'structurePage']);
 $r->get('#^/admin/bans$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'bansPage']);
 $r->get('#^/admin/users$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'usersPage']);
@@ -257,12 +272,15 @@ $r->post('#^/admin/add-category$#', [\RetroBB\Controllers\Admin\StructureAdminCo
 $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'setGroup']);
 $r->post('#^/admin/user/(\d+)/super$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'superToggle']);
 $r->post('#^/admin/user/(\d+)/mfa-reset$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'mfaReset']);
+$r->post('#^/admin/user/(\d+)/verify$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'verifyUser']);
 $r->post('#^/admin/category/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveCategory']);
 $r->get('#^/admin/category/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editCategoryForm']);
 $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameCategory']);
 $r->post('#^/admin/category/(\d+)/delete$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'deleteCategory']);
 $r->post('#^/admin/forum/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveForum']);
 $r->get('#^/admin/forum/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editForumForm']);
+$r->get('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'permissionsForm']);
+$r->post('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'savePermissions']);
 $r->post('#^/admin/forum/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameForum']);
 $r->post('#^/admin/forum/(\d+)/delete$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'deleteForum']);
 $r->post('#^/admin/unban/(\d+)$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'unban']);
@@ -315,5 +333,10 @@ $r->get('#^/viewtopic\.php$#', function () {
 // same Host-distrust 301s, and unmatched plugin paths fall through to the
 // shared 404 below. Plugins register via Hooks::add_action('routes', ...).
 \RetroBB\Core\Hooks::do_action('routes', $r);
+
+// Board-wide closed state (#63): non-staff get the notice on every board
+// route, plugin routes included. Staff pass through; /login, /logout and the
+// installer stay reachable.
+\RetroBB\Core\Guard::boardClosed(Router::currentPath());
 
 $r->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', Router::currentPath());

@@ -118,7 +118,7 @@ for line in open(os.path.join(ROOT, 'public', 'index.php')).read().splitlines():
         if path not in seen:
             seen.add(path)
             pages.append(path)
-check('route table covers every AdminCP module page', len(pages) == 14, len(pages))
+check('route table covers every AdminCP module page', len(pages) == 15, len(pages))
 for path in pages:
     body, code = get(super_s, path)
     check('AdminCP GET %s still renders' % path, code == 200, code)
@@ -212,5 +212,284 @@ finally:
     shutil.rmtree(pdir, ignore_errors=True)
     if os.path.exists(unmark):
         os.remove(unmark)
+
+# --- per-forum permissions by group (issue #64) --------------------------
+# One private (staff-only) forum, driven through the AdminCP matrix, then
+# observed at every tier: index, forum page, topic page, search, sitemap,
+# posting, and moving a topic in after the fact.
+pid = os.getpid()
+pname = 'zz64 private %d' % pid
+try:
+    cat = sql("SELECT id FROM categories ORDER BY id LIMIT 1")
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': pname, 'description': 'staff only'})
+    pfor = int(sql("SELECT id FROM forums WHERE name='%s' ORDER BY id DESC LIMIT 1" % pname) or 0)
+    check('permission fixture forum created', pfor > 0, pfor)
+
+    # The matrix route: guest and member may not view; mod/admin inherit (allow).
+    mbody, mcode = post(super_s, '/admin/forum/%d/permissions' % pfor,
+                        '/admin/forum/%d/permissions' % pfor,
+                        {'perm_guest_view': '0', 'perm_member_view': '0'})
+    check('admin matrix page saves overrides', mcode == 200 and sql(
+        "SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='member'" % pfor) == '0', mcode)
+    check('matrix save stores only overrides',
+          sql("SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d" % pfor) == '2',
+          sql("SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d" % pfor))
+
+    guest2, member2, mod2 = session(), session(), session()
+    login(member2, 'dialup_dan', 'password123')
+    login(mod2, 'PixelMod', 'password123')
+
+    def page(op, path):
+        return get(op, path)
+
+    home, _ = page(guest2, '/')
+    check('guest index hides a private forum', pname not in home)
+    mhome, _ = page(member2, '/')
+    check('member index hides a private forum', pname not in mhome)
+    for who, op in (('mod', mod2), ('admin', super_s)):
+        home, _ = page(op, '/')
+        check('%s index shows a staff-only forum' % who, pname in home)
+
+    forum_seg = re.sub(r'[^a-z0-9]+', '-', pname.lower()).strip('-') + '.f%d' % pfor
+    for who, op in (('guest', guest2), ('member', member2)):
+        _, code = page(op, '/forum/' + forum_seg)
+        check('%s gets 404 on a forum it may not view' % who, code == 404, code)
+    for who, op in (('mod', mod2), ('admin', super_s)):
+        _, code = page(op, '/forum/' + forum_seg)
+        check('%s may open a staff-only forum' % who, code == 200, code)
+
+    # Posting into a hidden forum: refused server-side, not just hidden in HTML.
+    # A viewer who may not see the forum gets the 404 of a forum that does not
+    # exist; a guest is sent to login before any forum lookup.
+    _, code = post(member2, '/settings/profile', '/new-topic/%d' % pfor, {'title': 'zz64 member leak', 'body': 'nope'})
+    check('member cannot post to a hidden forum', code == 404, code)
+    check('refused posts created no topics',
+          sql("SELECT COUNT(*) FROM topics WHERE title LIKE 'zz64 %% leak'") == '0')
+
+    # A topic moved into the private forum is unreachable and un-postable.
+    title = 'zz64 moved %d' % pid
+    mark = 'zz64marker%d' % pid
+    post(super_s, '/new-topic/2', '/new-topic/2', {'title': title, 'body': 'zz64 body ' + mark})
+    tid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % title) or 0)
+    seg = sql("SELECT CONCAT(slug, '.t', id) FROM topics WHERE id=%d" % tid)
+    check('move fixture topic created', tid > 0 and seg != '', '%s %s' % (tid, seg))
+    _, mcode = post(mod2, '/topic/%s' % seg, '/topic/%d/move' % tid, {'forum_id': str(pfor)})
+    check('mod may move a topic into a staff-only forum', mcode == 200, mcode)
+    check('moved topic landed in the private forum',
+          sql("SELECT forum_id FROM topics WHERE id=%d" % tid) == str(pfor))
+    for who, op in (('guest', guest2), ('member', member2)):
+        _, code = page(op, '/topic/' + seg)
+        check('%s gets 404 on a topic in a hidden forum' % who, code == 404, code)
+    _, code = post(member2, '/settings/profile', '/topic/%s/reply' % seg, {'body': 'zz64 sneak reply'})
+    check('member cannot reply to a topic in a hidden forum', code == 404, code)
+    check('refused replies stored nothing',
+          sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d AND body_bbcode='zz64 sneak reply'" % tid) == '0')
+
+    # Search and the sitemap must not leak the private forum's content. The
+    # query is a body-only marker, so a hit can only appear in the result list.
+    for who, op in (('guest', guest2), ('member', member2)):
+        s, _ = page(op, '/search?q=' + mark)
+        check('%s search hides a hidden forum' % who, title not in s)
+    s, _ = page(mod2, '/search?q=' + mark)
+    check('mod search still finds the topic', title in s)
+    sm, _ = page(guest2, '/sitemap.xml')
+    check('sitemap hides the private forum', pname not in sm and '.f%d<' % pfor not in sm)
+
+    # Move targets are filtered by what the actor may use: block the mod in this
+    # forum, and the picker drops it while the admin's keeps it.
+    post(super_s, '/admin/forum/%d/permissions' % pfor, '/admin/forum/%d/permissions' % pfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0', 'perm_mod_start': '0'})
+    form, _ = page(mod2, '/topic/%d/move' % tid)
+    check('move picker omits a forum the mod may not post in', pname not in form)
+    form, _ = page(super_s, '/topic/%d/move' % tid)
+    check('move picker keeps a forum the admin may post in', pname in form)
+    other = 'zz64 target %d' % pid
+    post(super_s, '/new-topic/2', '/new-topic/2', {'title': other, 'body': 'zz64 body'})
+    otid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % other) or 0)
+    _, code = post(mod2, '/topic/%d/move' % otid, '/topic/%d/move' % otid, {'forum_id': str(pfor)})
+    check('move into a forbidden forum is refused server-side', code == 403, code)
+    check('refused move left the topic where it was',
+          sql("SELECT forum_id FROM topics WHERE id=%d" % otid) == '2')
+finally:
+    # Remove every fixture by its zz64 key, so an aborted run still cleans up.
+    uid = sql("SELECT id FROM forums WHERE name LIKE 'zz64 private %'")
+    if uid:
+        sql('DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id=%s' % uid)
+        sql('DELETE FROM topics WHERE forum_id=%s' % uid)
+        sql('DELETE FROM forums WHERE id=%s' % uid)
+    sql("DELETE FROM topics WHERE title LIKE 'zz64 %'")
+    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
+        "(SELECT id, forum_id, deleted, last_post_at FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0 "
+        "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
+    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
+        "(SELECT id, forum_id, deleted FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0)")
+    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
+        "(SELECT p.topic_id, p.id, p.deleted, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) p "
+        "WHERE p.tdel=0 AND p.deleted=0 AND p.topic_id IN (SELECT id FROM topics WHERE forum_id=f.id))")
+
+# --- sub-forums inherit the parent's matrix (issue #67) -----------------
+# A private parent with a public-ish child: the child stores no rows of its
+# own, so it inherits view/reply blocks from the parent; an explicit child
+# override wins. Observed at the forum page and the reply endpoint.
+pid2 = os.getpid()
+pname = 'zz67p parent %d' % pid2
+cname = 'zz67p child %d' % pid2
+cat = sql("SELECT id FROM categories ORDER BY id LIMIT 1")
+pfor = cfor = 0
+try:
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': pname, 'description': 'nest parent', 'parent_id': '0'})
+    pfor = int(sql("SELECT id FROM forums WHERE name='%s' ORDER BY id DESC LIMIT 1" % pname) or 0)
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': cname, 'description': 'nest child', 'parent_id': str(pfor)})
+    cfor = int(sql("SELECT id FROM forums WHERE name='%s' ORDER BY id DESC LIMIT 1" % cname) or 0)
+    check('nested permission fixture created',
+          pfor > 0 and cfor > 0 and sql("SELECT parent_id FROM forums WHERE id=%d" % cfor) == str(pfor),
+          (pfor, cfor))
+
+    post(super_s, '/admin/forum/%d/permissions' % pfor, '/admin/forum/%d/permissions' % pfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0', 'perm_member_reply': '0'})
+    check('child stores no permission rows of its own',
+          sql("SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d" % cfor) == '0')
+
+    guest3, member3 = session(), session()
+    login(member3, 'dialup_dan', 'password123')
+    cseg = re.sub(r'[^a-z0-9]+', '-', cname.lower()).strip('-') + '.f%d' % cfor
+    for who, op in (('guest', guest3), ('member', member3)):
+        _, code = get(op, '/forum/' + cseg)
+        check('%s gets 404 on a child of a hidden parent' % who, code == 404, code)
+
+    # The child overrides view for members only; guest still inherits the block.
+    post(super_s, '/admin/forum/%d/permissions' % cfor, '/admin/forum/%d/permissions' % cfor,
+         {'perm_member_view': '1'})
+    check('child keeps only its own override',
+          sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='member'" % cfor) == '1'
+          and sql("SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d" % cfor) == '1')
+    _, code = get(member3, '/forum/' + cseg)
+    check('member reaches the child through its own override', code == 200, code)
+    _, code = get(guest3, '/forum/' + cseg)
+    check('guest still inherits the parent view block', code == 404, code)
+
+    # Reply is not overridden on the child, so the parent's block decides.
+    title = pname + ' topic'
+    post(super_s, '/new-topic/%d' % cfor, '/new-topic/%d' % cfor,
+         {'title': title, 'body': 'nested permission body'})
+    tid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % title) or 0)
+    tseg = sql("SELECT CONCAT(slug, '.t', id) FROM topics WHERE id=%d" % tid)
+    _, code = post(member3, '/topic/%s' % tseg, '/topic/%s/reply' % tseg, {'body': 'inherited block'})
+    check('member reply inherits the parent reply block', code == 403, code)
+    check('refused reply stored nothing',
+          sql("SELECT COUNT(*) FROM posts WHERE body_bbcode='inherited block'") == '0')
+finally:
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM topics WHERE forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM forums WHERE id=%d" % cfor)
+    sql("DELETE FROM forums WHERE id=%d" % pfor)
+    sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
+        "(SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id "
+        "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
+    sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
+        "(SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+    sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
+        "(SELECT p.topic_id, p.id FROM posts) p JOIN "
+        "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+
+# --- forum-visibility leaks (review of #64/#67) --------------------------
+# A child forum hidden from members and guests, holding one recent topic.
+# The parent stays visible, so its rolled-up last-post cell, the author's
+# recent-post list, the report form, the reaction endpoint and an alert that
+# already points at the topic must all treat that topic as invisible.
+rf = 'zzrf%d' % os.getpid()
+pname, cname = rf + ' parent', rf + ' child'
+pfor = cfor = tid = fpid = 0
+
+
+def post_with_token(op, path, fields, token):
+    fields = dict(fields, csrf=token)
+    try:
+        r = op.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(fields).encode()))
+        return r.read().decode(), r.status
+    except urllib.error.HTTPError as e:
+        return e.read().decode(), e.code
+
+
+try:
+    cat = sql("SELECT id FROM categories ORDER BY id LIMIT 1")
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': pname, 'description': '', 'parent_id': '0'})
+    pfor = int(sql("SELECT id FROM forums WHERE name='%s'" % pname) or 0)
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': cname, 'description': '', 'parent_id': str(pfor)})
+    cfor = int(sql("SELECT id FROM forums WHERE name='%s'" % cname) or 0)
+    title = rf + ' secret title'
+    post(super_s, '/new-topic/%d' % cfor, '/new-topic/%d' % cfor,
+         {'title': title, 'body': 'secret body ' + rf})
+    tid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % title) or 0)
+    fpid = int(sql("SELECT id FROM posts WHERE topic_id=%d ORDER BY id LIMIT 1" % tid) or 0)
+    check('visibility leak fixtures created',
+          pfor > 0 and cfor > 0 and tid > 0 and fpid > 0, (pfor, cfor, tid, fpid))
+
+    post(super_s, '/admin/forum/%d/permissions' % cfor,
+         '/admin/forum/%d/permissions' % cfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0'})
+    check('the child forum is hidden from members and guests',
+          sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='member'" % cfor) == '0')
+
+    member, guest = session(), session()
+    login(member, 'dialup_dan', 'password123')
+    member_id = int(sql("SELECT id FROM users WHERE username='dialup_dan'") or 0)
+    token = csrf(get(member, '/')[0])
+
+    # S4: the parent is visible; its rolled-up last post came from the child.
+    for who, op in (('member', member), ('guest', guest)):
+        home, _ = get(op, '/')
+        check('%s index keeps the visible parent' % who, pname in home)
+        check('%s index hides the hidden child\'s last post' % who, title not in home)
+    home, _ = get(super_s, '/')
+    check('staff index still shows the hidden child\'s last post', title in home)
+    pseg = re.sub(r'[^a-z0-9]+', '-', pname.lower()).strip('-') + '.f%d' % pfor
+    ppage, _ = get(member, '/forum/' + pseg)
+    check('parent forum page hides the hidden child\'s last post', title not in ppage)
+    ppage, _ = get(super_s, '/forum/' + pseg)
+    check('parent forum page keeps it for staff', title in ppage)
+
+    # S1: the topic author's public profile must not list it.
+    prof, _ = get(member, '/members/admin.u1')
+    check('profile hides a post in a forum the viewer may not view', title not in prof)
+    prof, _ = get(super_s, '/members/admin.u1')
+    check('profile still lists it for a viewer who may view the forum', title in prof)
+
+    # S2: the report form and the submit endpoint are both invisible.
+    _, code = get(member, '/post/%d/report' % fpid)
+    check('report form is 404 for a post in a hidden forum', code == 404, code)
+    _, rcode = post_with_token(member, '/post/%d/report' % fpid, {'reason': rf}, token)
+    check('report submit is 404 for a post in a hidden forum', rcode == 404, rcode)
+    check('refused report stored nothing',
+          sql("SELECT COUNT(*) FROM reports WHERE post_id=%d AND reporter_id=%d" % (fpid, member_id)) == '0')
+
+    # S3: a reaction neither writes a row nor notifies the author.
+    _, xcode = post_with_token(member, '/post/%d/react' % fpid, {'reaction': 'like'}, token)
+    check('reaction on a post in a hidden forum is 404', xcode == 404, xcode)
+    check('refused reaction stored nothing',
+          sql("SELECT COUNT(*) FROM post_reactions WHERE post_id=%d AND user_id=%d" % (fpid, member_id)) == '0')
+
+    # S5: an alert that already points at the topic must not reveal its title.
+    if tid > 0:
+        sql("INSERT INTO notifications (user_id, actor_id, type, topic_id, post_id, created_at) "
+            "VALUES (%d, 1, 'reply', %d, %d, NOW())" % (member_id, tid, fpid))
+        alerts, _ = get(member, '/alerts')
+        check('alert hides the title of a topic in a hidden forum', title not in alerts)
+finally:
+    if tid > 0:
+        sql("DELETE FROM notifications WHERE topic_id=%d AND user_id=%d" % (tid, member_id))
+    if fpid > 0:
+        sql("DELETE FROM post_reactions WHERE post_id=%d" % fpid)
+        sql("DELETE FROM reports WHERE post_id=%d" % fpid)
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM topics WHERE forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM forums WHERE id=%d" % cfor)
+    sql("DELETE FROM forums WHERE id=%d" % pfor)
 
 finish()

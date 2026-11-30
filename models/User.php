@@ -67,7 +67,11 @@ class User
         return $r ?: null;
     }
 
-    public static function create(string $username, string $email, string $password): array
+    /**
+     * $verified is true only for accounts the board owner created (installer):
+     * self-registration starts unverified and must activate by email (#60).
+     */
+    public static function create(string $username, string $email, string $password, bool $verified = false): array
     {
         $errors = [];
         if (!preg_match('/^[A-Za-z0-9_\- ]{3,30}$/', $username)) {
@@ -91,22 +95,42 @@ class User
             return ['ok' => false, 'errors' => ['Username or email already taken.']];
         }
         $hash = password_hash_safe($password);
+        $values = [$username, $email, $hash, 'member', date('Y-m-d H:i:s')];
         try {
-            $st = Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, created_at) VALUES (?,?,?,?,?)');
-            $st->execute([$username, $email, $hash, 'member', date('Y-m-d H:i:s')]);
-            return ['ok' => true, 'id' => (int) Db::pdo()->lastInsertId()];
+            $st = Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) VALUES (?,?,?,?,?,?)');
+            $st->execute([$username, $email, $hash, 'member', $verified ? 1 : 0, date('Y-m-d H:i:s')]);
         } catch (\Throwable $t) {
-            return ['ok' => false, 'errors' => ['Username or email already taken.']];
+            // Pre-024 schema without the verified column: register, but the
+            // account cannot be gated until the owner runs the migration.
+            try {
+                $st = Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, created_at) VALUES (?,?,?,?,?)');
+                $st->execute($values);
+            } catch (\Throwable) {
+                return ['ok' => false, 'errors' => ['Username or email already taken.']];
+            }
         }
+        return ['ok' => true, 'id' => (int) Db::pdo()->lastInsertId()];
+    }
+
+    /** Mark an account's address verified and retire its activation tokens. */
+    public static function markVerified(int $id): bool
+    {
+        try {
+            Db::pdo()->prepare('UPDATE users SET email_verified=1 WHERE id=?')->execute([$id]);
+        } catch (\Throwable) {
+            return false;
+        }
+        EmailVerification::retire($id);
+        return true;
     }
 
     public static function all(int $limit = 100): array
     {
         $limit = max(1, min(1000, $limit));
         try {
-            return Db::pdo()->query('SELECT id, username, user_group, is_super, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
+            return Db::pdo()->query('SELECT id, username, user_group, is_super, email_verified, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
         } catch (\Throwable) {
-            // Pre-tier schema without is_super.
+            // Pre-tier schema without is_super / email_verified.
             return Db::pdo()->query('SELECT id, username, user_group, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
         }
     }
