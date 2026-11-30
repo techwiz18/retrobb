@@ -115,6 +115,9 @@ Durable facts:
 
 ## Branch discipline
 
+`main` is protected — pushes need a branch + PR + approval + a green `suite`
+check, so a direct `git push origin main` is rejected (`GH013`).
+
 `live` is `main` plus site-only files. Two rules, both checked by
 `python3 scripts/branchcheck.py`:
 
