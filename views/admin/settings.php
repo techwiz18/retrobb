@@ -8,6 +8,7 @@
 <input type="hidden" name="return" value="settings">
 <label>Board name<br><input name="board_name" value="<?= e($map['board_name'] ?? 'RetroBB') ?>" style="width:100%"></label><br><br>
 <label>Board URL (canonical address, optional)<br><input name="board_url" value="<?= e($map['board_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
+<label>Homepage link (optional, absolute URL shown as Home in the nav)<br><input name="homepage_url" value="<?= e($map['homepage_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
 <?php $closedMsg = $map['board_closed_message'] ?? \RetroBB\Core\Settings::DEFS['board_closed_message']['default']; ?>
 <label><input type="checkbox" name="board_closed" value="1"<?= ($map['board_closed'] ?? '0') === '1' ? ' checked' : '' ?>> Close the board to non-staff</label><br>
 <label>Closed message<br><textarea name="board_closed_message" rows="3" style="width:100%"><?= e($closedMsg) ?></textarea></label><br>

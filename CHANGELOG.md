@@ -56,6 +56,10 @@
   route, while moderators and administrators browse and post normally.
   Sign-in, sign-out, the installer and static assets stay reachable, and
   reopening applies on the next request.
+- Optional homepage link (issue #61): AdminCP Settings takes an absolute
+  http(s) URL that adds one Home entry to the main nav on every skin; blank
+  shows nothing, and relative, `javascript:` or malformed values are refused
+  with a message instead of saved. Plugin nav links keep their order.
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and
