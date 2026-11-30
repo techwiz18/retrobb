@@ -125,6 +125,10 @@ class MaintenanceAdminController
             'appKeyReady' => \RetroBB\Core\AppKey::configured(),
             'appKeyFingerprint' => \RetroBB\Core\AppKey::fingerprint(),
             'pendingKey' => $pendingKey,
+            'mfaOverview' => \RetroBB\Models\Mfa::enrollmentOverview(
+                (string) ($_GET['filter'] ?? 'all'),
+                (int) ($_GET['page'] ?? 1)
+            ),
             'pageTitle' => 'Security — AdminCP',
         ];
     }
