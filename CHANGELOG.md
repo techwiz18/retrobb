@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+
+## [0.7.0-beta.1] - 2026-11-30
 ### Added
 - MFA policy `everyone` (issue #81): **AdminCP → Security** gains a fourth
   two-step verification policy, **Required for everyone**, extending the
