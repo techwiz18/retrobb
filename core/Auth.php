@@ -109,7 +109,7 @@ class Auth
             'is_super' => (int) ($user['is_super'] ?? 0),
             'super_known' => array_key_exists('is_super', $user),
             // Pre-024 rows read as verified, so an upgrade blocks nobody.
-            'email_verified' => (int) ($user['email_verified'] ?? 1),
+            'email_verified' => self::emailVerified($user),
         ];
         // An MFA reset bumps the account epoch; validateSession() signs out a
         // session whose epoch no longer matches the live row.
@@ -191,7 +191,16 @@ class Auth
     public static function isVerified(): bool
     {
         $u = self::user();
-        return $u !== null && (int) ($u['email_verified'] ?? 1) === 1;
+        return $u !== null && self::emailVerified($u) === 1;
+    }
+
+    /**
+     * shim: pre-024 rows/sessions lack email_verified and must read as verified;
+     * delete when the oldest supported schema always has the column.
+     */
+    private static function emailVerified(array $user): int
+    {
+        return (int) ($user['email_verified'] ?? 1);
     }
 
     /** Refresh group in session after admin change. */
@@ -203,7 +212,7 @@ class Auth
             $_SESSION['user']['username'] = $freshUser['username'];
             $_SESSION['user']['is_super'] = (int) ($freshUser['is_super'] ?? 0);
             $_SESSION['user']['super_known'] = array_key_exists('is_super', $freshUser);
-            $_SESSION['user']['email_verified'] = (int) ($freshUser['email_verified'] ?? 1);
+            $_SESSION['user']['email_verified'] = self::emailVerified($freshUser);
             if (array_key_exists('password_hash', $freshUser)) {
                 $_SESSION['credential'] = self::credential($freshUser);
             }
@@ -317,7 +326,7 @@ class Auth
         $_SESSION['user']['user_group'] = $fresh['user_group'];
         $_SESSION['user']['is_super'] = (int) ($fresh['is_super'] ?? 0);
         $_SESSION['user']['super_known'] = array_key_exists('is_super', $fresh);
-        $_SESSION['user']['email_verified'] = (int) ($fresh['email_verified'] ?? 1);
+        $_SESSION['user']['email_verified'] = self::emailVerified($fresh);
         try {
             $ban = \RetroBB\Models\Moderation::activeBan($id);
         } catch (\Throwable) {
