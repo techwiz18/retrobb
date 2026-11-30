@@ -8,8 +8,8 @@
   <select name="forum_id">
     <?php foreach ($cats as $c): ?>
     <optgroup label="<?= e($c['title']) ?>">
-      <?php foreach ($c['forums'] as $f): ?>
-      <option value="<?= (int) $f['id'] ?>" <?= (int) $f['id'] === (int) $topic['forum_id'] ? 'disabled' : '' ?>><?= e($f['name']) ?></option>
+      <?php foreach (\RetroBB\Models\Board::flatten($c['forums']) as $f): ?>
+      <option value="<?= (int) $f['id'] ?>" <?= (int) $f['id'] === (int) $topic['forum_id'] ? 'disabled' : '' ?>><?= e(str_repeat('— ', max(0, (int) ($f['depth'] ?? 1) - 1)) . $f['name']) ?></option>
       <?php endforeach; ?>
     </optgroup>
     <?php endforeach; ?>

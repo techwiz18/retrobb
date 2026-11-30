@@ -10,9 +10,9 @@ use RetroBB\Models\Board;
  *
  * Every route, listing and picker asks this class; nothing else reads the
  * matrix. forum_permissions stores one row per (forum, group) with a boolean
- * per action; a missing row or NULL column means "inherit", which today is
- * the group default below and in the nesting work (#67) becomes the parent
- * forum's effective value.
+ * per action; a missing row or NULL column means "inherit", which resolves up
+ * the forum's ancestor chain and falls back to the group default when no
+ * ancestor sets it (issue #67).
  *
  *   ForumAccess::allowed(Auth::user(), $forumId, ForumAccess::REPLY)
  *   ForumAccess::requireView(Auth::user(), $forumId, $path)  // 404, never 403
@@ -63,11 +63,11 @@ final class ForumAccess
     /** Effective matrix for one forum: group => action => bool. */
     public static function matrix(int $forumId): array
     {
-        $overrides = self::overrides($forumId);
+        self::load();
         $matrix = [];
         foreach (self::GROUPS as $g) {
             foreach (self::ACTIONS as $a) {
-                $matrix[$g][$a] = $overrides[$g][$a] ?? self::defaults($g)[$a];
+                $matrix[$g][$a] = self::resolve($forumId, $g, $a);
             }
         }
         return $matrix;
@@ -76,9 +76,26 @@ final class ForumAccess
     /** May this viewer do $action (view|reply|start) in $forumId? */
     public static function allowed(?array $user, int $forumId, string $action): bool
     {
-        $group = self::group($user);
-        $value = self::overrides($forumId)[$group][$action] ?? null;
-        return $value ?? self::defaults($group)[$action] ?? false;
+        self::load();
+        return self::resolve($forumId, self::group($user), $action);
+    }
+
+    /**
+     * Nearest explicit setting up the ancestor chain, else the group default.
+     * A NULL column and an absent row both mean "ask the parent".
+     */
+    private static function resolve(int $forumId, string $group, string $action): bool
+    {
+        $parents = Board::parentMap();
+        $seen = [];
+        for ($id = $forumId; $id > 0 && !isset($seen[$id]); $id = $parents[$id] ?? 0) {
+            $seen[$id] = true;
+            $value = self::$rows[$id][$group][$action] ?? null;
+            if ($value !== null) {
+                return $value;
+            }
+        }
+        return (bool) (self::defaults($group)[$action] ?? false);
     }
 
     /** 404, not 403, so a hidden forum is indistinguishable from a missing one. */
@@ -109,15 +126,29 @@ final class ForumAccess
     {
         $cats = [];
         foreach (Board::index() as $cat) {
-            $cat['forums'] = array_values(array_filter(
-                $cat['forums'],
-                fn(array $forum): bool => self::allowed($user, (int) $forum['id'], $action)
-            ));
+            $cat['forums'] = self::filterTree($user, $cat['forums'], $action);
             if ($cat['forums']) {
                 $cats[] = $cat;
             }
         }
         return $cats;
+    }
+
+    /**
+     * A forum tree (children keyed) pruned to what the viewer may $action.
+     * A hidden parent hides its subtree: a child's name is content too.
+     */
+    public static function filterTree(?array $user, array $forums, string $action = self::VIEW): array
+    {
+        $out = [];
+        foreach ($forums as $forum) {
+            if (!self::allowed($user, (int) $forum['id'], $action)) {
+                continue;
+            }
+            $forum['children'] = self::filterTree($user, $forum['children'] ?? [], $action);
+            $out[] = $forum;
+        }
+        return $out;
     }
 
     /**

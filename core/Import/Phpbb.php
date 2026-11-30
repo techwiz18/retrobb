@@ -6,8 +6,8 @@ namespace RetroBB\Core\Import;
 /**
  * phpBB 3.x reader. What maps and what doesn't:
  * - users: normal + founders (bots/Anonymous skipped; their posts become Guest's)
- * - structure: categories + postable forums (redirect links skipped, subforums
- *   flattened into their category — RetroBB is two levels)
+ * - structure: categories + postable forums (redirect links skipped; subforums
+ *   keep their parent forum)
  * - topics: approved only; sticky/announce/global pin; locked passes through
  * - posts: approved only, ordered by id; guest posts keep the poster's name
  * - skipped: polls, attachments, PMs, bans, ranks, avatars, permissions
@@ -70,29 +70,51 @@ class Phpbb extends Base
         return $out;
     }
 
-    /** @return [categories[], forums[]] with parent links resolved to category keys. */
+    /**
+     * @return [categories[], forums[]] where a forum carries its nearest
+     * forum ancestor (`parentkey`), its category (`catkey`) and its forum
+     * depth, so the importer can rebuild the tree.
+     */
     public function fetchStructure(): array
     {
         $f = $this->table('forums');
         $rows = $this->src->query(
             "SELECT forum_id, parent_id, forum_type, forum_name, forum_desc FROM $f WHERE forum_type IN (0,1) ORDER BY forum_id"
         )->fetchAll();
+        $byId = [];
         $cats = [];
-        $forums = [];
         $catKeys = [];
         foreach ($rows as $r) {
+            $byId[(int) $r['forum_id']] = $r;
             if ((int) $r['forum_type'] === 0) {
                 $cats[] = ['old_id' => (int) $r['forum_id'], 'title' => mb_substr(trim((string) $r['forum_name']), 0, 190)];
                 $catKeys[(int) $r['forum_id']] = true;
             }
         }
+        $forums = [];
         foreach ($rows as $r) {
             if ((int) $r['forum_type'] !== 1) {
                 continue;
             }
-            $catKey = isset($catKeys[(int) $r['parent_id']]) ? (int) $r['parent_id'] : null;
+            $parentKey = null;
+            $catKey = null;
+            $depth = 1;
+            $seen = [];
+            $p = (int) $r['parent_id'];
+            while ($p > 0 && isset($byId[$p]) && !isset($seen[$p])) {
+                $seen[$p] = true;
+                if ((int) $byId[$p]['forum_type'] === 1) {
+                    $parentKey = $parentKey ?? $p;
+                    $depth++;
+                } elseif ((int) $byId[$p]['forum_type'] === 0) {
+                    $catKey = isset($catKeys[$p]) ? $p : null;
+                    break;
+                }
+                $p = (int) $byId[$p]['parent_id'];
+            }
             $forums[] = [
-                'old_id' => (int) $r['forum_id'], 'catkey' => $catKey,
+                'old_id' => (int) $r['forum_id'], 'catkey' => $catKey, 'parentkey' => $parentKey,
+                'depth' => $depth,
                 'name' => mb_substr(trim((string) $r['forum_name']), 0, 190),
                 'desc' => mb_substr(trim((string) ($r['forum_desc'] ?? '')), 0, 500),
             ];
