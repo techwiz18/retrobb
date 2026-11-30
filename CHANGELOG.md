@@ -50,6 +50,10 @@
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
   screens but joins the flow above it on narrow ones.
+- Optional homepage link (issue #61): AdminCP Settings takes an absolute
+  http(s) URL that adds one Home entry to the main nav on every skin; blank
+  shows nothing, and relative, `javascript:` or malformed values are refused
+  with a message instead of saved. Plugin nav links keep their order.
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and

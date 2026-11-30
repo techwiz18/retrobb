@@ -1,6 +1,7 @@
 import os, re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 cj = http.cookiejar.CookieJar()
@@ -71,4 +72,41 @@ rresp = op.open(urllib.request.Request(base + tpath + '/reply', data=urllib.pars
 check('reply posted', 'Automated test reply' in op.open(base + tpath).read().decode())
 profile = op.open(base + '/members/admin.u1').read().decode()
 all_canonical(links(profile, r'href="(/topic/[^"#]+\.t\d+)"'), 'profile recent post links are canonical')
+
+# --- optional homepage nav link (issue #61) ------------------------------
+def nav_of(page):
+    m = re.search(r'<nav class="navrow">(.*?)</nav>', page, re.S)
+    return m.group(1) if m else ''
+
+def set_home(value):
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('homepage_url','%s') "
+        "ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)" % value)
+
+def switch_skin(skin):
+    tok = re.search(r'name="anon_csrf" value="([^"]+)"',
+                    op.open(base + '/').read().decode()).group(1)
+    op.open(urllib.request.Request(base + '/skin/' + skin,
+        data=urllib.parse.urlencode({'anon_csrf': tok}).encode()))
+
+prior_home = sql("SELECT `value` FROM settings WHERE `key`='homepage_url'")
+set_home('')
+check('empty homepage setting renders no extra nav entry',
+      '>Home</a>' not in nav_of(op.open(base + '/').read().decode()))
+
+HOME_URL = 'https://example.org/portal'
+set_home(HOME_URL)
+try:
+    for skin in ('classic', 'midnight', 'silver'):
+        switch_skin(skin)
+        page = op.open(base + '/').read().decode()
+        nav = nav_of(page)
+        check('homepage link renders once in skin %s' % skin,
+              'skin-' + skin in page and nav.count('href="%s">Home</a>' % HOME_URL) == 1,
+              'skin %s, Home x%d' % (skin, nav.count('href="%s">Home</a>' % HOME_URL)))
+finally:
+    set_home(prior_home)
+    switch_skin('classic')
+check('restoring the setting removes the Home link',
+      '>Home</a>' not in nav_of(op.open(base + '/').read().decode()))
+
 finish()
