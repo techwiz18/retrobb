@@ -12,8 +12,8 @@ require_once __DIR__ . '/Theme.php';
  * per-page limits all read this list.
  *
  * Rule keys: page (AdminCP page that owns the key), default (seeded value),
- * int [min,max], bool, enum [allowed], text (max chars), url, feature
- * (alias feature() accepts).
+ * int [min,max], bool, enum [allowed], text (max chars), url, http_url
+ * (strict absolute http(s), empty allowed), feature (alias feature() accepts).
  */
 final class Settings
 {
@@ -21,6 +21,9 @@ final class Settings
         'board_name' => ['page' => 'settings', 'default' => 'RetroBB', 'text' => 80],
         'board_tagline' => ['page' => 'theme', 'default' => 'An old-school forum for the modern web', 'text' => 200],
         'board_url' => ['page' => 'settings', 'default' => '', 'url' => true],
+        'board_closed' => ['page' => 'settings', 'default' => '0', 'bool' => true],
+        'board_closed_message' => ['page' => 'settings', 'default' => 'The board is closed for maintenance. Please check back soon.', 'text' => 500],
+        'homepage_url' => ['page' => 'settings', 'default' => '', 'http_url' => true],
         'default_skin' => ['page' => 'features', 'default' => 'classic', 'enum' => ['classic', 'midnight', 'silver']],
         'default_theme' => ['page' => 'features', 'default' => 'auto', 'enum' => ['light', 'dark', 'auto']],
         'posts_per_page' => ['page' => 'settings', 'default' => '15', 'int' => [5, 50]],
@@ -111,6 +114,16 @@ final class Settings
         }
         if (isset($def['text'])) {
             return mb_substr($raw, 0, $def['text']);
+        }
+        if (!empty($def['http_url'])) {
+            // Absolute http(s) only: rejects relative paths, javascript: and
+            // malformed addresses; empty means "no link".
+            if ($raw === '') {
+                return '';
+            }
+            return preg_match('#^https?://#i', $raw) && filter_var($raw, FILTER_VALIDATE_URL) !== false
+                ? $raw
+                : null;
         }
         if (!empty($def['url'])) {
             return $raw === '' || preg_match('#^https?://[^/]+#i', $raw) ? $raw : null;

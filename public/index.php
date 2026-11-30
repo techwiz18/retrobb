@@ -18,6 +18,7 @@ require_once $root . '/core/PostBody.php';
 require_once $root . '/core/HtmlRepair.php';
 require_once $root . '/core/Mentions.php';
 require_once $root . '/core/Import/Base.php';
+require_once $root . '/core/Import/Guard.php';
 require_once $root . '/core/Import/Phpbb.php';
 require_once $root . '/core/Import/Smf.php';
 require_once $root . '/core/View.php';
@@ -318,5 +319,10 @@ $r->get('#^/viewtopic\.php$#', function () {
 // same Host-distrust 301s, and unmatched plugin paths fall through to the
 // shared 404 below. Plugins register via Hooks::add_action('routes', ...).
 \RetroBB\Core\Hooks::do_action('routes', $r);
+
+// Board-wide closed state (#63): non-staff get the notice on every board
+// route, plugin routes included. Staff pass through; /login, /logout and the
+// installer stay reachable.
+\RetroBB\Core\Guard::boardClosed(Router::currentPath());
 
 $r->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', Router::currentPath());
