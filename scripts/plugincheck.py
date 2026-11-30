@@ -94,7 +94,7 @@ def table_exists(table):
                "AND table_name='%s'" % table) == '1'
 
 
-def write_plugin(folder, manifest, bootstrap, migrations=None):
+def write_plugin(folder, manifest, bootstrap, migrations=None, files=None):
     d = os.path.join(PLUGINS, folder)
     os.makedirs(d, exist_ok=True)
     if manifest is not None:
@@ -108,6 +108,11 @@ def write_plugin(folder, manifest, bootstrap, migrations=None):
         for name, sqltext in migrations.items():
             with open(os.path.join(d, 'migrations', name), 'w') as f:
                 f.write(sqltext)
+    for name, text in (files or {}).items():
+        path = os.path.join(d, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            f.write(text)
 
 
 def manifest(pid_name, ident=None, extra=''):
@@ -132,7 +137,9 @@ noid = 'zz28-noid-%d' % PID
 late = 'zz28-late-%d' % PID
 migr = 'zz28-migr-%d' % PID
 badmigr = 'zz28-badmigr-%d' % PID
-fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, noid, late, migr, badmigr]
+navp = 'zz28-nav-%d' % PID
+fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, noid, late, migr, badmigr,
+            navp]
 probe_table = 'zz28_probe_%d' % PID
 bad_table = 'zz28_bad_%d' % PID
 stage_marker = 'zz28-mark-stage-%d' % PID
@@ -286,6 +293,31 @@ try:
     check('a directory added after the backfill stages off', late_marker not in home and '[off]' in row)
     check('a late directory gets no state row', row_state(late) == '0\t-1', row_state(late))
 
+    # --- the optional core Home link must not displace a plugin's nav links --
+    write_plugin(navp, manifest(navp),
+                 "<?php declare(strict_types=1);\nuse RetroBB\\Core\\Hooks;\n"
+                 "Hooks::add_template_hook('nav_links', __DIR__ . '/views/a.php');\n"
+                 "Hooks::add_template_hook('nav_links', __DIR__ . '/views/b.php');\n",
+                 files={'views/a.php': "<?php echo ' <a id=\"zz28-nav-a\" href=\"/zz-nav-a\">A</a>';",
+                        'views/b.php': "<?php echo ' <a id=\"zz28-nav-b\" href=\"/zz-nav-b\">B</a>';"})
+    post(super_s, '/admin/plugins', '/admin/plugin/' + navp)
+
+    def nav_offsets(page):
+        anchor = page.find('Sitemap')
+        return [page.find('zz28-nav-a') - anchor, page.find('zz28-nav-b') - anchor]
+
+    plain = get(super_s, '/')[0]
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('homepage_url','https://example.org/portal') "
+        "ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)")
+    with_home = get(super_s, '/')[0]
+    sql("DELETE FROM settings WHERE `key`='homepage_url'")
+    check('plugin nav links keep their order and offset beside the Home link',
+          nav_offsets(plain) == nav_offsets(with_home)
+          and nav_offsets(with_home)[0] >= 0
+          and nav_offsets(with_home)[0] < nav_offsets(with_home)[1]
+          and 'https://example.org/portal">Home</a>' in with_home,
+          [nav_offsets(plain), nav_offsets(with_home)])
+
     # --- valid disabled plugins still get their migrations -------------------
     write_plugin(migr, manifest(migr), footer(migr_marker),
                  {'001_probe.sql': 'CREATE TABLE IF NOT EXISTS `%s` (id INT PRIMARY KEY);\n' % probe_table})
@@ -330,6 +362,7 @@ finally:
         os.remove(marker)
     sql('DROP TABLE IF EXISTS `%s`' % probe_table)
     sql('DROP TABLE IF EXISTS `%s`' % bad_table)
+    sql("DELETE FROM settings WHERE `key`='homepage_url'")
     # Restore the regime marker if a failed run short-circuited the backfill.
     migrate()
 

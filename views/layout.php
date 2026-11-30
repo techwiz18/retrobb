@@ -2,6 +2,9 @@
 $user = \RetroBB\Core\Auth::user();
 $skinClass = 'skin-' . skin() . ' theme-' . theme();
 $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
+// Optional external homepage (issue #61): coerced again at render so a bad
+// value written straight to the DB can never become a live link.
+$homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url', '')) ?? '';
 ?>
 <!doctype html>
 <html lang="en">
@@ -41,7 +44,7 @@ $title = $pageTitle ?? (board_name() . ' — ' . setting('board_tagline', ''));
       <?php \RetroBB\Core\Hooks::render_template_hook('userbox', ['user' => $user]); ?>
     </div>
   </div>
-  <nav class="navrow"><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
+  <nav class="navrow"><?php if ($homeNav !== ''): ?><a href="<?= e($homeNav) ?>">Home</a> · <?php endif; ?><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
     <?php if (\RetroBB\Core\Auth::isMod()): ?>
       · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount(); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
     <?php endif; ?>

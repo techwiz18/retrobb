@@ -23,7 +23,8 @@ tracks what's left. Known gaps:
   ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 - **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
   sub-forums and skip polls, attachments, PMs, bans, avatars, and permissions.
-  Don't run an import twice — re-running adds everything again.
+  Retries are safe: an import remembers what it already created, so re-running
+  a stopped or finished import skips those rows.
 - **Avatars** need the GD extension to resize; without it, uploads that exceed
   the size caps are rejected, not scaled.
 - **Back up first.** Upgrades are drop-in (migrations only add and never
