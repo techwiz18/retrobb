@@ -36,6 +36,14 @@ class Db
             // falls back to latin1 and every 4-byte character (all our
             // emoticon emoji) degrades to "?".
             $pdo->exec("SET NAMES 'utf8mb4'");
+            // Some hosts (cPanel MariaDB) default new tables to MyISAM, which
+            // ignores FOREIGN KEY and has no transactions. Pin InnoDB for this
+            // session so migrations create the engine the schema expects.
+            try {
+                $pdo->exec('SET SESSION default_storage_engine=InnoDB');
+            } catch (\PDOException $e) {
+                throw new \RuntimeException('RetroBB requires InnoDB, but this database server would not use it (' . $e->getMessage() . '). Ask your host to enable InnoDB (MySQL/MariaDB setting: default_storage_engine=InnoDB).');
+            }
         } catch (\PDOException $e) {
             throw new \RuntimeException('Database connection failed: ' . $e->getMessage());
         }

@@ -156,6 +156,29 @@ try:
                '-w', '/app', '--network', 'retrobb-net', 'retrobb-php', 'php', '-r', code)
         return r.stdout.strip()
 
+    # --- table engine (hosts that default to MyISAM) ---------------------
+    # MyISAM silently ignores FOREIGN KEY and has no transactions, so every
+    # table the installer builds must be InnoDB. core/Db.php pins the session
+    # engine because some hosts default to MyISAM, which is how a fresh
+    # install used to die on the first migration with a foreign key.
+    raw = sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B', DB,
+             '-e', 'SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES'
+                   ' WHERE TABLE_SCHEMA = DATABASE()').stdout
+    engines = dict(ln.split('\t') for ln in raw.splitlines() if '\t' in ln)
+    bad = sorted(t for t, e in engines.items() if (e or '').lower() != 'innodb')
+    check('installer creates only InnoDB tables', bool(engines) and not bad,
+          'not InnoDB: %s' % bad)
+    check('app connection defaults new tables to InnoDB',
+          php('require "core/Db.php"; echo \\RetroBB\\Core\\Db::pdo()'
+              '->query("SELECT @@SESSION.default_storage_engine")->fetchColumn();') == 'InnoDB')
+    probe = php('require "core/Db.php"; $p = \\RetroBB\\Core\\Db::pdo();'
+                ' $p->exec("DROP TABLE IF EXISTS engine_probe");'
+                ' $p->exec("CREATE TABLE engine_probe (id INT PRIMARY KEY)");'
+                " echo $p->query(\"SELECT ENGINE FROM information_schema.TABLES"
+                " WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='engine_probe'\")->fetchColumn();"
+                ' $p->exec("DROP TABLE engine_probe");')
+    check('a table created through the app factory is InnoDB', probe == 'InnoDB', probe)
+
     reg = php('require "core/Settings.php"; echo json_encode(\RetroBB\Core\Settings::defaults());')
     check('registry defaults are the fresh-board rows', reg and json.loads(reg) == EXPECTED, reg[:200])
     check('registry coerce clamps a per-page limit',

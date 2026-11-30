@@ -280,6 +280,20 @@ function try_db(array $values): array
         error_log('RetroBB installer DB connect failed: ' . $t->getMessage());
         return [false, 'Could not connect to MySQL with those details — check host, port, username and password.', null];
     }
+    // InnoDB is mandatory: MyISAM silently ignores FOREIGN KEY and has no
+    // transactions. Shared hosts often default to MyISAM, which would fail
+    // much later on the first migration that adds a foreign key.
+    try {
+        $support = strtoupper((string) $mysql->query(
+            "SELECT SUPPORT FROM information_schema.ENGINES WHERE ENGINE='InnoDB'"
+        )->fetchColumn());
+    } catch (Throwable $t) {
+        error_log('RetroBB installer InnoDB check failed: ' . $t->getMessage());
+        $support = '';
+    }
+    if (!in_array($support, ['YES', 'DEFAULT'], true)) {
+        return [false, 'This database server does not offer InnoDB, which RetroBB requires for foreign keys and transactions. Ask your host to enable InnoDB and set default_storage_engine=InnoDB (MariaDB/MySQL), then try again.', null];
+    }
     // Most shared hosts (cPanel etc.) require the database to exist
     // already with the user assigned to it — only try to create it
     // as a convenience, and fall back to just using it.

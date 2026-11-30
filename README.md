@@ -66,7 +66,8 @@ tracks what's left. Known gaps:
 ## 🚀 Install it (5 minutes)
 
 **You need:** any shared host or VPS with **PHP 8.1+** and **MySQL 8+**
-(or MariaDB 10.6+ — most hosts include one of these).
+(or MariaDB 10.11+), with **InnoDB required** — it is the only engine
+RetroBB supports, because the schema needs foreign keys and transactions.
 
 **Option A — shared hosting (e.g. cPanel):**
 1. Download the latest zip from the
