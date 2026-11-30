@@ -566,6 +566,27 @@ try:
               'move topic: %s landed in forum %d' % (who, move_dest[who]),
               int_sql("SELECT forum_id FROM topics WHERE id=%d" % move_topic['id']) == move_dest[who]))
 
+    # Bulk topic actions (#66): one request, one transaction. The confirm step
+    # renders for staff; only staff reach the POST, and the batch really runs.
+    bulk_each = {who: new_topic('member', 'zz13 bulk %s' % who)
+                 for who in ('mod', 'admin', 'super')}
+    bulk_get = new_topic('member', 'zz13 bulkget')
+    st, _loc, html = send('mod', '/mod/topics/bulk?action=lock&topic_ids[]=%d'
+                          % bulk_get['id'])
+    check('bulk confirm step renders for staff',
+          st == 200 and 'Confirm bulk lock' in html, '%s %s' % (st, html[:120]))
+    check('bulk confirm step names the topic', 'zz13 bulkget' in html)
+
+    def bulk_truth(who, _got):
+        check('bulk delete: %s hid its topic' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d AND deleted=1"
+                      % bulk_each[who]['id']) == 1)
+
+    drive('bulk topic action', 'staff', '/mod/topics/bulk',
+          lambda who: {'action': 'delete', 'topic_ids[]': bulk_each[who]['id'],
+                       'return': '/'},
+          truth=bulk_truth)
+
     split_post = {who: int_sql("SELECT id FROM posts WHERE topic_id=%d ORDER BY id DESC LIMIT 1"
                                % split[who]['id'])
                   for who in split}

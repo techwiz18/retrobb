@@ -5,8 +5,7 @@
 // Save draft) persists the content, so no warning after that.
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.querySelector('form[data-compose-guard]');
-  if (!form) return;
-  const fields = () => Array.from(form.querySelectorAll('input[name="to"], input[name="subject"], textarea[name="body"]'));
+  if (!form) return;  const fields = () => Array.from(form.querySelectorAll('input[name="to"], input[name="subject"], textarea[name="body"]'));
   const snapshot = () => fields().map((f) => f.value).join('\n');
   const initial = snapshot();
   let submitted = false;
@@ -300,4 +299,13 @@ document.addEventListener('keydown', (ev) => {
     ev.preventDefault();
     emojiMove(btn, ev.key);
   }
+});
+// Bulk moderation selection (#66): the header tick mirrors every topic
+// checkbox in the same form.
+document.addEventListener('change', (ev) => {
+  const all = ev.target.closest ? ev.target.closest('[data-bulk-all]') : null;
+  if (!all || !all.form) return;
+  all.form.querySelectorAll('input[name="topic_ids[]"]').forEach((b) => {
+    b.checked = all.checked;
+  });
 });

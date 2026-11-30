@@ -203,6 +203,8 @@ $r->post('#^/topic/(\d+)/(pinned|locked)$#', [\RetroBB\Controllers\TopicControll
   $r->post('#^/mod/report/(\d+)/delete-post$#', [\RetroBB\Controllers\ReportController::class, 'deletePost']);
   $r->post('#^/mod/report/(\d+)/warn-author$#', [\RetroBB\Controllers\ReportController::class, 'warnAuthor']);
   $r->get('#^/mod/bans$#', [\RetroBB\Controllers\ModController::class, 'bans']);
+  $r->get('#^/mod/topics/bulk$#', [\RetroBB\Controllers\ModController::class, 'bulkForm']);
+  $r->post('#^/mod/topics/bulk$#', [\RetroBB\Controllers\ModController::class, 'bulkSubmit']);
 $r->get('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerForm']);
 $r->post('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerSubmit']);
 $r->get('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginForm']);
