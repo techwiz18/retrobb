@@ -50,6 +50,11 @@
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
   screens but joins the flow above it on narrow ones.
+- Importer re-run guard (issue #62): every imported user, category, forum,
+  topic and post records its local id in the new `import_links` table, so a
+  retried or interrupted phpBB/SMF import skips rows it already created instead
+  of duplicating them, and the AdminCP import page now says retries are safe.
+  Run database updates after upgrading or the importer asks for them.
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and

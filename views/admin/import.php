@@ -10,7 +10,7 @@ $importToken = (string) ($token ?? ($_SESSION['import_token'] ?? ''));
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'import']); ?>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($stage === 'form'): ?>
-<p class="muted">Bring over users (passwords keep working), categories, forums, topics and posts from phpBB 3.x or SMF 2.x. Your existing board stays put — imports only add. Skipped: polls, attachments, PMs, bans, avatars, permissions. Don't run twice: re-running imports everything again.</p>
+<p class="muted">Bring over users (passwords keep working), categories, forums, topics and posts from phpBB 3.x or SMF 2.x. Your existing board stays put — imports only add. Skipped: polls, attachments, PMs, bans, avatars, permissions. Retries are safe: rows already imported are skipped, so a stopped or interrupted import can simply be run again.</p>
 <form method="post" action="<?= e(url('/admin/import/test')) ?>" class="form" style="max-width:560px">
 <?= \RetroBB\Core\Csrf::field() ?>
 <label>Source board<br><select name="source"><option value="phpbb">phpBB 3.x</option><option value="smf">SMF 2.x</option></select></label><br><br>

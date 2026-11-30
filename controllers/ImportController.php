@@ -6,6 +6,7 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
+use RetroBB\Core\Import\Guard as ImportGuard;
 use RetroBB\Core\PostBody;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -13,6 +14,8 @@ use RetroBB\Core\View;
 class ImportController
 {
     private const CHUNK = 500;
+
+    private ImportGuard $guard;
 
     /** @return \RetroBB\Core\Import\Base */
     private function reader(array $cfg, \PDO $src): object
@@ -71,14 +74,15 @@ class ImportController
         $_SESSION['import_cfg'] = $cfg;
         $_SESSION['import_token'] = bin2hex(random_bytes(16));
         $_SESSION['import_tally'] = ['users' => 0, 'forums' => 0, 'topics' => 0, 'posts' => 0, 'skipped' => 0];
-        // Imported logins need migration 011 on THIS board.
+        // Imported logins need migration 011 and the re-run guard needs 024.
         try {
-            $cols = Db::pdo()->query('SHOW COLUMNS FROM users LIKE \'auth_scheme\'')->fetchAll();
+            $ready = Db::pdo()->query('SHOW COLUMNS FROM users LIKE \'auth_scheme\'')->fetchAll()
+                && Db::pdo()->query('SHOW COLUMNS FROM import_links LIKE \'entity\'')->fetchAll();
         } catch (\Throwable) {
-            $cols = [];
+            $ready = false;
         }
-        if (!$cols) {
-            View::render('admin/import', ['stage' => 'form', 'error' => 'This board needs `php bin/migrate.php` first (user accounts lack the login columns).', 'pageTitle' => 'Import — AdminCP']);
+        if (!$ready) {
+            View::render('admin/import', ['stage' => 'form', 'error' => 'This board needs `php bin/migrate.php` first (it lacks the login or import tables).', 'pageTitle' => 'Import — AdminCP']);
             return;
         }
         View::render('admin/import', [
@@ -118,25 +122,21 @@ class ImportController
             View::render('admin/import', ['stage' => 'form', 'error' => $t->getMessage(), 'pageTitle' => 'Import — AdminCP']);
             return;
         }
+        $this->guard = new ImportGuard(ImportGuard::sourceKey($cfg));
         $next = function (string $s, int $o): array {
             return ['step' => $s, 'offset' => $o];
         };
         try {
             if ($step === 'users') {
                 if ($offset === 0) {
-                    $this->mapTable();
-                    // Fresh run: drop stale mappings from any aborted attempt.
-                    try {
-                        Db::pdo()->exec('TRUNCATE TABLE import_map');
-                    } catch (\Throwable) {
-                    }
                     $this->ensureGuest();
                 }
                 $rows = $reader->fetchUsers($offset, self::CHUNK);
+                $n = 0;
                 foreach ($rows as $r) {
-                    $this->importUser($r);
+                    $n += (int) $this->importUser($r);
                 }
-                $this->bump('users', count($rows));
+                $this->bump('users', $n);
                 $to = count($rows) === self::CHUNK
                     ? $next('users', $offset + self::CHUNK)
                     : $next('forums', 0);
@@ -146,37 +146,51 @@ class ImportController
             if ($step === 'forums') {
                 [$cats, $forums] = $reader->fetchStructure();
                 $catMap = [];
+                $n = 0;
                 foreach ($cats as $c) {
-                    Db::pdo()->prepare('INSERT INTO categories (title, sort) VALUES (?,0)')->execute([$c['title']]);
-                    $newId = (int) Db::pdo()->lastInsertId();
-                    $this->putMap('cat', $c['old_id'], $newId);
+                    $newId = $this->guard->local('category', $c['old_id']);
+                    if ($newId <= 0) {
+                        Db::pdo()->prepare('INSERT INTO categories (title, sort) VALUES (?,0)')->execute([$c['title']]);
+                        $newId = (int) Db::pdo()->lastInsertId();
+                        $this->guard->put('category', $c['old_id'], $newId);
+                        $n++;
+                    }
                     $catMap[$c['old_id']] = $newId;
                 }
                 if (!$catMap) {
                     // A board with forums but no categories still needs a home.
-                    Db::pdo()->prepare('INSERT INTO categories (title, sort) VALUES (?,0)')->execute(['Imported']);
-                    $fallbackCat = (int) Db::pdo()->lastInsertId();
+                    // Keyed as source category 0 so a re-run reuses it.
+                    $fallbackCat = $this->guard->local('category', 0);
+                    if ($fallbackCat <= 0) {
+                        Db::pdo()->prepare('INSERT INTO categories (title, sort) VALUES (?,0)')->execute(['Imported']);
+                        $fallbackCat = (int) Db::pdo()->lastInsertId();
+                        $this->guard->put('category', 0, $fallbackCat);
+                        $n++;
+                    }
                 } else {
                     $fallbackCat = (int) reset($catMap);
                 }
-                $n = 0;
                 foreach ($forums as $f) {
+                    if ($this->guard->local('forum', $f['old_id']) > 0) {
+                        continue;
+                    }
                     $catId = $catMap[$f['catkey']] ?? $fallbackCat;
                     Db::pdo()->prepare('INSERT INTO forums (category_id, name, slug, description, sort) VALUES (?,?,?,?,0)')
                         ->execute([$catId, $f['name'], Slug::make($f['name']), $f['desc']]);
-                    $this->putMap('forum', $f['old_id'], (int) Db::pdo()->lastInsertId());
+                    $this->guard->put('forum', $f['old_id'], (int) Db::pdo()->lastInsertId());
                     $n++;
                 }
-                $this->bump('forums', count($cats) + $n);
+                $this->bump('forums', $n);
                 $this->progress('forums', $next('topics', 0));
                 return;
             }
             if ($step === 'topics') {
                 $rows = $reader->fetchTopics($offset, self::CHUNK);
+                $n = 0;
                 foreach ($rows as $r) {
-                    $this->importTopic($r);
+                    $n += (int) $this->importTopic($r);
                 }
-                $this->bump('topics', count($rows));
+                $this->bump('topics', $n);
                 $to = count($rows) === self::CHUNK
                     ? $next('topics', $offset + self::CHUNK)
                     : $next('posts', 0);
@@ -185,10 +199,11 @@ class ImportController
             }
             if ($step === 'posts') {
                 $rows = $reader->fetchPosts($offset, self::CHUNK);
+                $n = 0;
                 foreach ($rows as $r) {
-                    $this->importPost($r);
+                    $n += (int) $this->importPost($r);
                 }
-                $this->bump('posts', count($rows));
+                $this->bump('posts', $n);
                 $to = count($rows) === self::CHUNK
                     ? $next('posts', $offset + self::CHUNK)
                     : $next('recount', 0);
@@ -208,10 +223,6 @@ class ImportController
                 \RetroBB\Models\Topic::recountForum((int) $f['id']);
             }
             $tally = $_SESSION['import_tally'] ?? [];
-            try {
-                Db::pdo()->exec('DROP TABLE IF EXISTS import_map');
-            } catch (\Throwable) {
-            }
             $source = $cfg['source'];
             unset($_SESSION['import_cfg'], $_SESSION['import_token'], $_SESSION['import_tally']);
             \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'import', 'board', 0, $source . ' import finished');
@@ -235,29 +246,6 @@ class ImportController
             'token' => $_SESSION['import_token'] ?? '',
             'pageTitle' => 'Import — AdminCP',
         ]);
-    }
-
-    private function mapTable(): void
-    {
-        Db::pdo()->exec('CREATE TABLE IF NOT EXISTS import_map (kind VARCHAR(20) NOT NULL, old_id INT NOT NULL, new_id INT NOT NULL, PRIMARY KEY (kind, old_id))');
-    }
-
-    private function putMap(string $kind, int $old, int $new): void
-    {
-        Db::pdo()->prepare('INSERT INTO import_map (kind, old_id, new_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE new_id=VALUES(new_id)')
-            ->execute([$kind, $old, $new]);
-    }
-
-    private function getMap(string $kind, int $old): int
-    {
-        try {
-            $st = Db::pdo()->prepare('SELECT new_id FROM import_map WHERE kind=? AND old_id=?');
-            $st->execute([$kind, $old]);
-            $row = $st->fetch();
-            return $row ? (int) $row['new_id'] : 0;
-        } catch (\Throwable) {
-            return 0;
-        }
     }
 
     private function guestId(): int
@@ -311,23 +299,32 @@ class ImportController
         return ['imported-user-' . $oldId, 'imported-' . $oldId . '@example.invalid'];
     }
 
-    private function importUser(array $r): void
+    /** @return bool true when this run created the account. */
+    private function importUser(array $r): bool
     {
+        if ($this->guard->local('user', (int) $r['old_id']) > 0) {
+            return false;
+        }
         [$name, $email] = $this->uniqueUser($r['username'], $r['email'], $r['old_id']);
         Db::pdo()->prepare(
             "INSERT INTO users (username, email, password_hash, auth_scheme, passwd_salt, user_group, posts_count, created_at) VALUES (?,?,?,?,?,?,?,?)"
         )->execute([$name, $email, $r['passhash'], $r['scheme'], $r['salt'], $r['group'], $r['posts'], $r['created']]);
-        $this->putMap('user', $r['old_id'], (int) Db::pdo()->lastInsertId());
+        $this->guard->put('user', (int) $r['old_id'], (int) Db::pdo()->lastInsertId());
+        return true;
     }
 
-    private function importTopic(array $r): void
+    /** @return bool true when this run created the topic. */
+    private function importTopic(array $r): bool
     {
-        $forumId = $this->getMap('forum', $r['forumkey']);
+        if ($this->guard->local('topic', (int) $r['old_id']) > 0) {
+            return false;
+        }
+        $forumId = $this->guard->local('forum', (int) $r['forumkey']);
         if ($forumId <= 0) {
             $this->bump('skipped', 1);
-            return;
+            return false;
         }
-        $starter = $this->getMap('user', $r['starter_old']);
+        $starter = $this->guard->local('user', (int) $r['starter_old']);
         if ($starter <= 0) {
             $starter = $this->guestId();
         }
@@ -335,22 +332,29 @@ class ImportController
         Db::pdo()->prepare(
             'INSERT INTO topics (forum_id, user_id, title, slug, pinned, locked, views, posts_count, created_at, last_post_at, last_post_user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)'
         )->execute([$forumId, $starter, $title, Slug::make($title), $r['pinned'], $r['locked'], $r['views'], 0, $r['created'], $r['created'], $starter]);
-        $this->putMap('topic', $r['old_id'], (int) Db::pdo()->lastInsertId());
+        $this->guard->put('topic', (int) $r['old_id'], (int) Db::pdo()->lastInsertId());
+        return true;
     }
 
-    private function importPost(array $r): void
+    /** @return bool true when this run created the post. */
+    private function importPost(array $r): bool
     {
-        $topicId = $this->getMap('topic', $r['topickey']);
+        if ($this->guard->local('post', (int) $r['old_id']) > 0) {
+            return false;
+        }
+        $topicId = $this->guard->local('topic', (int) $r['topickey']);
         if ($topicId <= 0) {
             $this->bump('skipped', 1);
-            return;
+            return false;
         }
-        $author = $this->getMap('user', $r['author_old']);
+        $author = $this->guard->local('user', (int) $r['author_old']);
         if ($author <= 0) {
             $author = $this->guestId();
         }
-        PostBody::insert($topicId, $author, $r['body'], $r['created']);
+        $postId = PostBody::insert($topicId, $author, $r['body'], $r['created']);
+        $this->guard->put('post', (int) $r['old_id'], $postId);
         Db::pdo()->prepare('UPDATE users SET posts_count=posts_count+1 WHERE id=?')->execute([$author]);
+        return true;
     }
 
     private function bump(string $key, int $n): void

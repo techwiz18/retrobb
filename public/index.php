@@ -18,6 +18,7 @@ require_once $root . '/core/PostBody.php';
 require_once $root . '/core/HtmlRepair.php';
 require_once $root . '/core/Mentions.php';
 require_once $root . '/core/Import/Base.php';
+require_once $root . '/core/Import/Guard.php';
 require_once $root . '/core/Import/Phpbb.php';
 require_once $root . '/core/Import/Smf.php';
 require_once $root . '/core/View.php';
