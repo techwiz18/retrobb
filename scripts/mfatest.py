@@ -73,6 +73,7 @@ PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
                SHARED_PROBE, APPKEY_ADMIN]
 BANNER = 'Two-step verification is required for staff'
+BANNER_EVERYONE = 'Two-step verification is required for every account'
 PASSKEY_ERROR = 'could not be added'
 NEUTRAL_MFA = "Two-step verification isn't available on this board yet."
 
@@ -200,6 +201,10 @@ def cleanup():
         " AND (m.detail IN (%s) OR u.username IN (%s))" % (names, names))
     sql("DELETE r FROM password_resets r LEFT JOIN users u ON u.id=r.user_id"
         " WHERE u.username IN (%s)" % names)
+    # Ticket #81 posting fixtures: marker rows the user-row delete does not
+    # cascade (topics and posts carry no user FK).
+    sql("DELETE FROM topics WHERE title LIKE 'MFA81 %'")
+    sql("DELETE FROM posts WHERE body_bbcode LIKE 'MFA81 %'")
     for user in PROBE_USERS:
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % user)
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % user)
@@ -970,6 +975,8 @@ try:
           status == 200 and 'name="mfa_policy"' in page, status)
     check('the policy page shows the default off',
           re.search(r'<option value="off" selected>', page) is not None)
+    check('the policy select offers an everyone option (ticket #81)',
+          'value="everyone"' in page and 'Required for everyone' in page, page[:160])
 
     status, loc, _ = post_noredirect(admin, '/admin/settings',
                                      {'csrf': csrf(page), 'return': 'security',
@@ -1027,6 +1034,16 @@ try:
     check('the policy page stores all-staff enforcement',
           status == 302 and policy() == 'staff', policy())
 
+    # Ticket #81: the same writer accepts the new enum value; straight back
+    # to staff so the mod checks below keep their meaning.
+    status, loc, _ = post_noredirect(probe_admin, '/admin/settings',
+                                     {'csrf': csrf(page), 'return': 'security',
+                                      'mfa_policy': 'everyone'})
+    check('the policy page stores the everyone value',
+          status == 302 and loc.endswith('/admin/security?saved=1')
+          and policy() == 'everyone', '%s / %s' % (loc, policy()))
+    set_policy('staff')
+
     # Staff policy: mods are now covered too.
     mod_sess = make_user(MOD_PROBE, 'mod')
     status, _, home = get_noredirect(mod_sess, '/')
@@ -1060,6 +1077,107 @@ try:
     status, _, dash = get_noredirect(admin, '/admin')
     check('off: the unenrolled admin reaches the AdminCP again',
           status == 200 and 'Dashboard' in dash, status)
+
+    # --- the everyone policy: members owe enrollment too (ticket #81) -----
+    # The posting gate sits behind the verified gate (Guard::requireVerified),
+    # so the probe becomes an established member first: verified, like the
+    # members a real rollout concerns. The session is minted before the policy
+    # exists, so this is an existing member mid-session. Flood control is
+    # relaxed for the two real posts and restored after (deltest pattern).
+    flood_prev = sql("SELECT `value` FROM settings WHERE `key`='flood_seconds'")
+    sql("UPDATE settings SET `value`='0' WHERE `key`='flood_seconds'")
+    sql("UPDATE users SET email_verified=1 WHERE username='%s'" % MEMBER_PROBE)
+    member_sess, _, _ = sign_in(MEMBER_PROBE)
+    home = get(member_sess, '/')[2]
+    fm = re.search(r'/forum/([a-z0-9\-]+)\.f(\d+)', home)
+    fhtml = get(member_sess, '/forum/%s.f%s' % (fm.group(1), fm.group(2)))[2]
+    tm = re.search(r'/topic/([a-z0-9\-]+)\.t(\d+)', fhtml)
+    topic_path = '/topic/%s.t%s' % (tm.group(1), tm.group(2))
+
+    set_policy('everyone')
+    status, _, home = get_noredirect(member_sess, '/')
+    check('a member signed in before the policy keeps browsing',
+          status == 200 and 'Log out' in home, status)
+    check('an unenrolled member sees the everyone banner', BANNER_EVERYONE in home)
+    check('the staff banner copy is not shown to a member', BANNER not in home)
+
+    fresh_member, url, page = sign_in(MEMBER_PROBE)
+    check('an unenrolled member is sent to enrollment at sign-in',
+          url.endswith('/settings/security') and 'Add authenticator app' in page, url)
+
+    # Posting is the member surface the policy gates. Every refusal is the
+    # staff-style prompt to /settings/security and stores nothing.
+    nform = get(member_sess, '/new-topic/%s' % fm.group(2))[2]
+    status, loc, _ = post_noredirect(member_sess, '/new-topic/%s' % fm.group(2),
+                                     {'csrf': csrf(nform), 'title': 'MFA81 BLOCKED TOPIC',
+                                      'body': 'MFA81 blocked body'})
+    check('an unenrolled member cannot start a topic',
+          status == 302 and loc.endswith('/settings/security'), '%s %s' % (status, loc))
+    check('the blocked new-topic stores nothing',
+          sql("SELECT COUNT(*) FROM topics WHERE title='MFA81 BLOCKED TOPIC'") == '0')
+
+    tform = get(member_sess, topic_path)[2]
+    status, loc, _ = post_noredirect(member_sess, topic_path + '/reply',
+                                     {'csrf': csrf(tform), 'body': 'MFA81 BLOCKED REPLY'})
+    check('an unenrolled member cannot reply',
+          status == 302 and loc.endswith('/settings/security'), '%s %s' % (status, loc))
+    check('the blocked reply stores nothing',
+          sql("SELECT COUNT(*) FROM posts WHERE body_bbcode='MFA81 BLOCKED REPLY'") == '0')
+
+    pform = get(member_sess, '/pm/new')[2]
+    status, loc, _ = post_noredirect(member_sess, '/pm/new',
+                                     {'csrf': csrf(pform), 'to': 'admin',
+                                      'subject': 'MFA81 PM', 'body': 'MFA81 blocked pm body'})
+    check('an unenrolled member cannot send a PM',
+          status == 302 and loc.endswith('/settings/security'), '%s %s' % (status, loc))
+    check('the blocked PM stores nothing',
+          sql("SELECT COUNT(*) FROM pms WHERE subject='MFA81 PM'") == '0')
+
+    # Turning the policy off restores normal access with no data change: the
+    # same member, still unenrolled, posts straight away.
+    set_policy('off')
+    status, _, home = get_noredirect(member_sess, '/')
+    check('the banner is absent once the policy is off', BANNER_EVERYONE not in home)
+    nform = get(member_sess, '/new-topic/%s' % fm.group(2))[2]
+    post_url, _ = post(member_sess, '/new-topic/%s' % fm.group(2),
+                       {'csrf': csrf(nform), 'title': 'MFA81 AFTER OFF',
+                        'body': 'MFA81 after off body'})
+    check('policy off: the unenrolled member posts again',
+          '/topic/' in post_url
+          and sql("SELECT COUNT(*) FROM topics WHERE title='MFA81 AFTER OFF'") == '1',
+          post_url)
+    check('the policy flip enrolled nobody by force',
+          count_for(MEMBER_PROBE, 'mfa_credentials') == '0'
+          and count_for(MEMBER_PROBE, 'mfa_recovery_codes') == '0')
+
+    # Back under the policy: enrollment releases posting. The grace behaviour
+    # is the staff model — a prompt, never an eviction.
+    set_policy('everyone')
+    secret_mem, _ = enroll(member_sess)
+    confirm(member_sess, totp(secret_mem))
+    check('the member enrolls a credential',
+          count_for(MEMBER_PROBE, 'mfa_credentials') == '1')
+    check('the first enrollment mints the ten recovery codes',
+          count_for(MEMBER_PROBE, 'mfa_recovery_codes') == '10')
+    status, _, home = get_noredirect(member_sess, '/')
+    check('the banner is absent once the member is enrolled',
+          BANNER_EVERYONE not in home)
+
+    tform = get(member_sess, topic_path)[2]
+    status, loc, _ = post_noredirect(member_sess, topic_path + '/reply',
+                                     {'csrf': csrf(tform), 'body': 'MFA81 ENROLLED REPLY'})
+    check('an enrolled member can reply under the policy',
+          status == 302 and loc.endswith(topic_path + '#reply'), loc)
+    check('the enrolled reply is stored',
+          sql("SELECT COUNT(*) FROM posts WHERE body_bbcode='MFA81 ENROLLED REPLY'") == '1')
+
+    set_policy('off')
+    if flood_prev not in ('', 'NULL'):
+        sql("UPDATE settings SET `value`='%s' WHERE `key`='flood_seconds'" % flood_prev)
+    # Return the probe to the unenrolled state later sections assume: the
+    # shared-browser section signs in with this password-only account.
+    sql("DELETE FROM mfa_credentials WHERE user_id=%s" % uid(MEMBER_PROBE))
+    sql("DELETE FROM mfa_recovery_codes WHERE user_id=%s" % uid(MEMBER_PROBE))
 
     # --- super-admin MFA reset with modlog (ticket #56) --------------------
     set_policy('off')

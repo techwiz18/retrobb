@@ -254,11 +254,13 @@ class AuthController
         if (!empty($_POST['remember'])) {
             \RetroBB\Models\RememberToken::issue((int) $user['id']);
         }
-        // Staff under an MFA policy who have not enrolled land on enrollment,
-        // not the board: the surfaces themselves enforce it on every request.
+        // A policy subject who has not enrolled lands on enrollment, not the
+        // board: the surfaces themselves enforce it on every request.
         if (Mfa::enrollmentRequired($user)) {
             Guard::flashThenReturn('/settings/security',
-                'Two-step verification is required for staff. Add an authenticator app to continue.');
+                Mfa::policy() === 'everyone'
+                    ? 'Two-step verification is required for every account. Add an authenticator app to continue.'
+                    : 'Two-step verification is required for staff. Add an authenticator app to continue.');
         }
         redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
     }

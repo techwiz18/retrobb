@@ -20,7 +20,7 @@
 <p class="muted" style="max-width:560px">The key is not rotated from here: changing it would make every enrolled authenticator app stop working.</p>
 <?php endif; ?>
 <div class="maintitle">Two-step verification</div>
-<p class="muted" style="max-width:560px">Staff under this policy who have not enrolled an authenticator app are sent to their security page and kept off staff pages until they do.</p>
+<p class="muted" style="max-width:560px">Accounts this policy names who have not enrolled are sent to their security page and kept off staff pages — and, under everyone, unable to post — until they do.</p>
 <form method="post" action="<?= e(url('/admin/settings')) ?>" class="form" style="max-width:560px">
 <?= \RetroBB\Core\Csrf::field() ?>
 <input type="hidden" name="return" value="security">
@@ -28,6 +28,7 @@
 <option value="off" <?= $pol === 'off' ? 'selected' : '' ?>>Optional for everyone</option>
 <option value="admins" <?= $pol === 'admins' ? 'selected' : '' ?>>Required for administrators</option>
 <option value="staff" <?= $pol === 'staff' ? 'selected' : '' ?>>Required for all staff</option>
+<option value="everyone" <?= $pol === 'everyone' ? 'selected' : '' ?>>Required for everyone</option>
 </select></label><br><br>
 <button class="btn" type="submit">Save</button>
 </form>

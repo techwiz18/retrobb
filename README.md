@@ -52,7 +52,7 @@ tracks what's left. Known gaps:
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
 - Two-step verification (MFA): authenticator apps (enrollment shows a QR
   code) with recovery codes, optional passkeys, and an opt-in enforcement
-  policy for staff — see
+  policy for staff or the whole board — see
   [docs/ops/mfa.md](docs/ops/mfa.md)
 - Registration spam protection: invisible honeypot, built-in human check,
   or plug in Cloudflare Turnstile / hCaptcha / reCAPTCHA
@@ -149,10 +149,11 @@ factor; passkeys are a second factor, not passwordless sign-in.
 - **Passkeys** need HTTPS or localhost as the **Board URL** (AdminCP →
   Settings). On a plain-HTTP board the Security page says so and authenticator
   apps keep working.
-- **Staff enforcement** is off by default. AdminCP → **Security** (super
-  admins) can require MFA for administrators or for all staff. An unenrolled
-  staffer is sent to their security page, kept off staff pages until they
-  enroll, and sees a reminder banner everywhere.
+- **Enforcement** is off by default. AdminCP → **Security** (super
+  admins) can require MFA for administrators, for all staff, or for every
+  account. An unenrolled account the policy names is sent to its security
+  page, kept off staff pages (staff policies) or unable to post
+  (`everyone`) until it enrolls, and sees a reminder banner everywhere.
 - **Lost device?** Use a recovery code. With none left, a super admin uses
   **Reset MFA** in AdminCP → Users — logged in the mod log and never against
   their own account. A password reset never clears MFA.

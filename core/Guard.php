@@ -49,16 +49,18 @@ final class Guard
     }
 
     /**
-     * Posting needs a confirmed address (ticket #60). Refuse to the verify page,
-     * which says what to do and offers a fresh link.
+     * Posting needs a confirmed address (ticket #60), then an enrolled factor
+     * when the MFA policy names the account (ticket #81). Refuse to the
+     * verify page, which says what to do and offers a fresh link; a policy
+     * subject is sent to enrollment instead.
      */
     public static function requireVerified(): void
     {
-        if (Auth::isVerified()) {
-            return;
+        if (!Auth::isVerified()) {
+            self::flashThenReturn('/verify-email',
+                'Verify your email address before posting. Request a new link below.');
         }
-        self::flashThenReturn('/verify-email',
-            'Verify your email address before posting. Request a new link below.');
+        self::requireEnrollment();
     }
 
     /** Require staff (moderator or administrator). */
@@ -89,9 +91,10 @@ final class Guard
     }
 
     /**
-     * Staff under an MFA policy who have not enrolled are sent to enrollment,
-     * not refused: the role check already passed, so this is a prompt (spec
-     * #49). With the policy off it is a no-op for everyone.
+     * An account an MFA policy names that has not enrolled is sent to
+     * enrollment, not refused: the caller already admitted the visitor (the
+     * role or posting gate), so this is a prompt (spec #49, ticket #81). With
+     * the policy off it is a no-op for everyone.
      */
     private static function requireEnrollment(): void
     {
