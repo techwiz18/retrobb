@@ -9,6 +9,10 @@
 <label>Board name<br><input name="board_name" value="<?= e($map['board_name'] ?? 'RetroBB') ?>" style="width:100%"></label><br><br>
 <label>Board URL (canonical address, optional)<br><input name="board_url" value="<?= e($map['board_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
 <label>Homepage link (optional, absolute URL shown as Home in the nav)<br><input name="homepage_url" value="<?= e($map['homepage_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
+<?php $closedMsg = $map['board_closed_message'] ?? \RetroBB\Core\Settings::DEFS['board_closed_message']['default']; ?>
+<label><input type="checkbox" name="board_closed" value="1"<?= ($map['board_closed'] ?? '0') === '1' ? ' checked' : '' ?>> Close the board to non-staff</label><br>
+<label>Closed message<br><textarea name="board_closed_message" rows="3" style="width:100%"><?= e($closedMsg) ?></textarea></label><br>
+<small class="muted">Staff can still browse and post; sign-in stays open so they can reopen the board.</small><br><br>
 <label>Flood control (seconds between posts and PMs, 0 = off)<br><input type="number" name="flood_seconds" min="0" value="<?= e($map['flood_seconds'] ?? '30') ?>" style="width:120px"></label><br><br>
 <label>Edit window (minutes, 0 = no limit)<br><input type="number" name="edit_window_mins" min="0" value="<?= e($map['edit_window_mins'] ?? '30') ?>" style="width:120px"></label><br><br>
 <label>Delete window (own posts, minutes, 0 = no limit)<br><input type="number" name="delete_window_mins" min="0" value="<?= e($map['delete_window_mins'] ?? '30') ?>" style="width:120px"></label><br><br>

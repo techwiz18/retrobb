@@ -335,22 +335,33 @@ class MaintenanceAdminController
         }
         $pdo = Db::pdo();
         $upsert = $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)');
-        foreach (array_keys(Settings::forPage($page)) as $k) {
-            if (!isset($_POST[$k])) {
+        $wasClosed = setting('board_closed', '0') === '1';
+        $written = [];
+        foreach (Settings::forPage($page) as $k => $def) {
+            if (!empty($def['bool'])) {
+                // An unticked checkbox is absent from the POST.
+                $v = isset($_POST[$k]) ? '1' : '0';
+            } elseif (!isset($_POST[$k])) {
                 continue;
-            }
-            $v = Settings::coerce($k, (string) $_POST[$k]);
-            if ($v === null) {
-                $messages = [
-                    'board_url' => 'Board URL was not saved — use a full address like https://example.com (path must match the install subpath, if any).',
-                    'homepage_url' => 'Homepage link was not saved — use a full address like https://example.com.',
-                ];
-                if (isset($messages[$k])) {
-                    $_SESSION['flash_error'] = $messages[$k];
+            } else {
+                $v = Settings::coerce($k, (string) $_POST[$k]);
+                if ($v === null) {
+                    $messages = [
+                        'board_url' => 'Board URL was not saved — use a full address like https://example.com (path must match the install subpath, if any).',
+                        'homepage_url' => 'Homepage link was not saved — use a full address like https://example.com.',
+                    ];
+                    if (isset($messages[$k])) {
+                        $_SESSION['flash_error'] = $messages[$k];
+                    }
+                    continue;
                 }
-                continue;
             }
             $upsert->execute([$k, $v]);
+            $written[$k] = $v;
+        }
+        if (isset($written['board_closed']) && ($written['board_closed'] === '1') !== $wasClosed) {
+            \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'board_closed', 'board', 0,
+                $written['board_closed'] === '1' ? 'board closed to non-staff' : 'board reopened to everyone');
         }
         redirect($this->settingsReturn());
     }

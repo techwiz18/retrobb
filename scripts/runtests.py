@@ -38,6 +38,7 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 # network it prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
 SUITES = [
     'smoke',
+    'maintenancetest',
     'hygienecheck',
     'vulntest',
     'supertest',

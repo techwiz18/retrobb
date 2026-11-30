@@ -115,6 +115,38 @@ final class Guard
     }
 
     /**
+     * Board-wide closed state (#63): every board route renders the notice for
+     * non-staff. Staff keep working, and the sign-in/logout paths stay open so
+     * a staff member can reach AdminCP and reopen the board.
+     */
+    public static function boardClosed(string $path = ''): void
+    {
+        if (setting('board_closed', '0') !== '1' || Auth::isMod()) {
+            return;
+        }
+        $path = $path !== '' ? $path : Router::currentPath();
+        $bare = Router::stripBase($path) ?? $path;
+        foreach ([$path, $bare] as $open) {
+            if (in_array($open, ['/login', '/login/mfa', '/logout'], true)) {
+                return;
+            }
+        }
+        self::maintenance();
+    }
+
+    /** The board is closed: the notice page, 503, and a Retry-After hint. */
+    public static function maintenance(): never
+    {
+        http_response_code(503);
+        header('Retry-After: 300');
+        View::render('errors/503', [
+            'pageTitle' => 'Board closed — ' . board_name(),
+            'message' => setting('board_closed_message', Settings::DEFS['board_closed_message']['default']),
+        ]);
+        exit;
+    }
+
+    /**
      * Enforce the posted form token. On failure, render a normal page that
      * repeats the submitted fields behind a fresh token so the visitor can
      * retry; the action itself never runs. $cancel is where "Cancel" goes.

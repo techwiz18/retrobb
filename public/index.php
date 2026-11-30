@@ -317,4 +317,9 @@ $r->get('#^/viewtopic\.php$#', function () {
 // shared 404 below. Plugins register via Hooks::add_action('routes', ...).
 \RetroBB\Core\Hooks::do_action('routes', $r);
 
+// Board-wide closed state (#63): non-staff get the notice on every board
+// route, plugin routes included. Staff pass through; /login, /logout and the
+// installer stay reachable.
+\RetroBB\Core\Guard::boardClosed(Router::currentPath());
+
 $r->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', Router::currentPath());

@@ -50,6 +50,12 @@
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
   screens but joins the flow above it on narrow ones.
+- Board-wide closed state (issue #63): a super admin can close the board from
+  AdminCP Settings with a configurable notice (CSRF-guarded, modlogged).
+  Non-staff get the notice with HTTP 503 and `Retry-After` on every board
+  route, while moderators and administrators browse and post normally.
+  Sign-in, sign-out, the installer and static assets stay reachable, and
+  reopening applies on the next request.
 - Optional homepage link (issue #61): AdminCP Settings takes an absolute
   http(s) URL that adds one Home entry to the main nav on every skin; blank
   shows nothing, and relative, `javascript:` or malformed values are refused
