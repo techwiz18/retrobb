@@ -3,4 +3,4 @@
 -- a pre-nesting board needs no backfill. Depth (max 3) and cycles are enforced
 -- by the model, not the schema.
 ALTER TABLE forums ADD COLUMN parent_id INT NULL;
-CREATE INDEX idx_forums_parent ON forums (parent_id)
+CREATE INDEX idx_forums_parent ON forums (parent_id);

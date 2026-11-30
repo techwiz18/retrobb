@@ -5,7 +5,8 @@
 // Save draft) persists the content, so no warning after that.
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.querySelector('form[data-compose-guard]');
-  if (!form) return;  const fields = () => Array.from(form.querySelectorAll('input[name="to"], input[name="subject"], textarea[name="body"]'));
+  if (!form) return;
+  const fields = () => Array.from(form.querySelectorAll('input[name="to"], input[name="subject"], textarea[name="body"]'));
   const snapshot = () => fields().map((f) => f.value).join('\n');
   const initial = snapshot();
   let submitted = false;
