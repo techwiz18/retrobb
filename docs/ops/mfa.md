@@ -101,6 +101,17 @@ throttle.
   challenge. Codes work once, ignore case and separators, and count as a valid
   factor proof for step-up.
 - **Lost device, no codes:** ask a super admin for an MFA reset (below).
+- **A member who loses every factor** (no device, no recovery codes) has no
+  self-service path, by design: the password-reset flow never touches MFA
+  (ADR-0001), so a hijacked email inbox cannot strip the second factor. The
+  support path is a super admin MFA reset — **AdminCP → Users → Reset MFA** —
+  which clears every factor and signs the member out everywhere. The member
+  then signs in with the password alone and enrolls a fresh authenticator
+  app; the first enrollment mints a new recovery-code set, shown exactly
+  once. Under the `everyone` policy the member cannot post again until that
+  re-enrollment, so after a reset tell the member to enroll straight away.
+  A member who still holds one recovery code needs no help at all: codes
+  work at the sign-in challenge.
 - **Password reset never clears MFA** (ADR-0001,
   `docs/adr/0001-password-reset-does-not-clear-mfa.md`). Resetting a password
   changes the password only; it does not remove, disable or bypass MFA, and the
@@ -113,7 +124,7 @@ throttle.
   Nobody can perform an MFA reset for you, and losing every factor plus the
   recovery codes has no unattended recovery path.
 
-## Staff enforcement
+## Enforcement
 
 AdminCP → **Security** (super admins) sets **Two-step verification**:
 
@@ -121,13 +132,24 @@ AdminCP → **Security** (super admins) sets **Two-step verification**:
   anyone out.
 - `admins` — required for administrators.
 - `staff` — required for all staff (moderators and administrators).
+- `everyone` — required for every account, staff and members alike (ticket
+  #81).
 
-The policy is evaluated at sign-in and again on every staff surface. An
-unenrolled staffer who signs in is sent to `/settings/security` with a prompt
-rather than refused or logged out, is kept off ModCP and AdminCP routes until
-they enroll, and sees a reminder banner on every page. Enrollment is account-wide:
-once a credential exists, every later sign-in for that account goes through the
-challenge. With the policy off it is a no-op for everyone.
+The policy is evaluated at sign-in and again on every gated surface. An
+unenrolled account the policy names that signs in is sent to
+`/settings/security` with a prompt rather than refused or logged out, and
+sees a reminder banner on every page. Staff are kept off ModCP and AdminCP
+routes until they enroll. Under `everyone` the member-facing gate is
+posting: new topics, replies and private messages redirect to
+`/settings/security` until the account enrolls — the same posting gate that
+already required a verified address (ticket #60), so browsing, reading and
+profile changes are untouched. No session is ever broken: a member signed in
+before the policy was raised keeps browsing with the banner, and turning the
+policy off restores normal access immediately with no data change. There is
+no dated grace window — the prompt is the staff model, immediate and
+stateless, so nothing tracks a per-board deadline. Enrollment is account-wide:
+once a credential exists, every later sign-in for that account goes through
+the challenge. With the policy off it is a no-op for everyone.
 
 Entering AdminCP → Security, and saving it through `/admin/settings` with
 `return=security`, requires a recent factor proof when the super admin has a
@@ -175,7 +197,7 @@ factor), and requires a recent factor proof. It clears every credential and
 recovery code in one transaction and bumps the account's `mfa_epoch`, so every
 session minted before the reset is signed out on its next request — a stolen
 cookie cannot survive the reset and enroll its own factor. The account returns
-to the unenrolled state, so any staff enforcement applies to it again
+to the unenrolled state, so any enforcement policy applies to it again
 immediately. Every reset is written to the mod log as `mfa_reset`, naming the
 actor and the target username, and appears on AdminCP → Mod log.
 

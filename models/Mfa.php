@@ -49,26 +49,30 @@ final class Mfa
         }
     }
 
-    /** The board's staff policy: off, admins or staff (ticket #55). */
+    /** The board's policy: off, admins, staff or everyone (tickets #55/#81). */
     public static function policy(): string
     {
         $p = setting('mfa_policy', 'off');
-        return in_array($p, ['admins', 'staff'], true) ? $p : 'off';
+        return in_array($p, ['admins', 'staff', 'everyone'], true) ? $p : 'off';
     }
 
-    /** Groups that owe enrollment under the current policy (ticket #55). */
+    /** Groups that owe enrollment under the current policy (tickets #55/#81). */
     private static function requiredGroups(): array
     {
         return match (self::policy()) {
             'staff' => ['mod', 'admin'],
             'admins' => ['admin'],
+            // No group table exists: member, mod and admin are every real
+            // user_group value, so the set form still holds under everyone.
+            'everyone' => ['member', 'mod', 'admin'],
             default => [],
         };
     }
 
     /**
-     * Whether this account owes enrollment before using staff surfaces: the
-     * policy names its group and it holds no factor yet. Pass the signed-in
+     * Whether this account owes enrollment before using gated surfaces (staff
+     * pages; posting under the everyone policy): the policy names who it
+     * applies to and the account holds no factor yet. Pass the signed-in
      * user from Auth::user(). A reset drops the credential, so the next
      * request is unenrolled again with no extra state to maintain.
      */

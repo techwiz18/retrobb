@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 ### Added
+- MFA policy `everyone` (issue #81): **AdminCP → Security** gains a fourth
+  two-step verification policy, **Required for everyone**, extending the
+  existing prompt-based enforcement from staff to every account. A member
+  the policy names who has not enrolled is sent to `/settings/security` at
+  sign-in, sees the reminder banner while browsing (no session is ever
+  broken mid-browse), and cannot start topics, reply or send private
+  messages until they enroll — the posting gate that already required a
+  verified address (issue #60), reused as-is, so browsing, reading and
+  profile changes are untouched and a first enrollment still mints the ten
+  recovery codes. There is no dated grace window: the prompt is the staff
+  model, immediate and stateless, and turning the policy off restores
+  normal access instantly with no data change. `docs/ops/mfa.md` documents
+  the policy and the support path (super-admin MFA reset) for a member who
+  loses every factor.
 - Mass moderation (issue #66): staff get checkbox selection on a forum's topic
   list (with select-all-on-page) and a confirm step at `GET /mod/topics/bulk`.
   Confirming applies one action — move, delete, lock, unlock, pin or unpin —
