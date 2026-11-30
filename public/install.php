@@ -322,6 +322,29 @@ function try_db(array $values): array
     return [true, null, $mysql];
 }
 
+/**
+ * Board URL suggested on the board step: the address this install is being
+ * completed at. Only a bare hostname is used — an IP, localhost, a port or
+ * anything else is skipped so the field stays empty rather than wrong. Seeds
+ * the form value only; nothing is stored until the operator submits.
+ */
+function installer_board_url_default(): string
+{
+    $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    if ($host === '' || preg_match('/[^a-z0-9.-]/', $host)
+        || filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false
+        || filter_var($host, FILTER_VALIDATE_IP) !== false
+        || $host === 'localhost' || str_ends_with($host, '.localhost')
+        || !str_contains($host, '.')) {
+        return '';
+    }
+    // https unless the server explicitly says otherwise: a TLS-terminating
+    // proxy can hide the scheme, and a wrong http:// canonical is worse than
+    // an editable https:// one.
+    $scheme = strtolower((string) ($_SERVER['HTTPS'] ?? '')) === 'off' ? 'http' : 'https';
+    return \RetroBB\Core\Settings::coerce('board_url', $scheme . '://' . $host . '/') ?? '';
+}
+
 $requirements = [
     ['PHP 8.1 or newer', version_compare(PHP_VERSION, '8.1.0', '>='), false, 'running ' . PHP_VERSION],
     ['PDO MySQL driver', extension_loaded('pdo_mysql'), false, 'MySQL 8+ or MariaDB 10.6+ required'],
@@ -603,6 +626,13 @@ if (!$installed && isset($step_order[$step]) && ($_SERVER['REQUEST_METHOD'] ?? '
         $step = $allow;
     }
 }
+
+// The board step opens with the address this install is being completed on;
+// a value the operator submitted (including an empty one) always wins.
+if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+    && empty($GLOBALS['_SESSION']['rb_install']['board_ok']) && $values['board_url'] === '') {
+    $values['board_url'] = installer_board_url_default();
+}
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -619,6 +649,9 @@ if (!$installed && isset($step_order[$step]) && ($_SERVER['REQUEST_METHOD'] ?? '
   <?= step_bar('done') ?>
   <div class="maintitle">Welcome aboard! 🎉</div>
   <div class="flash-ok">Your board is installed. Log in with the admin account you just created.</div>
+  <?php if (($values['board_url'] ?? '') === ''): ?>
+  <p class="muted">Board URL is empty — set it in AdminCP → Settings. Until then password-reset and verification emails cannot be sent, and canonical and sitemap links stay relative.</p>
+  <?php endif; ?>
   <p><a class="btn" href="<?= e(url('/')) ?>">Visit your new board</a></p>
   <?php if (!empty($lockWarn)): ?>
   <p class="flash-error"><b>Warning:</b> could not write <code>storage/installed.lock</code>. The board is still protected (the owner account in the database marks it installed), but make <code>storage/</code> writable.</p>
@@ -671,7 +704,7 @@ if (!$installed && isset($step_order[$step]) && ($_SERVER['REQUEST_METHOD'] ?? '
     <input type="hidden" name="form_step" value="board">
     <label>Board name<br><input name="board_name" value="<?= e($values['board_name']) ?>" required style="width:100%"></label><br><br>
     <label>Tagline<br><input name="board_tagline" value="<?= e($values['board_tagline']) ?>" style="width:100%"></label><br><br>
-    <label>Board URL (optional, e.g. https://forum.example.com)<br><input name="board_url" value="<?= e($values['board_url']) ?>" placeholder="https://…" style="width:100%"></label><br><br>
+    <label>Board URL — used for canonical links, the sitemap and password-reset email. Detected from the address you are installing on; change it if the board will be served elsewhere.<br><input name="board_url" value="<?= e($values['board_url']) ?>" placeholder="https://…" style="width:100%"></label><br><br>
     <label>Default skin<br><select name="default_skin">
       <?php $skinLabels = skin_labels(); foreach (\RetroBB\Core\Theme::skins() as $skId): ?>
       <option value="<?= e($skId) ?>" <?= $values['default_skin'] === $skId ? 'selected' : '' ?>><?= e($skinLabels[$skId]) ?></option>

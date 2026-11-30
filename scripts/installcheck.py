@@ -237,6 +237,20 @@ try:
             'mysql_user': 'retrobb', 'mysql_pass': 'retrobb',
         }, method='POST')
         check('wizard: database step accepted', 'Board &amp; appearance' in body, body[:160])
+    # Board URL is prefilled from a plain hostname only, as form state: a
+    # submitted value (including empty) wins and nothing is stored yet.
+    try:
+        r = op3.open(urllib.request.Request(FRESH + '/install.php?step=board',
+                                           headers={'Host': 'wizard.example.test'}))
+        page = r.read().decode()
+    except urllib.error.HTTPError as e:
+        page = e.read().decode()
+    check('wizard: board step prefills the detected origin over https',
+          'value="https://wizard.example.test/"' in page, page[:160])
+    code, page, _ = req(op3, FRESH, '/install.php?step=board')
+    m = re.search(r'name="board_url" value="([^"]*)"', page)
+    check('wizard: board step leaves Board URL empty for an IP/localhost host',
+          m is not None and m.group(1) == '', m.group(1) if m else page[:160])
     m = csrf_re.search(body)
     if m:
         code, body, _ = req(op3, FRESH, '/install.php', {
@@ -261,6 +275,8 @@ try:
         }, method='POST')
     check('wizard: a clean install completes without the error page',
           'Welcome aboard' in body and 'Installation error' not in body, body[:160])
+    check('wizard: the success page flags an empty Board URL',
+          'Board URL is empty' in body, body[:160])
 
     def wizard_sql(q):
         return sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B',
@@ -276,6 +292,9 @@ try:
           wizard_sql("SELECT COUNT(*) FROM topics t JOIN users u ON u.id=t.user_id"
                      " WHERE u.username='wizard_owner' AND u.user_group='admin'") == '1',
           wizard_sql('SELECT user_id FROM topics'))
+    check('wizard: an empty Board URL is stored as empty',
+          wizard_sql("SELECT `value` FROM settings WHERE `key`='board_url'") == '',
+          wizard_sql("SELECT `value` FROM settings WHERE `key`='board_url'"))
 finally:
     sh('docker', 'rm', '-f', NAME)
     server_sql("DROP DATABASE IF EXISTS `%s`;" % DB)
