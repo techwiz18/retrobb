@@ -120,7 +120,7 @@ def check_version_agreement(readme: str) -> None:
         fail(f"RETROBB_VERSION {version} appears nowhere in the README")
 
     # Nothing may claim to be the current release under a different number.
-    claimed = re.findall(r"Current pre-release[^\n]*`([^`]+)`", readme)
+    claimed = re.findall(r"Current pre-release[^\n]*?`([^`]+)`", readme)
     for c in claimed:
         if c != version:
             fail(f"README calls {c} the current pre-release; source says {version}")

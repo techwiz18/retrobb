@@ -291,28 +291,27 @@ scope, findings with status, residual risk and the go/no-go decision.
   auto-resize); subpath deployment behind a reverse proxy; security pass
   (installer hardening, login throttle, secure session cookies, single redirect
   choke point); version stamp + update check; mobile wrapping fixes
+- **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
+  queue, mobile finish (360px, last-post cells), and the audit hardening
 
-**Current pre-release — `0.6.0-beta.2`**
+**Current pre-release — `0.7.0-beta.1`**
 
-Plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod queue,
-mobile finish (360px, last-post cells), and the audit hardening below.
-Drop-in upgrade — run the database updates from AdminCP after uploading.
+Two-step verification, complete: authenticator apps, recovery codes, optional
+passkeys, step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP
+enrolment overview, `app_key` provisioning for existing boards, and the
+`off` / `admins` / `staff` / `everyone` policy.
 
-The next pre-release adds two-step verification (MFA): authenticator apps,
-recovery codes, optional passkeys, step-up on sensitive changes, and the
-off/admins/staff staff policy. Existing boards need an app_key before
-enrollment — a super admin can generate one in AdminCP → Security, and the
-installer supplies one on fresh installs; see
-[docs/ops/mfa.md](docs/ops/mfa.md).
+The v1.0 feature floor: email verification that gates posting, per-forum
+permissions by group, recoverable soft deletions, bulk moderation, maintenance
+mode, sub-forums with inherited permissions, an optional homepage nav link, and
+imports that are safe to re-run. Drop-in upgrade — run the database updates
+from AdminCP after uploading.
 
 **Planned**
 
-- **v0.6** — moderation remainder (per-forum permissions, mass actions, soft
-  deletions, maintenance mode) plus structure and look:
-  sub-forums, appearance customization beyond the shipped skins, more visual
-  breakup, optional homepage link in the nav
 - **v0.7** — platform: plugin directory, API, translations, post signatures
-- **v1.0** — the stable, masses-ready release 🎉
+- **v1.0** — appearance customization beyond the shipped skins, then the
+  stable, masses-ready release 🎉
 
 Vote on features in [issues](https://github.com/techwiz18/retrobb/issues).
 
