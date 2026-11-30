@@ -52,7 +52,7 @@ def suite_names():
 def registered():
     text = open(os.path.join(SCRIPTS, 'runtests.py'), encoding='utf-8').read()
     body = text.split('SUITES = [', 1)[1].split(']', 1)[0]
-    return set(re.findall(r"'([a-z0-9]+)'", body))
+    return set(re.findall(r"'([a-z0-9_]+)'", body))
 
 
 def ours_tables():
