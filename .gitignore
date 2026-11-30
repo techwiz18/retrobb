@@ -33,3 +33,6 @@ config.php
 # Python bytecode from the suites (never commit).
 __pycache__/
 *.pyc
+
+# Agent tooling state (OpenCode browser/JS deps).
+.opencode/
