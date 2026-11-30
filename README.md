@@ -66,7 +66,8 @@ tracks what's left. Known gaps:
 ## 🚀 Install it (5 minutes)
 
 **You need:** any shared host or VPS with **PHP 8.1+** and **MySQL 8+**
-(or MariaDB 10.6+ — most hosts include one of these).
+(or MariaDB 10.6+), with **InnoDB required** — it is the only engine
+RetroBB supports, because the schema needs foreign keys and transactions.
 
 **Option A — shared hosting (e.g. cPanel):**
 1. Download the latest zip from the
@@ -294,7 +295,7 @@ scope, findings with status, residual risk and the go/no-go decision.
 - **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
   queue, mobile finish (360px, last-post cells), and the audit hardening
 
-**Current pre-release — `0.7.0-beta.1`**
+**Current pre-release — `0.7.0-beta.2`**
 
 Two-step verification, complete: authenticator apps, recovery codes, optional
 passkeys, step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP

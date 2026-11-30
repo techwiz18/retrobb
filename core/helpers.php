@@ -6,7 +6,7 @@ require_once __DIR__ . '/Settings.php';
 // Global helpers (no namespace for brevity in views).
 
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
-const RETROBB_VERSION = '0.7.0-beta.1';
+const RETROBB_VERSION = '0.7.0-beta.2';
 
 function e(?string $s): string
 {

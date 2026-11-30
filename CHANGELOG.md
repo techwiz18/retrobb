@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.7.0-beta.2] - 2026-11-30
+### Fixed
+- Fresh installs on hosts whose MySQL/MariaDB default engine is MyISAM (common
+  on cPanel) no longer die part-way through the migrations with
+  `ERROR 1824 Failed to open the referenced table 'users'`. The connection now
+  pins `default_storage_engine=InnoDB`, so every table is created InnoDB
+  (foreign keys and transactions work), and the installer refuses a server
+  without InnoDB up front with a message naming the setting to ask the host
+  for. `installcheck` now asserts the installed tables are InnoDB.
+
 ## [0.7.0-beta.1] - 2026-11-30
 ### Added
 - MFA policy `everyone` (issue #81): **AdminCP → Security** gains a fourth
