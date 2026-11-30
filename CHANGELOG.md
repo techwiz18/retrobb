@@ -50,6 +50,10 @@
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
   screens but joins the flow above it on narrow ones.
+- Optional homepage link (issue #61): AdminCP Settings takes an absolute
+  http(s) URL that adds one Home entry to the main nav on every skin; blank
+  shows nothing, and relative, `javascript:` or malformed values are refused
+  with a message instead of saved. Plugin nav links keep their order.
 - Importer re-run guard (issue #62): every imported user, category, forum,
   topic and post records its local id in the new `import_links` table, so a
   retried or interrupted phpBB/SMF import skips rows it already created instead
