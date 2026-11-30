@@ -630,8 +630,8 @@ clean_verify_probes()
 sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','%s') "
     "ON DUPLICATE KEY UPDATE `value`='%s'" % (base, base))
 open(MAIL_FLAG, 'w').write("<?php\n// Test-only mail mirror: Mail::send() logs to storage/mail.log.\nreturn true;\n")
-if LOG_BEFORE is None and os.path.isfile(MAIL_LOG):
-    os.remove(MAIL_LOG)  # empty start so one email means one email
+if os.path.isfile(MAIL_LOG):
+    os.remove(MAIL_LOG)  # empty start so one email means one email; restored in finally
 
 try:
     provider = sql("SELECT `value` FROM settings WHERE `key`='captcha_provider'")
@@ -838,6 +838,10 @@ finally:
         if os.path.isfile(MAIL_LOG):
             os.remove(MAIL_LOG)
     else:
+        # The board container may have recreated the log as another user;
+        # the directory is ours, so unlink and rewrite rather than truncate.
+        if os.path.isfile(MAIL_LOG):
+            os.remove(MAIL_LOG)
         open(MAIL_LOG, 'w').write(LOG_BEFORE)
 
 finish()
