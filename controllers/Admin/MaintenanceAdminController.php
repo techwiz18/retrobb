@@ -341,8 +341,12 @@ class MaintenanceAdminController
             }
             $v = Settings::coerce($k, (string) $_POST[$k]);
             if ($v === null) {
-                if ($k === 'board_url') {
-                    $_SESSION['flash_error'] = 'Board URL was not saved — use a full address like https://example.com (path must match the install subpath, if any).';
+                $messages = [
+                    'board_url' => 'Board URL was not saved — use a full address like https://example.com (path must match the install subpath, if any).',
+                    'homepage_url' => 'Homepage link was not saved — use a full address like https://example.com.',
+                ];
+                if (isset($messages[$k])) {
+                    $_SESSION['flash_error'] = $messages[$k];
                 }
                 continue;
             }
