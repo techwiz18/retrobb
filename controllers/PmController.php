@@ -239,6 +239,7 @@ class PmController
         ];
         $send = ($_POST['send'] ?? '') !== '';
         if ($send) {
+            Guard::requireVerified();
             $to = Pm::resolveRecipient((string) ($_POST['to'] ?? ''));
             if (!$to) {
                 $vars['error'] = 'Recipient not found.';

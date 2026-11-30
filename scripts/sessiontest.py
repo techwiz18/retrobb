@@ -613,6 +613,7 @@ def clean_verify_probes():
     joined = ','.join(str(i) for i in ids) or '0'
     sql("DELETE FROM modlog WHERE action='verify_email' AND target_id IN (%s)" % joined)
     sql("DELETE FROM pms WHERE subject LIKE 'VERIFY60 %'")
+    sql("DELETE FROM pm_drafts WHERE subject LIKE 'VERIFY60 %'")
     sql("DELETE FROM topics WHERE title LIKE 'VERIFY60 %'")
     sql("DELETE FROM users WHERE id IN (%s)" % joined)
     sql("DELETE FROM users WHERE username IN ('verify_backfill','verify_new')")
@@ -694,6 +695,22 @@ try:
               st in (302, 303) and loc.endswith('/verify-email'), '%s %s' % (st, loc))
         check('unverified PM stores nothing',
               sql("SELECT COUNT(*) FROM pms WHERE subject='VERIFY60 PM'") == '0')
+
+        # Saving a draft is not posting; pressing Send from it is (review fix).
+        dform = get(vf, '/pm/draft/new')[2]
+        post(vf, '/pm/draft/new', {'csrf': csrf(dform), 'to': 'admin',
+                                   'subject': 'VERIFY60 DRAFT PM', 'body': 'x', 'save': 'Save draft'})
+        did = int(sql("SELECT id FROM pm_drafts WHERE user_id=%d "
+                      "AND subject='VERIFY60 DRAFT PM' ORDER BY id DESC LIMIT 1" % uid) or 0)
+        check('an unverified member may still save a draft', did > 0, did)
+        dform = get(vf, '/pm/draft/%d' % did)[2]
+        st, loc = post_noredir(vn, '/pm/draft/%d' % did,
+                               {'csrf': csrf(dform), 'to': 'admin',
+                                'subject': 'VERIFY60 DRAFT PM', 'body': 'x', 'send': 'Send'})
+        check('unverified draft send is refused to the verify page',
+              st in (302, 303) and loc.endswith('/verify-email'), '%s %s' % (st, loc))
+        check('unverified draft send stores nothing',
+              sql("SELECT COUNT(*) FROM pms WHERE subject='VERIFY60 DRAFT PM'") == '0')
         check('the refusal explains that verification is required',
               'verify your email address before posting'
               in get(vf, '/verify-email')[2].lower())
