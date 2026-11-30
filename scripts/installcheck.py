@@ -7,16 +7,22 @@ Two scenarios:
 2. An isolated fresh board on :8098: an empty schema resumes the wizard, a
    direct owner POST is rejected out of order, and a schema with content but
    zero users still counts as installed.
+3. A full wizard run on another clean database must reach the success page and
+   seed the welcome category/forum/topic, owned by the new admin (a clean
+   install used to die there on a class install.php never required).
 """
 import http.cookiejar
-import json, os, re, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
+import json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCK = os.path.join(ROOT, 'storage', 'installed.lock')
 CFG = os.path.join(ROOT, 'storage', 'test-install-config.php')
+INSTALL = os.path.join(ROOT, 'public', 'install.php')
+INSTALL_BAK = os.path.join(ROOT, 'storage', 'install.check-bak.php')
 DB = os.environ.get('RETROBB_INSTALL_DB', 'retrobb_install_check')
+WDB = DB + '_wizard'
 NAME = os.environ.get('RETROBB_INSTALL_NAME', 'retrobb-install-check')
 PORT = int(os.environ.get('RETROBB_INSTALL_PORT', '8098'))
 BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
@@ -52,12 +58,35 @@ def status(op, base, path):
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get('Location')
 
+def write_cfg(db):
+    with open(CFG, 'w', encoding='utf-8') as fh:
+        fh.write("<?php\ndeclare(strict_types=1);\nreturn [\n"
+                 "    'mysql_host' => 'retrobb-mysql',\n    'mysql_port' => 3306,\n"
+                 "    'mysql_db' => '%s',\n    'mysql_user' => 'retrobb',\n"
+                 "    'mysql_pass' => 'retrobb',\n];\n" % db)
+
+def start_fresh():
+    """Start the throwaway board on :$PORT against the config written now."""
+    sh('docker', 'rm', '-f', NAME)
+    sh('docker', 'run', '-d', '--rm', '--name', NAME, '-p', '%d:8000' % PORT,
+       '-v', ROOT + ':/app', '-v', CFG + ':/app/config.php', '-w', '/app',
+       '--network', 'retrobb-net', 'retrobb-php',
+       'php', '-S', '0.0.0.0:8000', '-t', 'public', 'public/router.php')
+    for _ in range(30):
+        try:
+            urllib.request.urlopen(FRESH + '/install.php', timeout=2).read()
+            break
+        except Exception:
+            time.sleep(0.3)
+
 moved_lock = None
+lock_at_start = False
 try:
     # Recover a lock left behind by a killed previous run before moving it.
     bak = LOCK + '.installcheck-bak'
     if not os.path.isfile(LOCK) and os.path.isfile(bak):
         os.replace(bak, LOCK)
+    lock_at_start = os.path.isfile(LOCK)
 
     # --- 1. installed board, no lock --------------------------------------
     if os.path.isfile(LOCK):
@@ -87,22 +116,8 @@ try:
     server_sql("DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
                "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
                % (DB, DB, DB))
-    with open(CFG, 'w', encoding='utf-8') as fh:
-        fh.write("<?php\ndeclare(strict_types=1);\nreturn [\n"
-                 "    'mysql_host' => 'retrobb-mysql',\n    'mysql_port' => 3306,\n"
-                 "    'mysql_db' => '%s',\n    'mysql_user' => 'retrobb',\n"
-                 "    'mysql_pass' => 'retrobb',\n];\n" % DB)
-    sh('docker', 'rm', '-f', NAME)
-    sh('docker', 'run', '-d', '--rm', '--name', NAME, '-p', '%d:8000' % PORT,
-       '-v', ROOT + ':/app', '-v', CFG + ':/app/config.php', '-w', '/app',
-       '--network', 'retrobb-net', 'retrobb-php',
-       'php', '-S', '0.0.0.0:8000', '-t', 'public', 'public/router.php')
-    for _ in range(30):
-        try:
-            urllib.request.urlopen(FRESH + '/install.php', timeout=2).read()
-            break
-        except Exception:
-            time.sleep(0.3)
+    write_cfg(DB)
+    start_fresh()
 
     op2 = new_opener()
     code, body, _ = req(op2, FRESH, '/install.php')
@@ -198,11 +213,86 @@ try:
     code, body, _ = req(new_opener(), FRESH, '/install.php')
     check('content with zero users still counts as installed',
           'Already installed' in body and 'Before we begin' not in body, body[:100])
+
+    # --- 3. full wizard install on a clean database -----------------------
+    # A clean board used to install every table and the owner, then die with
+    # the generic "Installation error" page while seeding the welcome thread:
+    # install.php never required core/PostBody.php, which Topic::create needs.
+    # The success path deletes install.php, so keep a copy to restore below.
+    server_sql("DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
+               "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
+               % (WDB, WDB, WDB))
+    write_cfg(WDB)
+    start_fresh()
+    shutil.copy2(INSTALL, INSTALL_BAK)
+    op3 = new_opener()
+    csrf_re = re.compile(r'name="csrf" value="([^"]+)"')
+    code, body, _ = req(op3, FRESH, '/install.php?step=database')
+    m = csrf_re.search(body)
+    check('wizard: database step renders a csrf token', bool(m), body[:100])
+    if m:
+        code, body, _ = req(op3, FRESH, '/install.php', {
+            'form_step': 'database', 'csrf': m.group(1),
+            'mysql_host': 'retrobb-mysql', 'mysql_port': '3306', 'mysql_db': WDB,
+            'mysql_user': 'retrobb', 'mysql_pass': 'retrobb',
+        }, method='POST')
+        check('wizard: database step accepted', 'Board &amp; appearance' in body, body[:160])
+    m = csrf_re.search(body)
+    if m:
+        code, body, _ = req(op3, FRESH, '/install.php', {
+            'form_step': 'board', 'csrf': m.group(1), 'board_name': 'Wizard Board',
+            'board_tagline': 't', 'board_url': '', 'default_skin': 'classic',
+            'default_theme': 'auto', 'theme_auto': '1',
+        }, method='POST')
+        check('wizard: board step accepted', 'value="features"' in body, body[:160])
+    m = csrf_re.search(body)
+    if m:
+        code, body, _ = req(op3, FRESH, '/install.php', {
+            'form_step': 'features', 'csrf': m.group(1), 'feature_alerts': '1',
+            'feature_mentions': '1', 'feature_reactions': '1', 'feature_pms': '1',
+        }, method='POST')
+        check('wizard: features step accepted', 'value="owner"' in body, body[:160])
+    m = csrf_re.search(body)
+    if m:
+        code, body, _ = req(op3, FRESH, '/install.php', {
+            'form_step': 'owner', 'csrf': m.group(1), 'admin_user': 'wizard_owner',
+            'admin_email': 'wizard_owner@example.test',
+            'admin_pass': 'password123', 'admin_pass2': 'password123',
+        }, method='POST')
+    check('wizard: a clean install completes without the error page',
+          'Welcome aboard' in body and 'Installation error' not in body, body[:160])
+
+    def wizard_sql(q):
+        return sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B',
+                  WDB, '-e', q).stdout.strip()
+
+    check('wizard: a clean install seeds one welcome topic',
+          wizard_sql('SELECT COUNT(*) FROM topics') == '1',
+          wizard_sql('SELECT COUNT(*) FROM topics'))
+    check('wizard: the welcome forum counts that topic',
+          wizard_sql("SELECT topics_count FROM forums WHERE name='General'") == '1',
+          wizard_sql("SELECT topics_count FROM forums WHERE name='General'"))
+    check('wizard: the welcome topic belongs to the new owner',
+          wizard_sql("SELECT COUNT(*) FROM topics t JOIN users u ON u.id=t.user_id"
+                     " WHERE u.username='wizard_owner' AND u.user_group='admin'") == '1',
+          wizard_sql('SELECT user_id FROM topics'))
 finally:
     sh('docker', 'rm', '-f', NAME)
     server_sql("DROP DATABASE IF EXISTS `%s`;" % DB)
+    server_sql("DROP DATABASE IF EXISTS `%s`;" % WDB)
     if os.path.isfile(CFG):
         os.remove(CFG)
+    # The wizard deletes install.php and writes the lock it expects; undo both
+    # so the suite leaves the checkout exactly as it found it.
+    if not os.path.isfile(INSTALL):
+        for leftover in (INSTALL_BAK, os.path.join(ROOT, 'storage', 'install.disabled.php.bak')):
+            if os.path.isfile(leftover):
+                os.replace(leftover, INSTALL)
+                break
+    if os.path.isfile(INSTALL_BAK):
+        os.remove(INSTALL_BAK)
+    if not lock_at_start and not moved_lock and os.path.isfile(LOCK):
+        os.remove(LOCK)
     if moved_lock and os.path.isfile(moved_lock):
         os.replace(moved_lock, LOCK)
 
