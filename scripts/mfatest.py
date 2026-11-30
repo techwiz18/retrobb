@@ -629,6 +629,21 @@ try:
     check('otpauth URI carries the proposed secret', secret in urllib.parse.unquote(page))
     check('no credential row before a code is confirmed', count('mfa_credentials') == '0')
 
+    # --- the QR code shows on enrollment, and nowhere else (ticket #79) ----
+    # (The board logo is an inline SVG too, so match the QR's role and label.)
+    check('enrollment shows the QR code as inline SVG',
+          'role="img"' in page and 'Scan this code' in page)
+    fetched = re.findall(r'(?:src|href|action)="([^"]*)"', page)
+    check('the secret and URI never travel in a URL attribute',
+          all(secret not in a and 'otpauth:' not in a for a in fetched))
+    check('manual entry is folded behind a disclosure', "Can&rsquo;t scan" in page)
+    _, _, home = get(probe, '/')
+    check('the home page shows neither secret nor URI',
+          secret not in home and 'otpauth://' not in home)
+    _, _, prof = get(probe, '/settings/profile')
+    check('the profile page shows neither secret nor URI',
+          secret not in prof and 'otpauth://' not in prof)
+
     # --- confirm-before-store ---------------------------------------------
     page = confirm(probe, totp(secret, offset=10))[1]
     check('a wrong code is refused', 'did not match' in page)
@@ -651,6 +666,7 @@ try:
     url, page = confirm(probe, totp(secret))
     check('confirming a live code lands on the security page',
           url.endswith('/settings/security'), url)
+    check('the QR code is gone after confirmation', 'Scan this code' not in page)
     check('activation warns the recovery codes are shown once',
           'will not be shown again' in page)
 
