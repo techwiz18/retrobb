@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **119 routes:** 58 GET, 61 POST.
-- **Tiers:** public 20, public/guest 2, member 35, staff 22, admin 16, super 22.
-- **CSRF:** 61/61 POST routes; 59 session tokens, 2 anonymous.
+- **124 routes:** 59 GET, 65 POST.
+- **Tiers:** public 22, public/guest 2, member 36, staff 22, admin 19, super 23.
+- **CSRF:** 65/65 POST routes; 63 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -168,6 +168,10 @@ page (or flashes and returns) and the action never runs.
 | 118 | POST | `/admin/security/app-key` | Admin\MaintenanceAdminController::generateAppKey | super | session | yes |
 | 119 | GET | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::permissionsForm | admin | — | — |
 | 120 | POST | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::savePermissions | admin | session | yes |
+| 121 | GET | `/verify-email` | AuthController::verifyEmailPage | public | — | — |
+| 122 | POST | `/verify-email` | AuthController::verifyEmailSubmit | public | session | yes |
+| 123 | POST | `/verify-email/resend` | AuthController::resendVerification | member | session | yes |
+| 124 | POST | `/admin/user/(\d+)/verify` | Admin\UsersAdminController::verifyUser | admin | session | yes |
 
 ## Notes
 
@@ -193,10 +197,10 @@ page (or flashes and returns) and the action never runs.
   `scripts/installcheck.py` and the audit's installer section, not by this
   router table.
 - **Auth forms.** `POST /register`, `/login`, `/login/mfa`, `/forgot-password`,
-  `/reset-password` and `/logout` are public by tier, but every POST requires
-  a session token. `authzcheck` drives a stale-token POST for each session
-  type and asserts no account, reset token or logout happened; the full flows
-  live in `scripts/sessiontest.py`.
+  `/reset-password`, `/verify-email` and `/logout` are public by tier, but every
+  POST requires a session token. `authzcheck` drives a stale-token POST for each
+  session type and asserts no account, reset token or logout happened; the full
+  flows live in `scripts/sessiontest.py`.
 
 ## Adding a route
 

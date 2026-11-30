@@ -48,6 +48,19 @@ final class Guard
         redirect('/login?next=' . rawurlencode($to));
     }
 
+    /**
+     * Posting needs a confirmed address (ticket #60). Refuse to the verify page,
+     * which says what to do and offers a fresh link.
+     */
+    public static function requireVerified(): void
+    {
+        if (Auth::isVerified()) {
+            return;
+        }
+        self::flashThenReturn('/verify-email',
+            'Verify your email address before posting. Request a new link below.');
+    }
+
     /** Require staff (moderator or administrator). */
     public static function requireModerator(): void
     {

@@ -16,9 +16,8 @@ being hardened and has not reached 1.0 — the
 [v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
 tracks what's left. Known gaps:
 
-- **Not built yet:** email verification (registration is only as gated as your
-  CAPTCHA), maintenance mode, per-forum permissions, mass moderation actions,
-  soft (recoverable) deletions, and sub-forums.
+- **Not built yet:** maintenance mode, per-forum permissions, mass moderation
+  actions, soft (recoverable) deletions, and sub-forums.
 - **Mobile** responsiveness is a work in progress
   ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 - **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
@@ -305,7 +304,7 @@ installer supplies one on fresh installs; see
 **Planned**
 
 - **v0.6** — moderation remainder (per-forum permissions, mass actions, soft
-  deletions, email verification, maintenance mode) plus structure and look:
+  deletions, maintenance mode) plus structure and look:
   sub-forums, appearance customization beyond the shipped skins, more visual
   breakup, optional homepage link in the nav
 - **v0.7** — platform: plugin directory, API, translations, post signatures

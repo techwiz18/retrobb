@@ -1,6 +1,7 @@
 import os, re, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 
@@ -57,6 +58,8 @@ m = session()
 _, html = get(m, '/register')
 _, r2 = post(m, '/register', {'csrf': csrf(html), 'username': uname, 'email': uname.lower() + '@example.com', 'password': 'password123', 'website': ''})
 check('register mixed case', uname in r2)
+# The probe posts below; email verification (#60) is sessiontest's job.
+sql("UPDATE users SET email_verified=1 WHERE username='%s'" % uname)
 m2 = session()
 _, html = get(m2, '/login')
 _, r3 = post(m2, '/login', {'csrf': csrf(html), 'login': uname.lower(), 'password': 'password123', 'next': '/'})
