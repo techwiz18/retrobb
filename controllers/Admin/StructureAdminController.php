@@ -6,7 +6,6 @@ namespace RetroBB\Controllers\Admin;
 use RetroBB\Core\Db;
 use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
-use RetroBB\Core\Slug;
 use RetroBB\Core\View;
 use RetroBB\Core\Auth;
 
@@ -14,35 +13,53 @@ use RetroBB\Core\Auth;
  *  layout (issue #47). */
 class StructureAdminController
 {
-    /** @return array */
+    /** Categories each with a tree of forums (children keyed). */
     private function cats(): array
     {
-        $pdo = Db::pdo();
-        $cats = $pdo->query('SELECT * FROM categories ORDER BY sort, id')->fetchAll();
-        foreach ($cats as &$c) {
-            $st = $pdo->prepare('SELECT * FROM forums WHERE category_id=? ORDER BY sort, id');
-            $st->execute([$c['id']]);
-            $c['forums'] = $st->fetchAll();
+        return \RetroBB\Models\Board::index();
+    }
+
+    /** Every forum root-first with its depth, for parent pickers. */
+    private function flatForums(): array
+    {
+        $all = [];
+        foreach ($this->cats() as $c) {
+            array_push($all, ...\RetroBB\Models\Board::flatten($c['forums']));
         }
-        return $cats;
+        return $all;
+    }
+
+    /** Parent candidates: every forum except $id and its descendants. */
+    private function parentOptions(int $id): array
+    {
+        $blocked = array_merge([$id], \RetroBB\Models\Board::descendantIds($id));
+        return array_values(array_filter(
+            $this->flatForums(),
+            fn(array $f): bool => !in_array((int) $f['id'], $blocked, true)
+        ));
     }
 
     public function structurePage(): void
     {
         Guard::requireAdmin();
-        View::render('admin/structure', ['cats' => $this->cats(), 'pageTitle' => 'Structure — AdminCP']);
+        View::render('admin/structure', [
+            'cats' => $this->cats(), 'parents' => $this->flatForums(),
+            'pageTitle' => 'Structure — AdminCP',
+        ]);
     }
 
     public function addForum(): void
     {
         Guard::requireAdmin();
         Guard::csrf('/admin');
-        $pdo = Db::pdo();
-        $cat = (int) ($_POST['category_id'] ?? 0);
-        $name = trim((string) ($_POST['name'] ?? ''));
-        $desc = trim((string) ($_POST['description'] ?? ''));
-        if ($cat > 0 && $name !== '') {
-            $pdo->prepare('INSERT INTO forums (category_id, name, slug, description, sort) VALUES (?,?,?,?,0)')->execute([$cat, $name, Slug::make($name), $desc]);
+        $res = \RetroBB\Models\Board::addForum(
+            (int) ($_POST['category_id'] ?? 0),
+            (string) ($_POST['name'] ?? ''),
+            (string) ($_POST['description'] ?? ''),
+            (int) ($_POST['parent_id'] ?? 0)
+        );
+        if (!$res['ok']) {
+            Guard::flashThenReturn('/admin/structure', $res['error']);
         }
         redirect('/admin/structure');
     }
@@ -124,8 +141,8 @@ class StructureAdminController
             Guard::notFound('/admin/forum/' . $id . '/edit');
         }
         View::render('admin/edit-forum', [
-            'forum' => $forum, 'cats' => $this->cats(), 'error' => null,
-            'pageTitle' => 'Edit forum — AdminCP',
+            'forum' => $forum, 'cats' => $this->cats(), 'parents' => $this->parentOptions($id),
+            'error' => null, 'pageTitle' => 'Edit forum — AdminCP',
         ]);
     }
 
@@ -170,7 +187,8 @@ class StructureAdminController
             $id,
             (string) ($_POST['name'] ?? ''),
             (string) ($_POST['description'] ?? ''),
-            (int) ($_POST['category_id'] ?? 0)
+            (int) ($_POST['category_id'] ?? 0),
+            (int) ($_POST['parent_id'] ?? 0)
         );
         if (!$res['ok']) {
             $forum = \RetroBB\Models\Board::forum($id);
@@ -178,8 +196,8 @@ class StructureAdminController
                 redirect('/admin/structure');
             }
             View::render('admin/edit-forum', [
-                'forum' => $forum, 'cats' => $this->cats(), 'error' => $res['error'],
-                'pageTitle' => 'Edit forum',
+                'forum' => $forum, 'cats' => $this->cats(), 'parents' => $this->parentOptions($id),
+                'error' => $res['error'], 'pageTitle' => 'Edit forum',
             ]);
             return;
         }

@@ -18,7 +18,7 @@ class SitemapController
         // with 304 instead of rebuilding both result sets every hit.
         $lastMod = 0;
         try {
-            $row = $pdo->query('SELECT MAX(last_post_at) m FROM topics')->fetch();
+            $row = $pdo->query('SELECT MAX(last_post_at) m FROM topics WHERE deleted=0')->fetch();
             if (!empty($row['m'])) {
                 $lastMod = (int) strtotime((string) $row['m']);
             }
@@ -61,7 +61,7 @@ class SitemapController
                 echo '<url><loc>' . e($loc) . '</loc></url>' . "\n";
             }
         }
-        $topics = $pdo->query("SELECT id, title FROM topics WHERE forum_id IN ($in) ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
+        $topics = $pdo->query("SELECT id, title FROM topics WHERE forum_id IN ($in) AND deleted=0 ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
         foreach ($topics as $t) {
             $loc = canonical_absolute_url(rtrim(Slug::topicUrl($t), '/'));
             if ($loc !== '') {

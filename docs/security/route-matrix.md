@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **124 routes:** 59 GET, 65 POST.
-- **Tiers:** public 22, public/guest 2, member 36, staff 22, admin 19, super 23.
-- **CSRF:** 65/65 POST routes; 63 session tokens, 2 anonymous.
+- **128 routes:** 59 GET, 69 POST.
+- **Tiers:** public 22, public/guest 2, member 36, staff 26, admin 19, super 23.
+- **CSRF:** 69/69 POST routes; 67 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -172,6 +172,10 @@ page (or flashes and returns) and the action never runs.
 | 122 | POST | `/verify-email` | AuthController::verifyEmailSubmit | public | session | yes |
 | 123 | POST | `/verify-email/resend` | AuthController::resendVerification | member | session | yes |
 | 124 | POST | `/admin/user/(\d+)/verify` | Admin\UsersAdminController::verifyUser | admin | session | yes |
+| 125 | POST | `/topic/(\d+)/restore` | TopicController::restore | staff | session | yes |
+| 126 | POST | `/topic/(\d+)/purge` | TopicController::purge | staff | session | yes |
+| 127 | POST | `/post/(\d+)/restore` | TopicController::restorePost | staff | session | yes |
+| 128 | POST | `/post/(\d+)/purge` | TopicController::purgePost | staff | session | yes |
 
 ## Notes
 
@@ -185,6 +189,10 @@ page (or flashes and returns) and the action never runs.
   user; the report queue takes a row lock; warn/ban use the staff-target
   shield. The matrix records the primary guard; the handler enforces the
   record rule after it.
+- **Deletes are hides (#65).** `POST /topic/{id}/delete` and
+  `POST /post/{id}/delete` set the row's `deleted` flag; only the staff
+  `restore`/`purge` routes remove content for good. Purging is refused unless
+  the row is already hidden, so a purge never refunds the counters twice.
 - **`/admin/reports` and `/admin/report/{id}/...` are staff, not admin.** They
   are the shared moderation queue with AdminCP chrome. A moderator may use
   them; a non-super administrator may not use the super-only routes.

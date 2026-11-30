@@ -216,13 +216,13 @@ def cleanup():
     sql("DELETE FROM users WHERE username LIKE 'zz13%'")
     # Raw deletes bypass the model, so put the counters the templates read back.
     sql("UPDATE forums f SET last_topic_id = (SELECT t.id FROM "
-        "(SELECT id, forum_id, last_post_at FROM topics) t WHERE t.forum_id=f.id "
+        "(SELECT id, forum_id, deleted, last_post_at FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0 "
         "ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1)")
     sql("UPDATE forums f SET topics_count = (SELECT COUNT(*) FROM "
-        "(SELECT id, forum_id FROM topics) t WHERE t.forum_id=f.id)")
+        "(SELECT id, forum_id, deleted FROM topics) t WHERE t.forum_id=f.id AND t.deleted=0)")
     sql("UPDATE forums f SET posts_count = (SELECT COUNT(*) FROM "
-        "(SELECT p.topic_id, p.id FROM posts) p JOIN "
-        "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
+        "(SELECT p.topic_id, p.id, p.deleted, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) p "
+        "WHERE p.tdel=0 AND p.deleted=0 AND p.topic_id IN (SELECT id FROM topics WHERE forum_id=f.id))")
 
 
 def mkuser(name, group, is_super=0):
@@ -392,8 +392,9 @@ try:
     drive('delete post', 'member', lambda who: '/post/%d/delete' % delpost_posts[who],
           lambda who: {},
           truth=lambda who, _got: check(
-              'delete post: %s removed the post/topic' % who,
-              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d" % delpost_posts[who]) == 0))
+              'delete post: %s hid the post/topic' % who,
+              int_sql("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id "
+                      "WHERE p.id=%d AND (p.deleted=1 OR t.deleted=1)" % delpost_posts[who]) == 1))
 
     def report_truth(who, _got):
         report_ids[who] = int_sql(
@@ -510,8 +511,53 @@ try:
     drive('delete topic', 'staff', lambda who: '/topic/%d/delete' % deltopic[who]['id'],
           lambda who: {},
           truth=lambda who, _got: check(
-              'delete topic: %s removed it' % who,
-              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d" % deltopic[who]['id']) == 0))
+              'delete topic: %s hid it' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d AND deleted=1" % deltopic[who]['id']) == 1))
+
+    # ---- soft deletions (#65): restore and purge are staff actions -------
+    # A hidden reply per staff tier is restored, re-hidden and purged; then a
+    # hidden topic per tier gets the same treatment.
+    soft = {}
+    for who in ('mod', 'admin', 'super'):
+        topic = new_topic('member', 'zz13 soft %s' % who)
+        add_reply('member', topic, 'zz13 soft reply %s' % who)
+        reply = int_sql("SELECT MAX(id) FROM posts WHERE topic_id=%d" % topic['id'])
+        st, _loc, _body = send('member', '/post/%d/delete' % reply, {}, csrf='valid')
+        if st not in (302, 303):
+            die('fixture soft post delete failed: %s' % st)
+        soft[who] = {'topic': topic, 'post': reply}
+
+    drive('restore post', 'staff', lambda who: '/post/%d/restore' % soft[who]['post'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'restore post: %s cleared the hidden flag' % who,
+              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d AND deleted=0"
+                      % soft[who]['post']) == 1))
+    for who in soft:
+        send('member', '/post/%d/delete' % soft[who]['post'], {}, csrf='valid')
+    drive('purge post', 'staff', lambda who: '/post/%d/purge' % soft[who]['post'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'purge post: %s removed the row' % who,
+              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d" % soft[who]['post']) == 0))
+
+    for who in soft:
+        st, _loc, _body = send('admin', '/topic/%d/delete' % soft[who]['topic']['id'], {}, csrf='valid')
+        if st not in (302, 303):
+            die('fixture soft topic delete failed: %s' % st)
+    drive('restore topic', 'staff', lambda who: '/topic/%d/restore' % soft[who]['topic']['id'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'restore topic: %s cleared the hidden flag' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d AND deleted=0"
+                      % soft[who]['topic']['id']) == 1))
+    for who in soft:
+        send('admin', '/topic/%d/delete' % soft[who]['topic']['id'], {}, csrf='valid')
+    drive('purge topic', 'staff', lambda who: '/topic/%d/purge' % soft[who]['topic']['id'],
+          lambda who: {},
+          truth=lambda who, _got: check(
+              'purge topic: %s removed the row' % who,
+              int_sql("SELECT COUNT(*) FROM topics WHERE id=%d" % soft[who]['topic']['id']) == 0))
 
     move_dest = {'mod': FORUM_IDS[1], 'admin': FORUM_IDS[2], 'super': FORUM_IDS[0]}
     drive('move topic', 'staff', '/topic/%d/move' % move_topic['id'],
@@ -584,8 +630,9 @@ try:
     reportdel_posts = {who: post_id(reportdel[who]['id']) for who in reportdel}
 
     def reportdel_truth(who, _got):
-        check('report delete-post: %s deleted the post' % who,
-              int_sql("SELECT COUNT(*) FROM posts WHERE id=%d" % reportdel_posts[who]) == 0)
+        check('report delete-post: %s hid the post/topic' % who,
+              int_sql("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id "
+                      "WHERE p.id=%d AND (p.deleted=1 OR t.deleted=1)" % reportdel_posts[who]) == 1)
         check('report delete-post: %s resolved the report' % who,
               sql("SELECT status FROM reports WHERE id=%d" % reportdel_reports[who]) == 'resolved')
 

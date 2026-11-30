@@ -183,9 +183,12 @@ class ReportController
                 $_SESSION['flash_error'] = $err;
                 return;
             }
-            $topicId = $post ? Post::delete((int) $rep['post_id']) : null;
+            $topicId = $post ? Post::hide((int) $rep['post_id'], $me) : null;
             Report::handle($id, $me, 'resolved', 'reported post deleted');
             Modlog::log($me, 'delete', 'post', (int) $rep['post_id'], 'via report #' . $id);
+            if ($post && $topicId === null) {
+                Modlog::log($me, 'delete', 'topic', (int) $post['topic_id'], 'opening post via report #' . $id);
+            }
             $_SESSION['flash_ok'] = 'Reported post deleted.';
             if ($topicId !== null) {
                 $topic = \RetroBB\Models\Topic::find($topicId);
