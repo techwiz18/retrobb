@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Modlog;
 use RetroBB\Core\Router;
@@ -21,6 +22,7 @@ class ReportController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/report');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
         View::render('report/new', ['post' => $post, 'pageTitle' => 'Report post — ' . board_name(), 'error' => null]);
     }
 
@@ -31,6 +33,7 @@ class ReportController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/report');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
         Guard::csrf(Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_title']]) . '#p' . $postId);
         if ((int) $post['user_id'] === (int) Auth::user()['id']) {
             View::render('report/new', ['post' => $post, 'pageTitle' => 'Report post', 'error' => 'You cannot report your own post.']);

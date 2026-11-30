@@ -16,7 +16,8 @@ class AlertController
         Guard::requireFeature('alerts', '/alerts');
         $me = (int) Auth::user()['id'];
         $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Notification::list($me, $page);
+        $data = Notification::list($me, $page, 25,
+            \RetroBB\Core\ForumAccess::forumIds(Auth::user()));
         $pages = max(1, (int) ceil($data['total'] / 25));
         // Visiting alerts clears the bell badge.
         Notification::markAllRead($me);
