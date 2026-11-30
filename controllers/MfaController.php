@@ -46,7 +46,7 @@ class MfaController
         $me = Auth::user();
         if (Crypto::key() === null) {
             $this->renderSecurity((int) $me['id'],
-                'MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.',
+                "Two-step verification isn't available on this board yet.",
                 []);
             return;
         }
@@ -105,7 +105,7 @@ class MfaController
         $cipher = Crypto::encrypt((string) $pending['secret']);
         if ($cipher === null) {
             Guard::flashThenReturn('/settings/security',
-                'MFA enrollment is unavailable: this board has no valid app key.');
+                "Two-step verification isn't available on this board yet.");
         }
         $codes = Mfa::activateTotp((int) $me['id'], (string) $pending['label'], $cipher, $step);
         unset($_SESSION['mfa_enroll']);
@@ -278,7 +278,7 @@ class MfaController
         $me = Auth::user();
         if (Crypto::key() === null) {
             Guard::flashThenReturn('/settings/security',
-                'MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
+                "Two-step verification isn't available on this board yet.");
         }
         if (!WebAuthn::available()) {
             Guard::flashThenReturn('/settings/security',
@@ -297,7 +297,7 @@ class MfaController
         $me = Auth::user();
         if (Crypto::key() === null) {
             Guard::flashThenReturn('/settings/security',
-                'MFA enrollment is unavailable: this board has no valid app key. Ask the site owner to set app_key in config.php.');
+                "Two-step verification isn't available on this board yet.");
         }
         if (!WebAuthn::available()) {
             Guard::flashThenReturn('/settings/security',

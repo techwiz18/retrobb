@@ -165,6 +165,7 @@ page (or flashes and returns) and the action never runs.
 | 115 | POST | `/settings/security/passkey/new` | MfaController::passkeyAdd | member | session | yes |
 | 116 | GET | `/admin/security` | Admin\MaintenanceAdminController::securityPage | super | — | — |
 | 117 | POST | `/admin/user/(\d+)/mfa-reset` | Admin\UsersAdminController::mfaReset | super | session | yes |
+| 118 | POST | `/admin/security/app-key` | Admin\MaintenanceAdminController::generateAppKey | super | session | yes |
 
 ## Notes
 

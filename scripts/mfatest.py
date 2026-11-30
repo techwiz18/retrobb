@@ -67,11 +67,14 @@ PASSKEY_ONLY = 'mfa_passkey_only'
 EPOCH_PROBE = 'mfa_epoch_probe'
 PW_RESET_PROBE = 'mfa_pwreset_probe'
 SHARED_PROBE = 'mfa_shared_probe'
+# Provisioning probe (ticket #78): a non-super admin refused the app-key action.
+APPKEY_ADMIN = 'mfa_appkey_admin'
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
-               SHARED_PROBE]
+               SHARED_PROBE, APPKEY_ADMIN]
 BANNER = 'Two-step verification is required for staff'
 PASSKEY_ERROR = 'could not be added'
+NEUTRAL_MFA = "Two-step verification isn't available on this board yet."
 
 
 def session():
@@ -191,6 +194,7 @@ def cleanup():
     # Reset entries name the target in detail and the actor by id; clear both
     # before the probe users (and their join targets) disappear.
     names = ','.join("'%s'" % u for u in PROBE_USERS)
+    sql("DELETE FROM modlog WHERE action='mfa_app_key_generate'")
     sql("DELETE m FROM modlog m LEFT JOIN users u ON u.id=m.actor_id"
         " WHERE m.action='mfa_reset'"
         " AND (m.detail IN (%s) OR u.username IN (%s))" % (names, names))
@@ -333,6 +337,42 @@ def get_noredirect(op, path):
         return r.status, r.url, r.read().decode()
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get('Location', ''), e.read().decode()
+
+
+def docker(*args):
+    return subprocess.run(list(args), capture_output=True, text=True)
+
+
+def start_key_board(tag, ro_config=None):
+    """A throwaway board for app-key writes (ticket #78).
+
+    The gate board's config.php is a single-file bind mount, so rename() over
+    it is EBUSY — the supply-the-snippet branch. A second board with the repo
+    mounted as a directory and either a plain ROOT/config.php (writable rename)
+    or a read-only config mount is how the two write paths are driven.
+    """
+    name = 'retrobb-mfatest-%s-%d' % (tag, os.getpid())
+    docker('docker', 'rm', '-f', name)
+    args = ['docker', 'run', '-d', '--rm', '--name', name, '-p', '0:8000',
+            '-v', ROOT + ':/app', '-w', '/app', '--network', 'retrobb-net']
+    if ro_config:
+        args += ['-v', ro_config + ':/app/config.php:ro']
+    args += ['retrobb-php', 'php', '-S', '0.0.0.0:8000',
+             '-t', 'public', 'public/router.php']
+    if docker(*args).returncode != 0:
+        return name, None
+    out = docker('docker', 'port', name, '8000').stdout.strip()
+    port = out.splitlines()[0].rsplit(':', 1)[-1] if out else ''
+    if not port:
+        return name, None
+    board = 'http://localhost:%s' % port
+    for _ in range(20):
+        try:
+            urllib.request.urlopen(board + '/login', timeout=2).read()
+            break
+        except Exception:
+            time.sleep(0.5)
+    return name, board
 
 
 # --- software authenticator (passkeys, ticket #57) ------------------------
@@ -1290,8 +1330,8 @@ try:
         check('passkey enrollment is refused without an app key',
               status == 302 and loc.endswith('/settings/security'), loc)
         _, _, sec = get(pk_user, '/settings/security')
-        check('the passkey refusal explains the missing app key',
-              'no valid app key' in sec)
+        check('the passkey refusal stays neutral about board setup',
+              NEUTRAL_MFA in sec and 'app_key' not in sec and 'config.php' not in sec)
         status, loc, _ = register_passkey(pk_user, auth, 'Keyless')
         check('a passkey registration without an app key is refused',
               status == 302 and loc.endswith('/settings/security'), loc)
@@ -1465,6 +1505,164 @@ try:
                                      {'csrf': csrf(page), 'credential': only_id})
     check('the passkey-only credential is removed after step-up',
           status == 302 and passkey_rows(PASSKEY_ONLY) == [], loc)
+
+    # --- app-key provisioning (issue #78) ---------------------------------
+    # An existing board without an app_key: a super admin generates one from
+    # AdminCP → Security. The gate board's config.php is a single-file bind
+    # mount (rename() there is EBUSY), so the writable path runs on a second
+    # board whose config is a plain file in the repo's directory mount.
+    main_base = base
+    cfg_src = os.path.join(ROOT, 'storage', 'test-config.php')
+    with open(cfg_src) as fh:
+        live_cfg = fh.read()
+    keyless_cfg = re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", live_cfg)
+    root_cfg = os.path.join(ROOT, 'config.php')
+    # Docker creates a single-file bind mount's target here as root (the gate
+    # board mounts storage/test-config.php over it), so a leftover empty file
+    # is not ours to truncate. Remove it through a container.
+    if os.path.isfile(root_cfg) and not os.access(root_cfg, os.W_OK):
+        docker('docker', 'run', '--rm', '-v', ROOT + ':/app', 'retrobb-php',
+               'rm', '-f', '/app/config.php')
+    root_backup = None
+    if os.path.isfile(root_cfg):
+        with open(root_cfg) as fh:
+            root_backup = fh.read()
+    key_board = ro_board = ro_dir = None
+    try:
+        sql("DELETE FROM modlog WHERE action='mfa_app_key_generate'")
+        with open(root_cfg, 'w') as fh:
+            fh.write(keyless_cfg)
+        os.chmod(root_cfg, 0o604)  # not the umask default: the mode must survive
+        key_board, key_base = start_key_board('appkey')
+        check('the keyless probe board starts', key_base is not None, key_board)
+        if key_base:
+            base = key_base
+            status, _, page = get(admin, '/admin/security')
+            check('the security page offers to generate a missing app key',
+                  status == 200 and 'Generate app key' in page, page[-200:])
+            check('a missing key is not reported as configured',
+                  'App key configured' not in page)
+            status, loc, _ = post_noredirect(admin, '/admin/security/app-key',
+                                             {'csrf': csrf(page)})
+            check('generating an app key returns to the security page',
+                  status == 302 and loc.endswith('/admin/security'), loc)
+            with open(root_cfg) as fh:
+                written = fh.read()
+            m = re.search(r"'app_key' => '([0-9a-f]{64})'", written)
+            new_key = m.group(1) if m else ''
+            check('generating writes a 64-hex app_key into config.php',
+                  bool(new_key), written[-200:])
+            check('generating keeps every other config value',
+                  "=> '%s'," % DB in written and "'mysql_pass' => 'retrobb'" in written)
+            check('generating preserves the config file mode',
+                  os.stat(root_cfg).st_mode & 0o777 == 0o604,
+                  oct(os.stat(root_cfg).st_mode & 0o777))
+            check('generating keeps the super admin signed in',
+                  get(admin, '/admin/security')[0] == 200)
+            status, _, page = get(admin, '/admin/security')
+            fingerprint = (hashlib.sha256(bytes.fromhex(new_key)).hexdigest()[:8]
+                           if new_key else '')
+            check('a configured key is reported with its fingerprint',
+                  status == 200 and 'App key configured' in page and fingerprint in page,
+                  page[-200:])
+            check('a configured key offers no rotation control',
+                  'Generate app key' not in page and 'Rotate' not in page)
+            status, loc, _ = post_noredirect(admin, '/admin/security/app-key',
+                                             {'csrf': csrf(page)})
+            check('generating again is refused',
+                  status == 302 and loc.endswith('/admin/security'), loc)
+            with open(root_cfg) as fh:
+                again = re.search(r"'app_key' => '([0-9a-f]{64})'", fh.read())
+            check('the refusal never rewrites the key',
+                  again is not None and again.group(1) == new_key)
+            check('one generation writes exactly one modlog row',
+                  sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_app_key_generate'")
+                  == '1')
+            logged_detail = sql("SELECT detail FROM modlog"
+                                " WHERE action='mfa_app_key_generate'")
+            logged_type = sql("SELECT target_type FROM modlog"
+                              " WHERE action='mfa_app_key_generate'")
+            check('the modlog entry carries no secret',
+                  logged_detail == '' and logged_type == 'board'
+                  and new_key not in logged_detail)
+            _, _, sec = get(admin, '/settings/security')
+            check('enrollment is offered on the next request',
+                  NEUTRAL_MFA not in sec and 'Add authenticator app' in sec, sec[-200:])
+            check('members never see the app key or the config path',
+                  'app_key' not in sec and 'config.php' not in sec)
+            new_secret, enroll_page = enroll(admin)
+            check('enrollment starts now the key exists', bool(new_secret),
+                  enroll_page[-200:])
+            logout(admin)
+            admin, _, _ = sign_in('admin', 'admin123')
+
+        # An unwritable config.php: the snippet is shown and nothing is written.
+        generation_rows = sql("SELECT COUNT(*) FROM modlog"
+                              " WHERE action='mfa_app_key_generate'")
+        ro_dir = tempfile.mkdtemp(prefix='retrobb-appkey-')
+        ro_cfg = os.path.join(ro_dir, 'config.php')
+        with open(ro_cfg, 'w') as fh:
+            fh.write(keyless_cfg)
+        ro_board, ro_base = start_key_board('appkey-ro', ro_cfg)
+        check('the read-only config probe board starts', ro_base is not None, ro_board)
+        if ro_base:
+            base = ro_base
+            status, _, page = get(admin, '/admin/security')
+            check('the read-only board also offers generation',
+                  status == 200 and 'Generate app key' in page, page[-200:])
+            status, _, page = post_noredirect(admin, '/admin/security/app-key',
+                                              {'csrf': csrf(page)})
+            m = re.search(r"'app_key' =&gt; '([0-9a-f]{64})'", page)
+            check('an unwritable config shows the exact snippet and env alternative',
+                  status == 200 and bool(m) and 'RETROBB_APP_KEY' in page, page[-300:])
+            with open(ro_cfg) as fh:
+                check('the unwritable config file is unchanged', fh.read() == keyless_cfg)
+            shown = m.group(1) if m else ''
+            check('a failed write stores no key in the settings table',
+                  bool(shown)
+                  and sql("SELECT COUNT(*) FROM settings WHERE `key`='app_key'") == '0'
+                  and sql("SELECT COUNT(*) FROM settings WHERE `value` LIKE '%%%s%%'"
+                          % shown) == '0')
+            check('a failed write logs nothing',
+                  sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_app_key_generate'")
+                  == generation_rows)
+
+        # Tier and step-up on the main board (which already has a key): both
+        # must refuse before the key check, and never touch the config.
+        base = main_base
+        plain_admin = make_user(APPKEY_ADMIN, 'admin', 0)
+        status, _, _ = post_noredirect(plain_admin, '/admin/security/app-key',
+                                       {'csrf': 'stale'})
+        check('a non-super administrator cannot generate an app key',
+              status == 403, status)
+        set_stepup('1')
+        try:
+            time.sleep(2)
+            _, _, page = get(probe_admin, '/settings/security')
+            status, loc, _ = post_noredirect(probe_admin, '/admin/security/app-key',
+                                             {'csrf': csrf(page)})
+            check('generating without a recent proof goes to step-up',
+                  status == 302 and '/settings/security/stepup' in loc, loc)
+        finally:
+            restore_stepup()
+        with open(cfg_src) as fh:
+            check('the refused attempts leave the live config untouched',
+                  fh.read() == live_cfg)
+        check('the refused attempts log nothing',
+              sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_app_key_generate'")
+              == generation_rows)
+    finally:
+        base = main_base
+        for name in (key_board, ro_board):
+            if name:
+                docker('docker', 'rm', '-f', name)
+        if ro_dir:
+            shutil.rmtree(ro_dir, ignore_errors=True)
+        if os.path.isfile(root_cfg):
+            os.remove(root_cfg)
+        if root_backup:  # a real config file was there before; put it back
+            with open(root_cfg, 'w') as fh:
+                fh.write(root_backup)
 
 finally:
     cleanup()

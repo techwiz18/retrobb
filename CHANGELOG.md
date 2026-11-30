@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 ### Added
+- AdminCP app-key provisioning (issue #78): **AdminCP → Security** (super admin,
+  step-up) gains **Generate app key** when the board has none. It writes a
+  random 64-hex `app_key` into `config.php` by merging the existing returned
+  array through a sibling temp file and `rename()`, preserving the file mode, so
+  a failed write cannot truncate a live config. An unwritable `config.php`
+  shows the exact line to paste and the `RETROBB_APP_KEY` alternative instead;
+  the key is never stored in the settings table. An existing key is shown as
+  "key configured" with an 8-character fingerprint and is never rotated, and
+  each generation is one `mfa_app_key_generate` mod-log entry with no secret.
+  Member-facing copy for a keyless board is now neutral ("Two-step verification
+  isn't available on this board yet."); the actionable notice lives on the
+  AdminCP dashboard and Security tab.
 - Mobile stacking (issue #1): on phones topic rows become one wrapping meta
   line (title, author, replies, views, last post), post header/footer actions
   and recent/profile rows wrap instead of squeezing, composer inputs never

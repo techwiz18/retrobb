@@ -695,6 +695,14 @@ try:
               'admin settings save: board name unchanged',
               sql("SELECT `value` FROM settings WHERE `key`='board_name'") == board_name))
 
+    # The test board already has an app key, so the super tier must land on the
+    # refusal (no rotate, no log) — the write paths live in scripts/mfatest.py.
+    drive('app key generate', 'super', '/admin/security/app-key',
+          lambda who: {}, loc='/admin/security',
+          truth=lambda who, _got: check(
+              'app key generate: %s did not rotate the key' % who,
+              sql("SELECT COUNT(*) FROM modlog WHERE action='mfa_app_key_generate'") == '0'))
+
     tagline = sql("SELECT `value` FROM settings WHERE `key`='board_tagline'")
     labels = {sk: sql("SELECT `value` FROM settings WHERE `key`='skin_label_%s'" % sk)
               for sk in ('classic', 'midnight', 'silver')}
