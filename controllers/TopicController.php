@@ -527,9 +527,8 @@ class TopicController
         action: delete, merge and split share this one rule. */
     private static function staffTopicGuard(array $topic, string $verb): void
     {
-        if ((int) ($topic['user_id'] ?? 0) !== (int) Auth::user()['id']
-            && ($topic['author_group'] ?? 'member') !== 'member' && !Auth::isSuper()) {
-            Guard::forbidden('Only super admins can ' . $verb . ' staff topics.');
+        if ($err = Moderation::staffTopicError($topic, (int) Auth::user()['id'], Auth::isSuper(), $verb)) {
+            Guard::forbidden($err);
         }
     }
 }

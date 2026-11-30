@@ -116,6 +116,17 @@ class Moderation
         return null;
     }
 
+    /** The same shield for topics (#35); single and bulk deletes both ask it. */
+    public static function staffTopicError(array $topic, int $actorId, bool $actorSuper, string $verb): ?string
+    {
+        if ((int) ($topic['user_id'] ?? 0) !== $actorId
+            && ($topic['author_group'] ?? 'member') !== 'member'
+            && !$actorSuper) {
+            return 'Only super admins can ' . $verb . ' staff topics.';
+        }
+        return null;
+    }
+
     /** Shared post edit/delete policy (#34): the topic page buttons and the
         endpoints consume the same rule. Null = allowed, else the refusal
         message the endpoint flashes. $post must carry the topic's `locked`
@@ -315,11 +326,9 @@ class Moderation
                         continue;
                     }
                     // Same shield as the single-topic delete.
-                    if ((int) $topic['user_id'] !== $actor
-                        && ($topic['author_group'] ?? 'member') !== 'member'
-                        && !\RetroBB\Core\Auth::isSuper()) {
-                        $failure = [$id, 'Only super admins can delete staff topics.'];
-                        throw new \RuntimeException($failure[1]);
+                    if ($err = self::staffTopicError($topic, $actor, \RetroBB\Core\Auth::isSuper(), 'delete')) {
+                        $failure = [$id, $err];
+                        throw new \RuntimeException($err);
                     }
                     Topic::hide($id, $actor);
                     Modlog::log($actor, 'delete', 'topic', $id, mb_substr($title, 0, 150));
