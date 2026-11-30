@@ -15,6 +15,16 @@ check('users page lists members', 'dialup_dan' in op.open(base + '/admin/users')
 check('modlog page renders', 'Mod log' in op.open(base + '/admin/modlog').read().decode())
 check('bans page renders', 'Bans' in op.open(base + '/admin/bans').read().decode())
 
+# --- MFA enrollment overview (issue #80) --------------------------------
+sec = op.open(base + '/admin/security').read().decode()
+check('security tab renders the enrollment overview', 'mfa-overview' in sec)
+check('security overview offers every enrollment filter',
+      all(('data-filter="%s"' % f) in sec
+          for f in ('all', 'enrolled', 'not-enrolled', 'required-missing')))
+member_id = db_sql("SELECT id FROM users WHERE username='dialup_dan'")
+check('security overview resets through the existing user route',
+      '/admin/user/%s/mfa-reset' % member_id in sec, member_id)
+
 # --- settings registry contract (issue #45) ------------------------------
 def field(html, name):
     m = re.search(r'name="%s"[^>]*value="([^"]*)"' % re.escape(name), html)
@@ -228,6 +238,8 @@ check('non-super admin cannot rebuild content',
       try_post(member, '/admin/repair-html', {'op': 'run'}) == 403)
 check('maintenance entry is hidden from the non-super dashboard and nav',
       '/admin/maintenance' not in member.open(base + '/admin').read().decode())
+check('non-super admin blocked from the security tab',
+      try_get(member, '/admin/security') == 403)
 submit('/admin/users', '/admin/user/3/group', {'group': 'member'})
 
 # --- AdminCP Maintenance area (issue #16) --------------------------------
