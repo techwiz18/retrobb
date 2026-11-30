@@ -29,6 +29,7 @@ require_once $root . '/core/Modlog.php';
 require_once $root . '/core/ForumAccess.php';
 require_once $root . '/core/Captcha.php';
 require_once $root . '/core/Totp.php';
+require_once $root . '/core/Qr.php';
 require_once $root . '/core/Cbor.php';
 require_once $root . '/core/WebAuthn.php';
 require_once $root . '/models/User.php';
