@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **128 routes:** 59 GET, 69 POST.
-- **Tiers:** public 22, public/guest 2, member 36, staff 26, admin 19, super 23.
-- **CSRF:** 69/69 POST routes; 67 session tokens, 2 anonymous.
+- **130 routes:** 60 GET, 70 POST.
+- **Tiers:** public 22, public/guest 2, member 36, staff 28, admin 19, super 23.
+- **CSRF:** 70/70 POST routes; 68 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -176,6 +176,8 @@ page (or flashes and returns) and the action never runs.
 | 126 | POST | `/topic/(\d+)/purge` | TopicController::purge | staff | session | yes |
 | 127 | POST | `/post/(\d+)/restore` | TopicController::restorePost | staff | session | yes |
 | 128 | POST | `/post/(\d+)/purge` | TopicController::purgePost | staff | session | yes |
+| 129 | GET | `/mod/topics/bulk` | ModController::bulkForm | staff | — | — |
+| 130 | POST | `/mod/topics/bulk` | ModController::bulkSubmit | staff | session | yes |
 
 ## Notes
 
@@ -193,6 +195,12 @@ page (or flashes and returns) and the action never runs.
   `POST /post/{id}/delete` set the row's `deleted` flag; only the staff
   `restore`/`purge` routes remove content for good. Purging is refused unless
   the row is already hidden, so a purge never refunds the counters twice.
+- **Bulk actions (#66).** `GET /mod/topics/bulk` is the confirm step and
+  `POST` applies one batch in a single transaction: a refusal on any topic
+  rolls the whole batch back. The selection is capped at `topics_per_page`,
+  every selected topic must be visible to the actor, and a move destination
+  must pass `ForumAccess::allowed(..., START)` — the same check as a
+  single-topic move.
 - **`/admin/reports` and `/admin/report/{id}/...` are staff, not admin.** They
   are the shared moderation queue with AdminCP chrome. A moderator may use
   them; a non-super administrator may not use the super-only routes.

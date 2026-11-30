@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 ### Added
+- Mass moderation (issue #66): staff get checkbox selection on a forum's topic
+  list (with select-all-on-page) and a confirm step at `GET /mod/topics/bulk`.
+  Confirming applies one action — move, delete, lock, unlock, pin or unpin —
+  to the whole selection in a single transaction through
+  `POST /mod/topics/bulk`: a refusal on any topic rolls the batch back, the
+  flash reports every topic's outcome, and each affected topic is modlogged
+  with the actor and action. Delete goes through the soft-delete path, a move
+  offers and re-checks only destinations the actor may start topics in, and
+  the selection is capped at `topics_per_page`.
 - Soft deletions (issue #65): deleting a post or topic hides it and records who
   did it and when (`deleted`, `deleted_by`, `deleted_at` on both tables)
   instead of removing the row. Hidden content leaves forum and topic listings,
