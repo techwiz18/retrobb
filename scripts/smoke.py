@@ -170,6 +170,24 @@ try:
                                'description': '', 'parent_id': str(gfor)})
     check('a fourth nesting level is refused',
           sql("SELECT COUNT(*) FROM forums WHERE name='%s'" % (mark + ' too deep')) == '0')
+
+    # Re-parenting a subtree must count its whole height: moving the parent
+    # (with child and grandchild below it) under a depth-2 forum would put the
+    # grandchild at level 4, so the move is refused (review fix).
+    xname, tname = mark + ' other root', mark + ' depth two'
+    apost('/admin/add-forum', {'category_id': cat, 'name': xname,
+                               'description': '', 'parent_id': '0'})
+    xfor = int(sql("SELECT id FROM forums WHERE name='%s'" % xname) or 0)
+    apost('/admin/add-forum', {'category_id': cat, 'name': tname,
+                               'description': '', 'parent_id': str(xfor)})
+    tfor = int(sql("SELECT id FROM forums WHERE name='%s'" % tname) or 0)
+    check('the depth-2 target forum was created',
+          xfor > 0 and tfor > 0
+          and sql("SELECT parent_id FROM forums WHERE id=%d" % tfor) == str(xfor), (xfor, tfor))
+    apost('/admin/forum/%d/rename' % pfor, {'name': pname, 'description': 'parent',
+                                            'category_id': cat, 'parent_id': str(tfor)})
+    check('a subtree that would pass depth 3 is refused',
+          sql("SELECT COALESCE(parent_id,0) FROM forums WHERE id=%d" % pfor) == '0')
 finally:
     sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.title LIKE 'zz67 %'")
     sql("DELETE FROM topics WHERE title LIKE 'zz67 %'")

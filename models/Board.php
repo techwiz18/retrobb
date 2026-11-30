@@ -91,6 +91,26 @@ class Board
         return $out;
     }
 
+    /** Levels below a forum (0 for a leaf), for bounding a moved subtree. */
+    public static function subtreeHeight(int $forumId): int
+    {
+        $map = self::parentMap();
+        $height = 0;
+        $level = [$forumId => 0];
+        $queue = [$forumId];
+        while ($queue) {
+            $id = array_shift($queue);
+            foreach ($map as $child => $parent) {
+                if ($parent === $id && !isset($level[$child])) {
+                    $level[$child] = $level[$id] + 1;
+                    $height = max($height, $level[$child]);
+                    $queue[] = $child;
+                }
+            }
+        }
+        return $height;
+    }
+
     /** @return array categories each with a tree of forums (children keyed) */
     public static function index(): array
     {
@@ -375,7 +395,7 @@ class Board
             if (!$parent) {
                 return ['ok' => false, 'error' => 'Parent forum not found.'];
             }
-            if (self::depth($parentId) + 1 > self::MAX_DEPTH) {
+            if (self::depth($parentId) + 1 + self::subtreeHeight($id) > self::MAX_DEPTH) {
                 return ['ok' => false, 'error' => 'Sub-forums may nest at most ' . self::MAX_DEPTH . ' levels deep.'];
             }
             // A sub-forum lives in its parent's category; adopt it.

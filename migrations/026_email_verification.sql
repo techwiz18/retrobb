@@ -1,4 +1,4 @@
--- RetroBB 024: email verification (ticket #60). Adding the column gives every
+-- RetroBB 026: email verification (ticket #60). Adding the column gives every
 -- existing row the default of 1, so an upgrade verifies nobody out; the default
 -- then flips to 0 so accounts created later (registration) start unverified.
 ALTER TABLE users ADD COLUMN email_verified TINYINT NOT NULL DEFAULT 1;

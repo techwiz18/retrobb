@@ -125,13 +125,90 @@ final class ForumAccess
     public static function visibleIndex(?array $user, string $action = self::VIEW): array
     {
         $cats = [];
+        $shown = $total = 0;
         foreach (Board::index() as $cat) {
-            $cat['forums'] = self::filterTree($user, $cat['forums'], $action);
-            if ($cat['forums']) {
+            $kept = self::filterTree($user, $cat['forums'], $action);
+            $shown += count(Board::flatten($kept));
+            $total += count(Board::flatten($cat['forums']));
+            if ($kept) {
+                $cat['forums'] = $kept;
                 $cats[] = $cat;
             }
         }
+        if ($shown < $total) {
+            foreach ($cats as &$cat) {
+                $cat['forums'] = self::pruneLastPosts($cat['forums']);
+            }
+            unset($cat);
+        }
         return $cats;
+    }
+
+    /** filterTree for a forum page's child list, with viewer-safe last posts. */
+    public static function visibleChildren(?array $user, array $forums, string $action = self::VIEW): array
+    {
+        $kept = self::filterTree($user, $forums, $action);
+        return count(Board::flatten($kept)) < count(Board::flatten($forums))
+            ? self::pruneLastPosts($kept) : $kept;
+    }
+
+    /**
+     * A parent's last-post cell rolls up from its whole subtree (issue #67),
+     * so a topic in a hidden child would leak its title and author on the
+     * index. Keep the stored cell only when its topic still sits in a visible
+     * forum of that subtree; otherwise fall back to a visible child's cell.
+     */
+    private static function pruneLastPosts(array $forums): array
+    {
+        $pointerForum = [];
+        $pointers = [];
+        foreach (Board::flatten($forums) as $f) {
+            if (!empty($f['last_topic_id'])) {
+                $pointers[(int) $f['last_topic_id']] = true;
+            }
+        }
+        if ($pointers) {
+            $st = Db::pdo()->query(
+                'SELECT id, forum_id FROM topics WHERE id IN (' . implode(',', array_keys($pointers)) . ')'
+            );
+            foreach ($st->fetchAll() as $t) {
+                $pointerForum[(int) $t['id']] = (int) $t['forum_id'];
+            }
+        }
+        $walk = function (array $forums) use (&$walk, $pointerForum): array {
+            $out = [];
+            $visible = [];
+            foreach ($forums as $f) {
+                $child = $walk($f['children'] ?? []);
+                $f['children'] = $child['nodes'];
+                $subtree = [(int) $f['id'] => true] + $child['ids'];
+                $topicId = (int) ($f['last_topic_id'] ?? 0);
+                if ($topicId > 0 && !isset($subtree[$pointerForum[$topicId] ?? 0])) {
+                    $best = null;
+                    foreach ($child['nodes'] as $c) {
+                        if (!empty($c['last_topic_id'])
+                            && ($best === null || self::newerLastPost($c, $best))) {
+                            $best = $c;
+                        }
+                    }
+                    foreach (['last_topic_id', 'last_title', 'last_slug', 'last_user', 'last_user_id', 'last_at'] as $key) {
+                        $f[$key] = $best[$key] ?? null;
+                    }
+                }
+                $out[] = $f;
+                $visible += $subtree;
+            }
+            return ['nodes' => $out, 'ids' => $visible];
+        };
+        return $walk($forums)['nodes'];
+    }
+
+    /** Newest rolled-up cell: last post time, then topic id (see recountForum). */
+    private static function newerLastPost(array $a, array $b): bool
+    {
+        $at = (string) ($a['last_at'] ?? '');
+        $bt = (string) ($b['last_at'] ?? '');
+        return $at !== $bt ? $at > $bt : (int) $a['last_topic_id'] > (int) $b['last_topic_id'];
     }
 
     /**

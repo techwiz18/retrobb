@@ -395,4 +395,101 @@ finally:
         "(SELECT p.topic_id, p.id FROM posts) p JOIN "
         "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
 
+# --- forum-visibility leaks (review of #64/#67) --------------------------
+# A child forum hidden from members and guests, holding one recent topic.
+# The parent stays visible, so its rolled-up last-post cell, the author's
+# recent-post list, the report form, the reaction endpoint and an alert that
+# already points at the topic must all treat that topic as invisible.
+rf = 'zzrf%d' % os.getpid()
+pname, cname = rf + ' parent', rf + ' child'
+pfor = cfor = tid = fpid = 0
+
+
+def post_with_token(op, path, fields, token):
+    fields = dict(fields, csrf=token)
+    try:
+        r = op.open(urllib.request.Request(base + path,
+            data=urllib.parse.urlencode(fields).encode()))
+        return r.read().decode(), r.status
+    except urllib.error.HTTPError as e:
+        return e.read().decode(), e.code
+
+
+try:
+    cat = sql("SELECT id FROM categories ORDER BY id LIMIT 1")
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': pname, 'description': '', 'parent_id': '0'})
+    pfor = int(sql("SELECT id FROM forums WHERE name='%s'" % pname) or 0)
+    post(super_s, '/admin/structure', '/admin/add-forum',
+         {'category_id': cat, 'name': cname, 'description': '', 'parent_id': str(pfor)})
+    cfor = int(sql("SELECT id FROM forums WHERE name='%s'" % cname) or 0)
+    title = rf + ' secret title'
+    post(super_s, '/new-topic/%d' % cfor, '/new-topic/%d' % cfor,
+         {'title': title, 'body': 'secret body ' + rf})
+    tid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % title) or 0)
+    fpid = int(sql("SELECT id FROM posts WHERE topic_id=%d ORDER BY id LIMIT 1" % tid) or 0)
+    check('visibility leak fixtures created',
+          pfor > 0 and cfor > 0 and tid > 0 and fpid > 0, (pfor, cfor, tid, fpid))
+
+    post(super_s, '/admin/forum/%d/permissions' % cfor,
+         '/admin/forum/%d/permissions' % cfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0'})
+    check('the child forum is hidden from members and guests',
+          sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='member'" % cfor) == '0')
+
+    member, guest = session(), session()
+    login(member, 'dialup_dan', 'password123')
+    member_id = int(sql("SELECT id FROM users WHERE username='dialup_dan'") or 0)
+    token = csrf(get(member, '/')[0])
+
+    # S4: the parent is visible; its rolled-up last post came from the child.
+    for who, op in (('member', member), ('guest', guest)):
+        home, _ = get(op, '/')
+        check('%s index keeps the visible parent' % who, pname in home)
+        check('%s index hides the hidden child\'s last post' % who, title not in home)
+    home, _ = get(super_s, '/')
+    check('staff index still shows the hidden child\'s last post', title in home)
+    pseg = re.sub(r'[^a-z0-9]+', '-', pname.lower()).strip('-') + '.f%d' % pfor
+    ppage, _ = get(member, '/forum/' + pseg)
+    check('parent forum page hides the hidden child\'s last post', title not in ppage)
+    ppage, _ = get(super_s, '/forum/' + pseg)
+    check('parent forum page keeps it for staff', title in ppage)
+
+    # S1: the topic author's public profile must not list it.
+    prof, _ = get(member, '/members/admin.u1')
+    check('profile hides a post in a forum the viewer may not view', title not in prof)
+    prof, _ = get(super_s, '/members/admin.u1')
+    check('profile still lists it for a viewer who may view the forum', title in prof)
+
+    # S2: the report form and the submit endpoint are both invisible.
+    _, code = get(member, '/post/%d/report' % fpid)
+    check('report form is 404 for a post in a hidden forum', code == 404, code)
+    _, rcode = post_with_token(member, '/post/%d/report' % fpid, {'reason': rf}, token)
+    check('report submit is 404 for a post in a hidden forum', rcode == 404, rcode)
+    check('refused report stored nothing',
+          sql("SELECT COUNT(*) FROM reports WHERE post_id=%d AND reporter_id=%d" % (fpid, member_id)) == '0')
+
+    # S3: a reaction neither writes a row nor notifies the author.
+    _, xcode = post_with_token(member, '/post/%d/react' % fpid, {'reaction': 'like'}, token)
+    check('reaction on a post in a hidden forum is 404', xcode == 404, xcode)
+    check('refused reaction stored nothing',
+          sql("SELECT COUNT(*) FROM post_reactions WHERE post_id=%d AND user_id=%d" % (fpid, member_id)) == '0')
+
+    # S5: an alert that already points at the topic must not reveal its title.
+    if tid > 0:
+        sql("INSERT INTO notifications (user_id, actor_id, type, topic_id, post_id, created_at) "
+            "VALUES (%d, 1, 'reply', %d, %d, NOW())" % (member_id, tid, fpid))
+        alerts, _ = get(member, '/alerts')
+        check('alert hides the title of a topic in a hidden forum', title not in alerts)
+finally:
+    if tid > 0:
+        sql("DELETE FROM notifications WHERE topic_id=%d AND user_id=%d" % (tid, member_id))
+    if fpid > 0:
+        sql("DELETE FROM post_reactions WHERE post_id=%d" % fpid)
+        sql("DELETE FROM reports WHERE post_id=%d" % fpid)
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM topics WHERE forum_id IN (%d,%d)" % (pfor, cfor))
+    sql("DELETE FROM forums WHERE id=%d" % cfor)
+    sql("DELETE FROM forums WHERE id=%d" % pfor)
+
 finish()
