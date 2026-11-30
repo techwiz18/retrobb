@@ -5,7 +5,11 @@ namespace RetroBB\Core\Import;
 
 use PDO;
 
-/** Shared source-database plumbing for board importers. */
+/**
+ * Shared source-database plumbing for board importers. A reader only reads:
+ * the controller inserts, through the re-run guard (see Guard), so every
+ * importer — present or future — gets idempotent retries for free.
+ */
 abstract class Base
 {
     protected PDO $src;

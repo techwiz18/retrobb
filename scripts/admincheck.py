@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, session, login, csrf
+from _webtest import BASE as base, session, login, csrf, sql as db_sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 op = session()
@@ -41,6 +41,7 @@ prior_src = op.open(base + '/admin/settings').read().decode()
 PRIOR = {k: field(prior_src, k) for k in
          ('board_name', 'posts_per_page',
           'flood_seconds', 'edit_window_mins', 'delete_window_mins')}
+PRIOR_HOME = db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'")
 PRIOR_PROVIDER = selected(op.open(base + '/admin/spam').read().decode(), 'captcha_provider')
 PRIOR_FEATURES = op.open(base + '/admin/features').read().decode()
 FEATURE_KEYS = ['feature_alerts', 'feature_mentions', 'feature_reactions', 'feature_pms',
@@ -70,6 +71,19 @@ check('settings save clamps through the registry', settings_field('posts_per_pag
 save_settings({'return': 'settings', 'flood_seconds': '7200', 'edit_window_mins': '7200', 'delete_window_mins': '7200'})
 windows = [settings_field(k) for k in ('flood_seconds', 'edit_window_mins', 'delete_window_mins')]
 check('settings save keeps windows above an hour', windows == ['7200', '7200', '7200'], windows)
+
+# Optional homepage link (issue #61): a full absolute http(s) URL, or empty.
+# Anything else is refused with a message and the stored value stays put.
+HOME = 'https://example.org/portal'
+save_settings({'return': 'settings', 'homepage_url': HOME})
+check('homepage setting stores a valid absolute URL',
+      db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'") == HOME,
+      db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'"))
+for bad in ('/portal', 'javascript:alert(1)', 'example.org', 'https://exa mple.org', 'https://'):
+    page = save_settings({'return': 'settings', 'homepage_url': bad})
+    check('homepage setting rejects ' + repr(bad),
+          db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'") == HOME
+          and 'flash-error' in page and 'Homepage link was not saved' in page)
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': 'builtin'})
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': 'bogus'})
 spam_html = op.open(base + '/admin/spam').read().decode()
@@ -78,7 +92,7 @@ check('spam save rejects a provider outside the registry allowlist',
 
 # Restore the captured values so later suites and the operator's board see the
 # same settings they had before this suite ran.
-save_settings(dict(PRIOR, **{'return': 'settings'}))
+save_settings(dict(PRIOR, **{'return': 'settings', 'homepage_url': PRIOR_HOME}))
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': PRIOR_PROVIDER})
 submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
 # --- theme customization contract (issue #15) ----------------------------
@@ -141,6 +155,37 @@ r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/ap
                     'retrobb-php', 'php', '-r', php],
                    capture_output=True, text=True)
 check('theme_overrides registry validation is strict', r.returncode == 0,
+      (r.stdout + r.stderr).strip()[:200])
+
+# The homepage link is a registry rule too (issue #61): absolute http(s) or
+# empty, never a relative path, script URL or malformed address.
+php = r'''
+require "/app/core/Settings.php";
+$cases = [
+  ["", ""],
+  ["https://example.org/portal", "https://example.org/portal"],
+  ["http://example.org", "http://example.org"],
+  ["/portal", null],
+  ["example.org", null],
+  ["javascript:alert(1)", null],
+  ["ftp://example.org", null],
+  ["https://", null],
+  ["https://exa mple.org", null],
+];
+$bad = 0;
+foreach ($cases as [$in, $want]) {
+  $got = \RetroBB\Core\Settings::coerce("homepage_url", $in);
+  if ($got !== $want) {
+    $bad++;
+    fwrite(STDERR, "coerce(" . $in . ") = " . var_export($got, true) . " want " . var_export($want, true) . "\n");
+  }
+}
+exit($bad ? 1 : 0);
+'''
+r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/app',
+                    'retrobb-php', 'php', '-r', php],
+                   capture_output=True, text=True)
+check('homepage_url registry validation is strict', r.returncode == 0,
       (r.stdout + r.stderr).strip()[:200])
 
 # A non-super admin POST gets 403 (the promoted member, per the fixture note).
