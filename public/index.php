@@ -10,6 +10,7 @@ require_once $root . '/core/Auth.php';
 require_once $root . '/core/Csrf.php';
 require_once $root . '/core/B64.php';
 require_once $root . '/core/Crypto.php';
+require_once $root . '/core/AppKey.php';
 require_once $root . '/core/Guard.php';
 require_once $root . '/core/Passwords.php';
 require_once $root . '/core/Mail.php';
@@ -241,6 +242,7 @@ $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class
 $r->post('#^/admin/import/run$#', [\RetroBB\Controllers\ImportController::class, 'run']);
 $r->get('#^/admin/spam$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'spamPage']);
 $r->get('#^/admin/security$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'securityPage']);
+$r->post('#^/admin/security/app-key$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'generateAppKey']);
 $r->get('#^/admin/structure$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'structurePage']);
 $r->get('#^/admin/bans$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'bansPage']);
 $r->get('#^/admin/users$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'usersPage']);

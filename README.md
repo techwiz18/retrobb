@@ -155,9 +155,11 @@ factor; passkeys are a second factor, not passwordless sign-in.
   **Reset MFA** in AdminCP → Users — logged in the mod log and never against
   their own account. A password reset never clears MFA.
 - **Upgrading?** A fresh install gets an `app_key` automatically. An existing
-  board must add one to `config.php` (or set `RETROBB_APP_KEY`) before anyone
-  can enroll; without it enrollment is refused and the rest of the board,
-  including password-only sign-in, is unaffected.
+  board can have a super admin generate one in **AdminCP → Security** (it is
+  written into `config.php`; an unwritable file shows the line to paste), or add
+  it to `config.php` (or set `RETROBB_APP_KEY`) by hand. Without a key, members
+  see only "Two-step verification isn't available on this board yet" and the
+  rest of the board, including password-only sign-in, is unaffected.
 - **Sole super admin?** Keep your recovery codes off the board: nobody can
   reset your MFA for you.
 
@@ -296,7 +298,8 @@ Drop-in upgrade — run the database updates from AdminCP after uploading.
 The next pre-release adds two-step verification (MFA): authenticator apps,
 recovery codes, optional passkeys, step-up on sensitive changes, and the
 off/admins/staff staff policy. Existing boards need an app_key before
-enrollment (the installer supplies one on fresh installs); see
+enrollment — a super admin can generate one in AdminCP → Security, and the
+installer supplies one on fresh installs; see
 [docs/ops/mfa.md](docs/ops/mfa.md).
 
 **Planned**

@@ -14,24 +14,34 @@ key before anyone can enroll an authenticator app.
 - **Fresh install:** the installer writes a random `app_key` into `config.php`
   as part of setup. Re-running the installer keeps the existing key rather than
   rotating it, so stored secrets stay readable.
-- **Existing install:** add `app_key` to `config.php` as 64 hex characters
-  (32 bytes), or set the `RETROBB_APP_KEY` environment variable (the env value
-  wins when set). The example config documents the key:
+- **Existing install:** a super admin opens **AdminCP → Security** and clicks
+  **Generate app key**. That writes a random 64-hex key into `config.php` —
+  merging the existing settings — and enrollment works from the next request.
+  The key is not written to the database, and the Security page never offers to
+  change a key that already exists. If the board cannot replace `config.php`
+  safely (for example the file is not writable, or it is a single-file Docker
+  mount), nothing is changed: the page shows the line to paste —
+  `'app_key' => '<64 hex>',` — and the `RETROBB_APP_KEY` alternative, and the
+  same key is shown only once. Alternatively, set `app_key` by hand as 64 hex
+  characters (32 bytes), or set the `RETROBB_APP_KEY` environment variable (the
+  env value wins when set). The example config documents the key:
 
   ```php
   'app_key' => getenv('RETROBB_APP_KEY') ?: '',
   ```
 
   Generate the value with any cryptographically secure random source.
-- **Missing or malformed key:** the Security page refuses enrollment — both
-  authenticator-app and passkey — with "MFA enrollment is unavailable: this
-  board has no valid app key. Ask the site owner to set app_key in config.php."
+- **Missing or malformed key:** members see only "Two-step verification isn't
+  available on this board yet." on their security page, and both
+  authenticator-app and passkey enrollment are refused. A super admin sees the
+  actionable notice on the AdminCP dashboard and **AdminCP → Security**.
   Board pages and password-only sign-in are unaffected. Accounts that already
   enrolled a TOTP credential fail closed while the key is unusable: their codes
   cannot be decrypted, so they must sign in with a recovery code (or be reset).
 - **Back up `config.php`, and never rotate `app_key` casually.** Changing it
   makes every stored TOTP secret unreadable. Enrolled members then need a
-  recovery code or an MFA reset.
+  recovery code or an MFA reset. Generation is logged as
+  `mfa_app_key_generate` in the mod log (actor only, never the key).
 
 Run the database updates after uploading a build with MFA
 (migrations 021–023 add the credential and recovery-code tables, the passkey
@@ -179,14 +189,16 @@ State-changing requests carry the board CSRF token.
 | POST | `/settings/security/regenerate` | replace unused recovery codes |
 | GET, POST | `/settings/security/passkey/new` | register a passkey |
 | GET, POST | `/login/mfa` | sign-in challenge after the password |
-| GET | `/admin/security` | staff enforcement policy (super admin) |
+| GET | `/admin/security` | staff enforcement policy and app key (super admin) |
+| POST | `/admin/security/app-key` | generate a missing app key (super admin) |
 | POST | `/admin/settings` | save `mfa_policy` with `return=security` (super admin) |
 | POST | `/admin/user/<id>/mfa-reset` | reset another account's MFA (super admin) |
 
 ## Checking a board
 
 `scripts/mfatest.py` exercises enrollment, sign-in, recovery, step-up,
-enforcement, reset and passkeys over HTTP against the disposable test board and
-asserts the stored truth (encrypted secrets, hashed recovery codes). Run it
-through `python3 scripts/runtests.py mfatest`, or
+enforcement, reset, app-key provisioning and passkeys over HTTP against the
+disposable test board and asserts the stored truth (encrypted secrets, hashed
+recovery codes, the config file). Run it through
+`python3 scripts/runtests.py mfatest`, or
 `sh scripts/gate.sh <ns> mfatest`.

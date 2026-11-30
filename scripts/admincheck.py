@@ -446,8 +446,9 @@ EXPECTED = {
     },
     'Admin\\MaintenanceAdminController': {
         'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
-        'securityPage', 'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml',
-        'runMigrate', 'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+        'securityPage', 'generateAppKey', 'saveSettings', 'saveFeatures',
+        'modlogPage', 'repairHtml', 'runMigrate', 'themePage', 'saveTheme',
+        'resetSkin', 'resetAll',
     },
 }
 
