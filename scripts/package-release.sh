@@ -7,6 +7,7 @@
 set -e
 VER="${1:?usage: package-release.sh <version> [--worktree]}"
 ROOT="$(pwd)"
+HEAD_SHA="$(git rev-parse HEAD)"
 OUT="/tmp/opencode/retrobb-${VER}.zip"
 # Everything the forum needs to install and run — and nothing else.
 # (Dev tooling, agent notes, and docs stay out: docker/ scripts/ AGENTS.md
@@ -22,6 +23,14 @@ else
   if [ -n "$(git status --porcelain | grep -v '^?? .opencode/')" ]; then
     echo "Worktree is dirty — commit first or use --worktree."; exit 1;
   fi
+  # Shipping whatever HEAD happens to be is how a release once came from a
+  # feature branch. Only origin/main (what CI gated) or a tag may be packaged.
+  MAIN_SHA="$(git rev-parse --verify --quiet origin/main || true)"
+  if ! git describe --exact-match --tags "$HEAD_SHA" >/dev/null 2>&1 \
+     && [ "$HEAD_SHA" != "$MAIN_SHA" ]; then
+    echo "Refusing to package ${HEAD_SHA}: not origin/main (${MAIN_SHA:-not fetched}) and not a tag. Merge first, or use --worktree for a dev build." >&2
+    exit 1
+  fi
   # shellcheck disable=SC2086
   git archive --format=tar "HEAD" $FILES ':!plugins/hub-shell' ':!plugins/hello-world' | tar -x -C /tmp/zipstage/rel
   (cd /tmp/zipstage/rel && zip -qr "$OUT" .)
@@ -35,5 +44,5 @@ done
 if [ -e /tmp/zipstage/chk/config.php ]; then echo "LEAK: config.php"; exit 1; fi
 if [ -e /tmp/zipstage/chk/plugins/hub-shell/bootstrap.php ]; then echo "LEAK: site-specific hub-shell in release"; exit 1; fi
 if [ -e /tmp/zipstage/chk/plugins/hello-world/bootstrap.php ]; then echo "LEAK: example hello-world in release"; exit 1; fi
-echo "wrote $OUT ($(du -h "$OUT" | cut -f1))"
+echo "wrote $OUT from ${HEAD_SHA} ($(du -h "$OUT" | cut -f1))"
 unzip -l "$OUT" | tail -n 2
