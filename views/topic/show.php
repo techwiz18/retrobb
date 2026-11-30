@@ -1,4 +1,4 @@
-<?php /** @var array $topic */ /** @var array|null $forum */ /** @var array $posts */ /** @var array $reactions */ /** @var array $postActions */ /** @var bool $canModerate */ /** @var int $page */ /** @var int $pages */ /** @var int $perPage */ ?>
+<?php /** @var array $topic */ /** @var array|null $forum */ /** @var array $posts */ /** @var array $reactions */ /** @var array $postActions */ /** @var bool $canModerate */ /** @var bool $canReply */ /** @var int $page */ /** @var int $pages */ /** @var int $perPage */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php if ($forum): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($forum)) ?>"><?= e($forum['name']) ?></a> &raquo;<?php endif; ?> <?= e($topic['title']) ?></div>
 <div class="maintitle"><?= e($topic['title']) ?></div>
 <div class="actionrow">
@@ -61,7 +61,9 @@
 
 <div id="reply" class="replybox">
 <?php if (\RetroBB\Core\Auth::check()): ?>
-  <?php if ((int) $topic['locked'] === 1 && !$canModerate): ?>
+  <?php if (!$canReply): ?>
+    <div class="locked">Replies are closed in this forum.</div>
+  <?php elseif ((int) $topic['locked'] === 1 && !$canModerate): ?>
     <div class="locked">🔒 This topic is locked.</div>
   <?php else: ?>
   <div class="maintitle">Post a reply</div>

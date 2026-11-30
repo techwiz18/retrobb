@@ -24,6 +24,7 @@ require_once $root . '/core/View.php';
 require_once $root . '/core/Router.php';
 require_once $root . '/core/Plugins.php';
 require_once $root . '/core/Modlog.php';
+require_once $root . '/core/ForumAccess.php';
 require_once $root . '/core/Captcha.php';
 require_once $root . '/core/Totp.php';
 require_once $root . '/core/Cbor.php';
@@ -263,6 +264,8 @@ $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\Structu
 $r->post('#^/admin/category/(\d+)/delete$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'deleteCategory']);
 $r->post('#^/admin/forum/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveForum']);
 $r->get('#^/admin/forum/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editForumForm']);
+$r->get('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'permissionsForm']);
+$r->post('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'savePermissions']);
 $r->post('#^/admin/forum/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameForum']);
 $r->post('#^/admin/forum/(\d+)/delete$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'deleteForum']);
 $r->post('#^/admin/unban/(\d+)$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'unban']);
