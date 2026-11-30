@@ -35,6 +35,7 @@ require_once $root . '/models/Post.php';
 require_once $root . '/models/Report.php';
 require_once $root . '/models/Moderation.php';
 require_once $root . '/models/PasswordReset.php';
+require_once $root . '/models/EmailVerification.php';
 require_once $root . '/models/RememberToken.php';
 require_once $root . '/models/Search.php';
 require_once $root . '/models/TopicRead.php';
@@ -205,6 +206,9 @@ $r->get('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'fo
 $r->post('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotSubmit']);
 $r->get('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetForm']);
 $r->post('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetSubmit']);
+$r->get('#^/verify-email$#', [\RetroBB\Controllers\AuthController::class, 'verifyEmailPage']);
+$r->post('#^/verify-email$#', [\RetroBB\Controllers\AuthController::class, 'verifyEmailSubmit']);
+$r->post('#^/verify-email/resend$#', [\RetroBB\Controllers\AuthController::class, 'resendVerification']);
 $r->post('#^/logout$#', [\RetroBB\Controllers\AuthController::class, 'logout']);
 $r->get('#^/members$#', [\RetroBB\Controllers\ProfileController::class, 'index']);
 $r->get('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsForm']);
@@ -257,6 +261,7 @@ $r->post('#^/admin/add-category$#', [\RetroBB\Controllers\Admin\StructureAdminCo
 $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'setGroup']);
 $r->post('#^/admin/user/(\d+)/super$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'superToggle']);
 $r->post('#^/admin/user/(\d+)/mfa-reset$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'mfaReset']);
+$r->post('#^/admin/user/(\d+)/verify$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'verifyUser']);
 $r->post('#^/admin/category/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveCategory']);
 $r->get('#^/admin/category/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editCategoryForm']);
 $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameCategory']);

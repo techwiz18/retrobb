@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 ### Added
+- Email verification (issue #60): registration mails one single-use activation
+  link (stored only as a SHA-256 hash, valid for a day), and a new link retires
+  the old one. A member may sign in before verifying but cannot start topics,
+  reply or send private messages until then — the refusal lands on
+  `/verify-email`, which requests a fresh link. Staff can verify an account by
+  hand from AdminCP (CSRF-guarded and modlogged), and the migration marks every
+  existing account verified so an upgrade blocks nobody. Responses never reveal
+  whether an address belongs to an account.
 - Mobile stacking (issue #1): on phones topic rows become one wrapping meta
   line (title, author, replies, views, last post), post header/footer actions
   and recent/profile rows wrap instead of squeezing, composer inputs never

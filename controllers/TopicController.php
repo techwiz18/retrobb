@@ -122,6 +122,7 @@ class TopicController
             Guard::notFound('/new-topic/' . $forumId);
         }
         Guard::csrf(Slug::forumUrl($forum));
+        Guard::requireVerified();
         $res = Topic::create($forumId, (int) Auth::user()['id'], (string) ($_POST['title'] ?? ''), (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
             View::render('topic/new', ['forum' => $forum, 'pageTitle' => 'New topic', 'error' => $res['error']]);
@@ -143,6 +144,7 @@ class TopicController
             Guard::notFound('/topic/' . $segment);
         }
         Guard::csrf(Slug::topicUrl($topic));
+        Guard::requireVerified();
         $res = Topic::reply($id, (int) Auth::user()['id'], (string) ($_POST['body'] ?? ''));
         if (!$res['ok']) {
             $_SESSION['flash_error'] = $res['error'];

@@ -114,8 +114,8 @@ def make_member():
     h = (r.stdout or '').strip()
     if r.returncode != 0 or not h.startswith('$'):
         return 0
-    sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
-        "VALUES ('%s', '%s@example.com', '%s', 'member', NOW())" % (MEMBER, MEMBER, h))
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "VALUES ('%s', '%s@example.com', '%s', 'member', 1, NOW())" % (MEMBER, MEMBER, h))
     return int(sql("SELECT id FROM users WHERE username='%s'" % MEMBER) or 0)
 
 
@@ -278,8 +278,8 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
 
     # --- member list with pagination: only the current page -----------------
     for i in range(55):
-        sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
-            "VALUES ('zz23u%d', 'zz23u%d@example.com', 'x', 'member', NOW())" % (i, i))
+        sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+            "VALUES ('zz23u%d', 'zz23u%d@example.com', 'x', 'member', 1, NOW())" % (i, i))
     total_users = int(sql("SELECT COUNT(*) FROM users"))
     pages = max(1, -(-total_users // 50))
     page1 = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50")
