@@ -60,6 +60,7 @@ SUITES = [
     'viewcount',
     'viewstrict',
     'rebuildcheck',
+    'importcheck',
     'postbodycheck',
     'emojicheck',
     'hostcheck',
