@@ -71,6 +71,7 @@ SUITES = [
     'guardcheck',
     'cryptocheck',
     'mfatest',
+    'qrcodcheck',
     'upgradetest',
 ]
 

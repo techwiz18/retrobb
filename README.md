@@ -50,8 +50,9 @@ tracks what's left. Known gaps:
 - Real "new post" markers: per-user read tracking, not just recent activity
 - Search across titles and bodies; importers from phpBB and SMF
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
-- Two-step verification (MFA): authenticator apps with recovery codes, optional
-  passkeys, and an opt-in enforcement policy for staff — see
+- Two-step verification (MFA): authenticator apps (enrollment shows a QR
+  code) with recovery codes, optional passkeys, and an opt-in enforcement
+  policy for staff — see
   [docs/ops/mfa.md](docs/ops/mfa.md)
 - Registration spam protection: invisible honeypot, built-in human check,
   or plug in Cloudflare Turnstile / hCaptcha / reCAPTCHA
@@ -138,8 +139,10 @@ recovery codes, and optionally add passkeys. Sign-in is still password plus a
 factor; passkeys are a second factor, not passwordless sign-in.
 
 - **Enroll:** click your name → *Edit profile* → *Authenticator apps and
-  recovery codes* → **Add authenticator app**. Enter the shown key in your app
-  and confirm a live code. Ten recovery codes appear once — store them.
+  recovery codes* → **Add authenticator app**. Scan the shown QR code with
+  your app — or open *Can't scan? Enter this key* for the text key and
+  `otpauth://` link — and confirm a live code. Ten recovery codes appear
+  once — store them.
 - **Sign in:** enter your password, then a code from your app, a recovery code,
   or an enrolled passkey. Five bad proofs in fifteen minutes pause the
   challenge for fifteen minutes.
