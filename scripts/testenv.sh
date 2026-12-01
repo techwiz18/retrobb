@@ -69,6 +69,12 @@ if [ "${1:-}" = "--down" ]; then
         exit 2
     fi
     . "${ROOT}/storage/test.env"
+    case "${RETROBB_TEST_NAME}" in
+        retrobb|/retrobb)
+            echo "testenv: refusing to remove '${RETROBB_TEST_NAME}' (the live board)" >&2
+            exit 2
+            ;;
+    esac
     case "${RETROBB_TEST_DB:-}" in
         retrobb_test|retrobb_[0-9]*) ;;
         *)
@@ -96,7 +102,8 @@ if [ "${1:-}" = "--down" ]; then
         sql="${sql} DROP DATABASE IF EXISTS \`${RETROBB_INSTALL_DB}\`;"
     fi
     if ! docker exec retrobb-mysql mysql -uroot -proot -e "${sql}" 2>/dev/null; then
-        echo "testenv: mysql is not reachable; database ${RETROBB_TEST_DB} was left in place" >&2
+        echo "testenv: database cleanup failed; kept storage/test.env for retry" >&2
+        exit 1
     fi
     rm -f "${ROOT}/storage/test.env" "${ROOT}/storage/test-config.php"
     echo "testenv: tore down ${RETROBB_TEST_NAME} and ${RETROBB_TEST_DB}"

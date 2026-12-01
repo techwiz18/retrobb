@@ -8,7 +8,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **Screenshot-only bodies**: a bug report may carry a screenshot instead of
   prose. Fetch the body, download each `user-attachments` URL
-  (`curl -sL -o /tmp/opencode/issue-<n>.png <url>`, then read the PNG) before
+  (`curl -sL --create-dirs -o /tmp/opencode/issue-<n>.png <url>`, then read the PNG) before
   implementing — the title alone can mislead (issue #87 said "TPA" for the
   two-step verification code).
 - **Bodies are long** (2–6 KB spec documents). For orchestration, work from

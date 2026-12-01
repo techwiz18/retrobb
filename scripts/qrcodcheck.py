@@ -87,13 +87,21 @@ def run_php(payloads):
 
 def scan_svg(svg):
     """Rasterise the SVG with rsvg and decode it with zbar (independent of
-    our matrix). Returns the decoded text, or '' when nothing scans."""
+    our matrix). Returns (decoded text, error)."""
     proc = subprocess.run(
         ['docker', 'run', '--rm', '-i', 'retrobb-php',
-         'sh', '-c', 'rsvg-convert -w 480 | zbarimg --quiet --raw -'],
+         'sh', '-c', 'rsvg-convert -w 480 -o /tmp/qr.png && zbarimg --quiet --raw /tmp/qr.png'],
         input=svg, capture_output=True, text=True,
     )
-    return (proc.stdout or '').strip()
+    if proc.returncode != 0:
+        error = 'scan command exited %d' % proc.returncode
+        if proc.stderr.strip():
+            error += ': ' + proc.stderr.strip()
+        if proc.returncode == 127:
+            error += ('\nRebuild the scan image: '
+                      'docker build -t retrobb-php -f docker/Dockerfile.cli-mysql .')
+        return None, error
+    return proc.stdout.strip(), None
 
 
 def parse_svg(svg):
@@ -104,19 +112,25 @@ def parse_svg(svg):
     matrix = [[0] * dim for _ in range(dim)]
     path = root.find(SVG + 'path')
     d = path.get('d', '')
-    runs = re.findall(r'M(\d+) (\d+)h(\d+)v1h-(\d+)z', d)
     # A bare horizontal run encloses no area, so the fill paints nothing and
     # the code renders blank (issue #87). Every run must close a 1-unit-tall
-    # rectangle, and the path must be nothing but those runs.
+    # rectangle, with only SVG whitespace allowed between runs.
+    end = 0
+    filled_rects = True
+    for match in re.finditer(r'M([0-9]+)[ \t\r\n]+([0-9]+)h([0-9]+)v1h-([0-9]+)z', d):
+        x, y, run, back = map(int, match.groups())
+        if d[end:match.start()].strip(' \t\r\n') or run != back:
+            filled_rects = False
+        end = match.end()
+        if run == 0 or y >= dim or x + run > dim:
+            filled_rects = False
+            continue
+        for k in range(run):
+            matrix[y][x + k] = 1
     envelope = {
-        'filled_rects': d != '' and d == ''.join(
-            'M%s %sh%sv1h-%sz' % (x, y, run, run) for x, y, run, _ in runs)
-        and all(run == back for _, _, run, back in runs),
+        'filled_rects': end > 0 and filled_rects and not d[end:].strip(' \t\r\n'),
         'd': d[:60] + ('…' if len(d) > 60 else ''),
     }
-    for x, y, run, _ in runs:
-        for k in range(int(run)):
-            matrix[int(y)][int(x) + k] = 1
     envelope.update({
         'root': root.tag == SVG + 'svg',
         'width': root.get('width'),
@@ -261,9 +275,10 @@ def main():
           svgs[-1] == 'QR-TOO-LONG', svgs[-1][:40])
     # The matrix can be perfect while the page paints nothing (issue #87), so
     # scan one for real, through a rasteriser and decoder we did not write.
-    scanned = scan_svg(svgs[0])
+    scanned, scan_error = scan_svg(svgs[0])
     check('a rasterised code scans back to its otpauth URI',
-          scanned == cases[0]['payload'], scanned[:60])
+          scan_error is None and scanned == cases[0]['payload'],
+          scan_error if scan_error is not None else scanned[:60])
     finish()
 
 
