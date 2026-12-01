@@ -13,6 +13,7 @@
 #              retrobb-test-43, install :8243, bin :8343)
 #   fixture  : bin/migrate.php --seed  -> admin/PixelMod/dialup_dan/Guest_2003,
 #              categories/forums/topics at fixed ids 1..N
+#   --down   : remove this worktree's board, its databases and storage/test.env
 #
 # Never touches retrobb_live (user data), retrobb (scratch) or the dev board
 # on :8080. Idempotent: re-running drops and rebuilds retrobb_test.
@@ -57,6 +58,49 @@ CFG="${ROOT}/storage/test-config.php"
 if [ ! -f "${ROOT}/bin/migrate.php" ]; then
     echo "testenv: run this from the repo root (no bin/migrate.php here)" >&2
     exit 2
+fi
+
+if [ "${1:-}" = "--down" ]; then
+    # Tear down the board this worktree started. Names come from
+    # storage/test.env, the record of what was started, so nothing is
+    # re-typed by hand — and the guard below keeps a stray retrobb_live out.
+    if [ ! -f "${ROOT}/storage/test.env" ]; then
+        echo "testenv: no storage/test.env; nothing to tear down" >&2
+        exit 2
+    fi
+    . "${ROOT}/storage/test.env"
+    case "${RETROBB_TEST_DB:-}" in
+        retrobb_test|retrobb_[0-9]*) ;;
+        *)
+            echo "testenv: refusing to drop '${RETROBB_TEST_DB:-}' (not a test database)" >&2
+            exit 2
+            ;;
+    esac
+    case "${RETROBB_INSTALL_DB:-}" in
+        ''|retrobb_install_*) ;;
+        *)
+            echo "testenv: refusing to drop '${RETROBB_INSTALL_DB}' (not a test database)" >&2
+            exit 2
+            ;;
+    esac
+    if docker inspect "${RETROBB_TEST_NAME}" >/dev/null 2>&1; then
+        owner=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' "${RETROBB_TEST_NAME}" 2>/dev/null || true)
+        if [ "${owner}" != "${ROOT}" ] && [ "${RETROBB_TEST_FORCE:-}" != "1" ]; then
+            echo "testenv: ${RETROBB_TEST_NAME} belongs to ${owner:-another worktree}; not removing it" >&2
+            exit 2
+        fi
+        docker rm -f "${RETROBB_TEST_NAME}" >/dev/null
+    fi
+    sql="DROP DATABASE IF EXISTS \`${RETROBB_TEST_DB}\`;"
+    if [ -n "${RETROBB_INSTALL_DB:-}" ]; then
+        sql="${sql} DROP DATABASE IF EXISTS \`${RETROBB_INSTALL_DB}\`;"
+    fi
+    if ! docker exec retrobb-mysql mysql -uroot -proot -e "${sql}" 2>/dev/null; then
+        echo "testenv: mysql is not reachable; database ${RETROBB_TEST_DB} was left in place" >&2
+    fi
+    rm -f "${ROOT}/storage/test.env" "${ROOT}/storage/test-config.php"
+    echo "testenv: tore down ${RETROBB_TEST_NAME} and ${RETROBB_TEST_DB}"
+    exit 0
 fi
 
 mkdir -p "${ROOT}/storage"
