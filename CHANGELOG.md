@@ -1,6 +1,12 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Fixed
+- The two-step verification enrollment page painted a blank white square
+  instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
+  a bare horizontal line, which encloses no area, so the filled path rendered
+  nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
+  fails if the SVG path is anything but filled rectangles.
 
 ## [0.7.0-beta.3] - 2026-11-30
 ### Added

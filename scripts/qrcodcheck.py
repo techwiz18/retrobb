@@ -90,10 +90,21 @@ def parse_svg(svg):
     dim = int(root.get('viewBox').split()[2])
     matrix = [[0] * dim for _ in range(dim)]
     path = root.find(SVG + 'path')
-    for x, y, run in re.findall(r'M(\d+) (\d+)h(\d+)', path.get('d', '')):
+    d = path.get('d', '')
+    runs = re.findall(r'M(\d+) (\d+)h(\d+)v1h-(\d+)z', d)
+    # A bare horizontal run encloses no area, so the fill paints nothing and
+    # the code renders blank (issue #87). Every run must close a 1-unit-tall
+    # rectangle, and the path must be nothing but those runs.
+    envelope = {
+        'filled_rects': d != '' and d == ''.join(
+            'M%s %sh%sv1h-%sz' % (x, y, run, run) for x, y, run, _ in runs)
+        and all(run == back for _, _, run, back in runs),
+        'd': d[:60] + ('…' if len(d) > 60 else ''),
+    }
+    for x, y, run, _ in runs:
         for k in range(int(run)):
             matrix[int(y)][int(x) + k] = 1
-    envelope = {
+    envelope.update({
         'root': root.tag == SVG + 'svg',
         'width': root.get('width'),
         'viewBox': root.get('viewBox') == '0 0 %d %d' % (dim, dim),
@@ -102,7 +113,7 @@ def parse_svg(svg):
         'title': (root.findtext(SVG + 'title') or '').strip(),
         'rect': root.find(SVG + 'rect') is not None
         and root.find(SVG + 'rect').get('width') == str(dim),
-    }
+    })
     return matrix, envelope
 
 
@@ -152,6 +163,8 @@ def examine(svg, label):
     matrix, envelope = parse_svg(svg)
     ok = envelope['root'] and envelope['viewBox'] and envelope['rect']
     check(label + ' is an inline SVG with a quiet-zone background', ok, envelope)
+    check(label + ' paints dark modules as filled rectangles',
+          envelope['filled_rects'], envelope['d'])
     check(label + ' is capped at 240px with accessible fallback text',
           envelope['width'] == '240' and envelope['role'] == 'img'
           and envelope['label'] != '' and envelope['title'] != '', envelope)

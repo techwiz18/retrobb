@@ -463,7 +463,9 @@ final class Qr
                 while ($col + $run < $size && $m[$row][$col + $run]) {
                     $run++;
                 }
-                $d .= 'M' . ($col + 4) . ' ' . ($row + 4) . 'h' . $run;
+                // Closed 1-unit-tall rectangle: a bare run would fill no area.
+                $d .= 'M' . ($col + 4) . ' ' . ($row + 4) . 'h' . $run
+                    . 'v1h-' . $run . 'z';
                 $col += $run;
             }
         }
