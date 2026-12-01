@@ -6,7 +6,9 @@ level M, automatic version, 4-module quiet zone). This suite runs it inside
 the shared CLI image for three otpauth:// payloads, parses each SVG back into
 a module matrix, decodes the BCH-protected format and version information
 out of that matrix, and compares every module (quiet zone included) against
-the committed golden matrices in scripts/fixtures/qr_golden.json.
+the committed golden matrices in scripts/fixtures/qr_golden.json. It then
+rasterises one payload with rsvg and decodes it with zbar, so a code the
+matrix says is right but the page paints blank still fails (issue #87).
 
 The goldens came from an independent implementation, Python `qrcode` 7.4.2
 (same payload, EC level M, explicit mask pattern chosen by our encoder), so
@@ -81,6 +83,17 @@ def run_php(payloads):
         return None, (proc.stderr or proc.stdout).strip()[-400:]
     parts = proc.stdout.split('\n\x1e')
     return parts[:-1], None
+
+
+def scan_svg(svg):
+    """Rasterise the SVG with rsvg and decode it with zbar (independent of
+    our matrix). Returns the decoded text, or '' when nothing scans."""
+    proc = subprocess.run(
+        ['docker', 'run', '--rm', '-i', 'retrobb-php',
+         'sh', '-c', 'rsvg-convert -w 480 | zbarimg --quiet --raw -'],
+        input=svg, capture_output=True, text=True,
+    )
+    return (proc.stdout or '').strip()
 
 
 def parse_svg(svg):
@@ -246,6 +259,11 @@ def main():
               rows(inner) == [r[4:-4] for r in case['matrix'][4:-4]])
     check('a payload too long for level M renders no code',
           svgs[-1] == 'QR-TOO-LONG', svgs[-1][:40])
+    # The matrix can be perfect while the page paints nothing (issue #87), so
+    # scan one for real, through a rasteriser and decoder we did not write.
+    scanned = scan_svg(svgs[0])
+    check('a rasterised code scans back to its otpauth URI',
+          scanned == cases[0]['payload'], scanned[:60])
     finish()
 
 

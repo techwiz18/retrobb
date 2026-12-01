@@ -1,0 +1,5 @@
+# The image copies nothing into the build, so keep the context small and free
+# of runtime state (a root-owned storage/sessions file otherwise fails the
+# build with "no permission to read").
+.git
+storage
