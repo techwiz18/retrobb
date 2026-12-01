@@ -6,6 +6,11 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
+- **Screenshot-only bodies**: a bug report may carry a screenshot instead of
+  prose. Fetch the body, download each `user-attachments` URL
+  (`curl -sL -o /tmp/opencode/issue-<n>.png <url>`, then read the PNG) before
+  implementing — the title alone can mislead (issue #87 said "TPA" for the
+  two-step verification code).
 - **Bodies are long** (2–6 KB spec documents). For orchestration, work from
   `gh issue list --state open --json number,title,labels` plus the blocker
   fields; fetch a body with `gh issue view <n> --jq .body` only when

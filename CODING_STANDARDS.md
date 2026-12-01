@@ -15,3 +15,11 @@ control must be:
 
 A silent fallback that restores the old weaker behaviour is a review failure,
 even when it keeps an existing deployment working.
+
+## Tests observe behaviour
+
+A test that parses generated markup asserts the property a user observes —
+area painted, text present, a field's value — not the exact serialisation of
+it. Locking a format is a last resort: say why in the test, and keep the
+assertion beside the emitter it mirrors. (Issue #87: a QR test rebuilt the
+matrix from the path text and passed while the code rendered blank.)
