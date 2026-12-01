@@ -22,16 +22,40 @@ require_once $root . '/models/Notification.php';
 use RetroBB\Core\Db;
 use RetroBB\Core\Slug;
 
+/**
+ * Append one structured line about an installer failure to
+ * storage/install-error.log, so a host with no reachable PHP error log still
+ * has a trail. Returns "file:line" (basename only) for the error page.
+ * Best-effort: a log that cannot be written must never become a second fatal.
+ */
+function installer_record_failure(string $root, Throwable $e): string
+{
+    $where = basename($e->getFile()) . ':' . $e->getLine();
+    try {
+        if (!is_dir($root . '/storage')) {
+            @mkdir($root . '/storage', 0775, true);
+        }
+        $line = date('c') . ' ' . $e::class . ': '
+            . str_replace(["\r", "\n"], ' ', $e->getMessage())
+            . ' at ' . $e->getFile() . ':' . $e->getLine() . "\n";
+        @file_put_contents($root . '/storage/install-error.log', $line, FILE_APPEND | LOCK_EX);
+    } catch (Throwable) {
+    }
+    return $where;
+}
+
 // Same hardening as the front controller: never print fatals or paths, and
 // send baseline security headers (this file does not go through index.php).
 @ini_set('display_errors', '0');
-set_exception_handler(function (Throwable $e): void {
+set_exception_handler(function (Throwable $e) use ($root): void {
     error_log('RetroBB installer fatal: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    $where = installer_record_failure($root, $e);
     if (!headers_sent()) {
         http_response_code(500);
     }
     echo '<!doctype html><meta charset="utf-8"><h1>Installation error</h1>'
-        . '<p>The installer hit an unexpected error. Check the PHP error log, fix it, and reload.</p>';
+        . '<p>The installer stopped at <code>' . e($where) . '</code>.'
+        . ' The full line (class, message, path) is in <code>storage/install-error.log</code>.</p>';
     exit;
 });
 header('X-Frame-Options: SAMEORIGIN');

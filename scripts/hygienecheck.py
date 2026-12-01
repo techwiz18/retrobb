@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Repository hygiene for the regression suite (static; no board needed).
 
-Two silent-failure modes get a deterministic check so review does not have to
+Silent-failure modes get a deterministic check so review does not have to
 catch them (retro, ready-for-agent batch #1-#30):
 
 - a suite file that is never registered in runtests.py therefore never runs;
 - a suite that hardcodes a shared-fixture id instead of discovering it
-  (AGENTS.md "Test discipline"), which only fails on a drifted board.
+  (AGENTS.md "Test discipline"), which only fails on a drifted board;
+- a migration that breaks a mechanical rule in docs/ops/migrations.md (a
+  misnumbered header, a missing final `;`, a table missing from migrate.php's
+  `$ours` whitelist, a non-InnoDB engine).
 
 Registered in runtests.py so the gate and CI run it.
 """
+import glob
 import os
 import re
 import sys
@@ -19,11 +23,12 @@ from _harness import check, note, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'scripts')
+MIGRATIONS = os.path.join(ROOT, 'migrations')
 
 # Library + tooling live beside the suites; the skip list is the suites that
 # need their own board/zips and are invoked explicitly (see runtests.py).
 NOT_SUITES = {'_harness', '_webtest', 'runtests', 'doccheck'}
-SKIP = {'installflow', 'avatartest', 'v2test', 'viewcount-mysql'}
+SKIP = {'avatartest', 'v2test', 'viewcount-mysql'}
 
 # These predate the discover-your-ids rule and still read the canonical seed
 # users/forums. The check guards new code; convert a file when it is next edited.
@@ -47,7 +52,57 @@ def suite_names():
 def registered():
     text = open(os.path.join(SCRIPTS, 'runtests.py'), encoding='utf-8').read()
     body = text.split('SUITES = [', 1)[1].split(']', 1)[0]
-    return set(re.findall(r"'([a-z0-9]+)'", body))
+    return set(re.findall(r"'([a-z0-9_]+)'", body))
+
+
+def ours_tables():
+    """The charset-healing whitelist in bin/migrate.php."""
+    text = open(os.path.join(ROOT, 'bin', 'migrate.php'), encoding='utf-8').read()
+    m = re.search(r"\$ours\s*=\s*\[(.*?)\];", text, re.S)
+    return set(re.findall(r"'([a-z0-9_]+)'", m.group(1))) if m else set()
+
+
+def migration_problems():
+    """Mechanical rules from docs/ops/migrations.md, per migrations/*.sql."""
+    ours = ours_tables()
+    if not ours:
+        return ['bin/migrate.php: could not parse the $ours whitelist']
+    problems = []
+    for path in sorted(glob.glob(os.path.join(MIGRATIONS, '*.sql'))):
+        name = os.path.basename(path)
+        number = name[:3]
+        text = open(path, encoding='utf-8').read()
+        lines = text.splitlines()
+
+        header = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith('--'):
+                break
+            header.append(stripped)
+        for line in header:
+            m = re.match(r'--\s+(?:RetroBB\s+)?(\d{3})\b', line)
+            if m and m.group(1) != number:
+                problems.append('%s: header says %s, filename says %s'
+                                % (name, m.group(1), number))
+
+        body = list(lines)
+        while body and (not body[-1].strip() or body[-1].strip().startswith('--')):
+            body.pop()
+        if not body or not body[-1].rstrip().endswith(';'):
+            problems.append('%s: last statement does not end with a semicolon' % name)
+
+        for table in re.findall(
+                r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_]+)',
+                text, re.I):
+            if table not in ours:
+                problems.append('%s: CREATE TABLE %s is not in bin/migrate.php $ours'
+                                % (name, table))
+
+        for engine in re.findall(r'ENGINE\s*=\s*(\w+)', text, re.I):
+            if engine.lower() != 'innodb':
+                problems.append('%s: ENGINE=%s (only InnoDB)' % (name, engine))
+    return problems
 
 
 def main():
@@ -79,6 +134,11 @@ def main():
           not offenders,
           'hardcoded: ' + ', '.join(offenders) if offenders else
           'no shared-fixture literals (%s exempt)' % ', '.join(sorted(LEGACY_IDS)))
+
+    problems = migration_problems()
+    check('migrations follow docs/ops/migrations.md',
+          not problems,
+          '; '.join(problems) if problems else 'header, terminator, $ours, engine')
 
     note('checked %d suites against runtests.py' % len(suites))
     finish()

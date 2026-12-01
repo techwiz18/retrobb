@@ -105,6 +105,16 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def prerelease_claims(readme: str) -> list[str]:
+    """Versions the README calls the current pre-release.
+
+    Deliberately scoped to one line and to the token straight after the
+    phrase: a greedy version of this regex once reached into a later paragraph
+    and reported whichever backticked token it found there.
+    """
+    return re.findall(r"Current pre-release[^\n]*?`([^`]+)`", readme)
+
+
 def check_version_agreement(readme: str) -> None:
     """The 'current pre-release' line must equal RETROBB_VERSION."""
     m = re.search(r"const RETROBB_VERSION = '([^']+)'", read(HELPERS))
@@ -120,8 +130,7 @@ def check_version_agreement(readme: str) -> None:
         fail(f"RETROBB_VERSION {version} appears nowhere in the README")
 
     # Nothing may claim to be the current release under a different number.
-    claimed = re.findall(r"Current pre-release[^\n]*?`([^`]+)`", readme)
-    for c in claimed:
+    for c in prerelease_claims(readme):
         if c != version:
             fail(f"README calls {c} the current pre-release; source says {version}")
 
