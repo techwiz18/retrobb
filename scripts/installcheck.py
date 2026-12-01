@@ -208,6 +208,73 @@ try:
           php('require "core/Settings.php"; echo implode(",", [\RetroBB\Core\Settings::featureKey("alerts"), \RetroBB\Core\Settings::featureKey("skin_selector"), \RetroBB\Core\Settings::featureKey("brand_new")]);')
           == 'feature_alerts,skin_selector,feature_brand_new')
 
+    # --- 2b. a wizard failure is readable where it happens ----------------
+    # Break a file the owner step loads late; the page must name file:line,
+    # the log must gain exactly one matching line, and neither may leak the
+    # exception's SQL text or an absolute path.
+    USER = os.path.join(ROOT, 'models', 'User.php')
+    FAIL_LOG = os.path.join(ROOT, 'storage', 'install-error.log')
+    log_before = None
+    if os.path.isfile(FAIL_LOG):
+        with open(FAIL_LOG, encoding='utf-8') as fh:
+            log_before = fh.read()
+    with open(USER, 'rb') as fh:
+        user_src = fh.read()
+    fail_re = re.compile(r'User\.php:(\d+)')
+    tok_re = re.compile(r'name="csrf" value="([^"]+)"')
+    op4 = new_opener()
+    try:
+        def wizard_post(fields):
+            return req(op4, FRESH, '/install.php', fields, method='POST')[1]
+
+        code, page, _ = req(op4, FRESH, '/install.php?step=database')
+        page = wizard_post({'form_step': 'database', 'csrf': tok_re.search(page).group(1),
+                            'mysql_host': 'retrobb-mysql', 'mysql_port': '3306',
+                            'mysql_db': DB, 'mysql_user': 'retrobb',
+                            'mysql_pass': 'retrobb'})
+        page = wizard_post({'form_step': 'board', 'csrf': tok_re.search(page).group(1),
+                            'board_name': 'Error Board', 'board_tagline': 't',
+                            'board_url': '', 'default_skin': 'classic',
+                            'default_theme': 'auto', 'theme_auto': '1'})
+        page = wizard_post({'form_step': 'features', 'csrf': tok_re.search(page).group(1),
+                            'feature_alerts': '1', 'feature_mentions': '1',
+                            'feature_reactions': '1', 'feature_pms': '1'})
+        owner_tok = tok_re.search(page).group(1)
+        with open(USER, 'w', encoding='utf-8') as fh:
+            fh.write("<?php\ndeclare(strict_types=1);\n"
+                     "throw new RuntimeException('SELECT password FROM users -- induced failure');\n")
+        code, body, _ = req(op4, FRESH, '/install.php', {
+            'form_step': 'owner', 'csrf': owner_tok, 'admin_user': 'error_owner',
+            'admin_email': 'error_owner@example.test',
+            'admin_pass': 'password123', 'admin_pass2': 'password123',
+        }, method='POST')
+        page_where = fail_re.search(body)
+        check('a wizard failure shows the failing file:line',
+              page_where is not None, body[:300])
+        check('the failure page does not leak the exception SQL text',
+              'SELECT password FROM users' not in body)
+        check('the failure page does not leak an absolute path', ROOT not in body)
+        with open(FAIL_LOG, encoding='utf-8') as fh:
+            log_lines = fh.read().splitlines()
+        before_lines = log_before.splitlines() if log_before else []
+        check('the failure log gained exactly one line',
+              len(log_lines) == len(before_lines) + 1, log_lines[-3:])
+        last = log_lines[-1] if log_lines else ''
+        log_where = fail_re.search(last)
+        check('the log line names the same file and line as the page',
+              page_where is not None and log_where is not None
+              and page_where.group(1) == log_where.group(1), last)
+        check('the log line carries the exception class', 'RuntimeException' in last, last)
+    finally:
+        with open(USER, 'wb') as fh:
+            fh.write(user_src)
+        if log_before is None:
+            if os.path.isfile(FAIL_LOG):
+                os.remove(FAIL_LOG)
+        else:
+            with open(FAIL_LOG, 'w', encoding='utf-8') as fh:
+                fh.write(log_before)
+
     sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B', DB,
        '-e', "INSERT INTO categories (title, sort) VALUES ('Existing',0)")
     code, body, _ = req(new_opener(), FRESH, '/install.php')

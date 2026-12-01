@@ -394,18 +394,36 @@ def docker(*args):
     return subprocess.run(list(args), capture_output=True, text=True)
 
 
-def start_key_board(tag, ro_config=None):
+def copy_board_tree():
+    """A throwaway copy of the app for a probe that must rewrite config.php.
+
+    The gate board's config.php is a single-file bind mount, and Docker's
+    mountpoint is a file at the repo root. Writing or removing that file
+    detaches the mount, so later suites on the same board see a board that
+    thinks it is not installed. A probe gets its own tree instead.
+    """
+    tree = tempfile.mkdtemp(prefix='retrobb-appkey-')
+    app = os.path.join(tree, 'app')
+    shutil.copytree(ROOT, app,
+                    ignore=shutil.ignore_patterns('.git', 'storage', 'config.php'))
+    os.makedirs(os.path.join(app, 'storage', 'sessions'))
+    return app
+
+
+def start_key_board(tag, app_root, ro_config=None):
     """A throwaway board for app-key writes (ticket #78).
 
-    The gate board's config.php is a single-file bind mount, so rename() over
-    it is EBUSY — the supply-the-snippet branch. A second board with the repo
-    mounted as a directory and either a plain ROOT/config.php (writable rename)
-    or a read-only config mount is how the two write paths are driven.
+    app_root is a copy_board_tree() copy, so the writable path rename()s over
+    a plain file inside its own directory mount, never the gate board's config
+    mount. ro_config mounts a file read-only over it for the refusal branch.
     """
     name = 'retrobb-mfatest-%s-%d' % (tag, os.getpid())
     docker('docker', 'rm', '-f', name)
     args = ['docker', 'run', '-d', '--rm', '--name', name, '-p', '0:8000',
-            '-v', ROOT + ':/app', '-w', '/app', '--network', 'retrobb-net']
+            '-v', app_root + ':/app', '-w', '/app', '--network', 'retrobb-net',
+            # Share sessions (and the rest of storage) with the gate board so
+            # the signed-in cookie from the main board is valid on the probe.
+            '-v', os.path.join(ROOT, 'storage') + ':/app/storage']
     if ro_config:
         args += ['-v', ro_config + ':/app/config.php:ro']
     args += ['retrobb-php', 'php', '-S', '0.0.0.0:8000',
@@ -1831,31 +1849,24 @@ try:
     # --- app-key provisioning (issue #78) ---------------------------------
     # An existing board without an app_key: a super admin generates one from
     # AdminCP → Security. The gate board's config.php is a single-file bind
-    # mount (rename() there is EBUSY), so the writable path runs on a second
-    # board whose config is a plain file in the repo's directory mount.
+    # mount (rename() there is EBUSY), so the write paths run on probe boards
+    # built from their own copy of the app and their own config file.
     main_base = base
     cfg_src = os.path.join(ROOT, 'storage', 'test-config.php')
     with open(cfg_src) as fh:
         live_cfg = fh.read()
     keyless_cfg = re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", live_cfg)
-    root_cfg = os.path.join(ROOT, 'config.php')
-    # Docker creates a single-file bind mount's target here as root (the gate
-    # board mounts storage/test-config.php over it), so a leftover empty file
-    # is not ours to truncate. Remove it through a container.
-    if os.path.isfile(root_cfg) and not os.access(root_cfg, os.W_OK):
-        docker('docker', 'run', '--rm', '-v', ROOT + ':/app', 'retrobb-php',
-               'rm', '-f', '/app/config.php')
-    root_backup = None
-    if os.path.isfile(root_cfg):
-        with open(root_cfg) as fh:
-            root_backup = fh.read()
     key_board = ro_board = ro_dir = None
+    trees = []
     try:
         sql("DELETE FROM modlog WHERE action='mfa_app_key_generate'")
-        with open(root_cfg, 'w') as fh:
+        app = copy_board_tree()
+        trees.append(app)
+        probe_cfg = os.path.join(app, 'config.php')
+        with open(probe_cfg, 'w') as fh:
             fh.write(keyless_cfg)
-        os.chmod(root_cfg, 0o604)  # not the umask default: the mode must survive
-        key_board, key_base = start_key_board('appkey')
+        os.chmod(probe_cfg, 0o604)  # not the umask default: the mode must survive
+        key_board, key_base = start_key_board('appkey', app)
         check('the keyless probe board starts', key_base is not None, key_board)
         if key_base:
             base = key_base
@@ -1868,7 +1879,7 @@ try:
                                              {'csrf': csrf(page)})
             check('generating an app key returns to the security page',
                   status == 302 and loc.endswith('/admin/security'), loc)
-            with open(root_cfg) as fh:
+            with open(probe_cfg) as fh:
                 written = fh.read()
             m = re.search(r"'app_key' => '([0-9a-f]{64})'", written)
             new_key = m.group(1) if m else ''
@@ -1877,8 +1888,8 @@ try:
             check('generating keeps every other config value',
                   "=> '%s'," % DB in written and "'mysql_pass' => 'retrobb'" in written)
             check('generating preserves the config file mode',
-                  os.stat(root_cfg).st_mode & 0o777 == 0o604,
-                  oct(os.stat(root_cfg).st_mode & 0o777))
+                  os.stat(probe_cfg).st_mode & 0o777 == 0o604,
+                  oct(os.stat(probe_cfg).st_mode & 0o777))
             check('generating keeps the super admin signed in',
                   get(admin, '/admin/security')[0] == 200)
             status, _, page = get(admin, '/admin/security')
@@ -1893,7 +1904,7 @@ try:
                                              {'csrf': csrf(page)})
             check('generating again is refused',
                   status == 302 and loc.endswith('/admin/security'), loc)
-            with open(root_cfg) as fh:
+            with open(probe_cfg) as fh:
                 again = re.search(r"'app_key' => '([0-9a-f]{64})'", fh.read())
             check('the refusal never rewrites the key',
                   again is not None and again.group(1) == new_key)
@@ -1921,11 +1932,13 @@ try:
         # An unwritable config.php: the snippet is shown and nothing is written.
         generation_rows = sql("SELECT COUNT(*) FROM modlog"
                               " WHERE action='mfa_app_key_generate'")
-        ro_dir = tempfile.mkdtemp(prefix='retrobb-appkey-')
+        ro_dir = tempfile.mkdtemp(prefix='retrobb-appkey-ro-')
         ro_cfg = os.path.join(ro_dir, 'config.php')
         with open(ro_cfg, 'w') as fh:
             fh.write(keyless_cfg)
-        ro_board, ro_base = start_key_board('appkey-ro', ro_cfg)
+        app_ro = copy_board_tree()
+        trees.append(app_ro)
+        ro_board, ro_base = start_key_board('appkey-ro', app_ro, ro_cfg)
         check('the read-only config probe board starts', ro_base is not None, ro_board)
         if ro_base:
             base = ro_base
@@ -1980,11 +1993,16 @@ try:
                 docker('docker', 'rm', '-f', name)
         if ro_dir:
             shutil.rmtree(ro_dir, ignore_errors=True)
-        if os.path.isfile(root_cfg):
-            os.remove(root_cfg)
-        if root_backup:  # a real config file was there before; put it back
-            with open(root_cfg, 'w') as fh:
-                fh.write(root_backup)
+        for app in trees:
+            shutil.rmtree(os.path.dirname(app), ignore_errors=True)
+
+    # Ordering guarantee: the default suite order hides a broken shared board
+    # because upgradetest (board-free) runs last. Whatever runs next must
+    # still get a working board, not one redirecting to /install.php.
+    status, _, page = get_noredirect(session(), '/login')
+    check('the gate board still answers after the app-key probes',
+          status == 200 and 'name="login"' in page,
+          '%s %s' % (status, page[:120]))
 
 finally:
     cleanup()
