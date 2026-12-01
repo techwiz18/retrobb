@@ -6,7 +6,9 @@ level M, automatic version, 4-module quiet zone). This suite runs it inside
 the shared CLI image for three otpauth:// payloads, parses each SVG back into
 a module matrix, decodes the BCH-protected format and version information
 out of that matrix, and compares every module (quiet zone included) against
-the committed golden matrices in scripts/fixtures/qr_golden.json.
+the committed golden matrices in scripts/fixtures/qr_golden.json. It then
+rasterises one payload with rsvg and decodes it with zbar, so a code the
+matrix says is right but the page paints blank still fails (issue #87).
 
 The goldens came from an independent implementation, Python `qrcode` 7.4.2
 (same payload, EC level M, explicit mask pattern chosen by our encoder), so
@@ -83,6 +85,25 @@ def run_php(payloads):
     return parts[:-1], None
 
 
+def scan_svg(svg):
+    """Rasterise the SVG with rsvg and decode it with zbar (independent of
+    our matrix). Returns (decoded text, error)."""
+    proc = subprocess.run(
+        ['docker', 'run', '--rm', '-i', 'retrobb-php',
+         'sh', '-c', 'rsvg-convert -w 480 -o /tmp/qr.png && zbarimg --quiet --raw /tmp/qr.png'],
+        input=svg, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        error = 'scan command exited %d' % proc.returncode
+        if proc.stderr.strip():
+            error += ': ' + proc.stderr.strip()
+        if proc.returncode == 127:
+            error += ('\nRebuild the scan image: '
+                      'docker build -t retrobb-php -f docker/Dockerfile.cli-mysql .')
+        return None, error
+    return proc.stdout.strip(), None
+
+
 def parse_svg(svg):
     """The module matrix the SVG paints (quiet zone included), plus the
     envelope attributes the enrollment page relies on."""
@@ -90,10 +111,27 @@ def parse_svg(svg):
     dim = int(root.get('viewBox').split()[2])
     matrix = [[0] * dim for _ in range(dim)]
     path = root.find(SVG + 'path')
-    for x, y, run in re.findall(r'M(\d+) (\d+)h(\d+)', path.get('d', '')):
-        for k in range(int(run)):
-            matrix[int(y)][int(x) + k] = 1
+    d = path.get('d', '')
+    # A bare horizontal run encloses no area, so the fill paints nothing and
+    # the code renders blank (issue #87). Every run must close a 1-unit-tall
+    # rectangle, with only SVG whitespace allowed between runs.
+    end = 0
+    filled_rects = True
+    for match in re.finditer(r'M([0-9]+)[ \t\r\n]+([0-9]+)h([0-9]+)v1h-([0-9]+)z', d):
+        x, y, run, back = map(int, match.groups())
+        if d[end:match.start()].strip(' \t\r\n') or run != back:
+            filled_rects = False
+        end = match.end()
+        if run == 0 or y >= dim or x + run > dim:
+            filled_rects = False
+            continue
+        for k in range(run):
+            matrix[y][x + k] = 1
     envelope = {
+        'filled_rects': end > 0 and filled_rects and not d[end:].strip(' \t\r\n'),
+        'd': d[:60] + ('…' if len(d) > 60 else ''),
+    }
+    envelope.update({
         'root': root.tag == SVG + 'svg',
         'width': root.get('width'),
         'viewBox': root.get('viewBox') == '0 0 %d %d' % (dim, dim),
@@ -102,7 +140,7 @@ def parse_svg(svg):
         'title': (root.findtext(SVG + 'title') or '').strip(),
         'rect': root.find(SVG + 'rect') is not None
         and root.find(SVG + 'rect').get('width') == str(dim),
-    }
+    })
     return matrix, envelope
 
 
@@ -152,6 +190,8 @@ def examine(svg, label):
     matrix, envelope = parse_svg(svg)
     ok = envelope['root'] and envelope['viewBox'] and envelope['rect']
     check(label + ' is an inline SVG with a quiet-zone background', ok, envelope)
+    check(label + ' paints dark modules as filled rectangles',
+          envelope['filled_rects'], envelope['d'])
     check(label + ' is capped at 240px with accessible fallback text',
           envelope['width'] == '240' and envelope['role'] == 'img'
           and envelope['label'] != '' and envelope['title'] != '', envelope)
@@ -233,6 +273,12 @@ def main():
               rows(inner) == [r[4:-4] for r in case['matrix'][4:-4]])
     check('a payload too long for level M renders no code',
           svgs[-1] == 'QR-TOO-LONG', svgs[-1][:40])
+    # The matrix can be perfect while the page paints nothing (issue #87), so
+    # scan one for real, through a rasteriser and decoder we did not write.
+    scanned, scan_error = scan_svg(svgs[0])
+    check('a rasterised code scans back to its otpauth URI',
+          scan_error is None and scanned == cases[0]['payload'],
+          scan_error if scan_error is not None else scanned[:60])
     finish()
 
 

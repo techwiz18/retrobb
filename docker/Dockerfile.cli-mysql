@@ -1,6 +1,8 @@
-# Dev/test image only: stock PHP CLI plus the MySQL driver and an SMTP shim
-# (msmtp relays PHP mail() to the Mailpit container for local mail tests).
+# Dev/test image only: stock PHP CLI plus the MySQL driver, an SMTP shim
+# (msmtp relays PHP mail() to the Mailpit container for local mail tests) and
+# rsvg/zbar so an output suite can rasterise its SVG and scan it back.
 FROM php:8.3-cli
-RUN apt-get update && apt-get install -y --no-install-recommends msmtp \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      msmtp librsvg2-bin zbar-tools \
   && rm -rf /var/lib/apt/lists \
   && docker-php-ext-install pdo_mysql
