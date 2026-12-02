@@ -8,7 +8,7 @@ avatar_resize_available(), probed the same way the product checks it.
 The board is left as found: avatar set to none (the product deletes the
 stored file) and the feature toggles restored to their scraped state.
 """
-import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib, random
+import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
 from _webtest import session, get, post, csrf, login, sql, BASE
@@ -17,14 +17,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AVATAR_DIR = os.path.join(ROOT, 'public', 'avatars')
 
 
-def png(w, h, rnd=False):
-    raw = b''.join(b'\x00' + (bytes(random.getrandbits(8) for _ in range(w * 3)) if rnd
-                              else b'\x89\x9e\xda' * w) for _ in range(h))
+def png(w, h, target_size=0):
+    raw = (b'\x00' + b'\x89\x9e\xda' * w) * h
     def chunk(t, d):
         c = t + d
         return struct.pack('>I', len(d)) + c + struct.pack('>I', zlib.crc32(c) & 0xffffffff)
-    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+    image = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+             + chunk(b'IDAT', zlib.compress(raw)))
+    end = chunk(b'IEND', b'')
+    # Pad with a valid text chunk so the encoded length is predictable.
+    keyword = b'Comment\x00'
+    padding = target_size - len(image) - len(end) - 12 - len(keyword)
+    if padding >= 0:
+        image += chunk(b'tEXt', keyword + b'x' * padding)
+    return image + end
 
 
 def png_dims(path):
@@ -34,7 +40,7 @@ def png_dims(path):
     return struct.unpack('>II', head[16:24])
 
 
-def multipart(op, fields, files=None):
+def multipart(op, fields, files=None, post_limit=None):
     page = op.open(BASE + '/settings/profile').read().decode()
     fields = dict(fields, csrf=csrf(page))
     bound = 'BOUNDARY42'
@@ -45,6 +51,8 @@ def multipart(op, fields, files=None):
         body += ('--%s\r\nContent-Disposition: form-data; name="%s"; filename="%s"\r\n'
                  'Content-Type: %s\r\n\r\n' % (bound, k, fn, ct)).encode() + data + b'\r\n'
     body += ('--%s--\r\n' % bound).encode()
+    if post_limit is not None and len(body) > post_limit:
+        return None
     try:
         r = op.open(urllib.request.Request(BASE + '/settings/profile', data=body,
                      headers={'Content-Type': 'multipart/form-data; boundary=' + bound}))
@@ -132,38 +140,47 @@ check('valid upload shows on the profile',
 check('valid upload file stored', os.path.isfile(os.path.join(AVATAR_DIR, file_)), file_)
 
 # --- oversize dimensions: resize with GD, reject without -------------------
+prior_file = file_
 b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
                     {'avatar': ('big.png', png(limw + 40, limh + 40), 'image/png')})
 kind, file_, url = avatar_row()
 if gd:
-    check('oversize dims resized and stored (GD)', kind == 'upload' and file_ != '', b[:120])
-    if file_:
-        w, h = png_dims(os.path.join(AVATAR_DIR, file_))
-        check('resized avatar fits the configured caps', w <= limw and h <= limh, '%dx%d' % (w, h))
+    path = os.path.join(AVATAR_DIR, file_)
+    replaced = kind == 'upload' and file_ != prior_file and os.path.isfile(path)
+    check('oversize dims resized and stored (GD)', code == 200 and replaced, b[:120])
+    if replaced:
+        w, h = png_dims(path)
+        check('resized avatar fits the configured caps', 0 < w <= limw and 0 < h <= limh, '%dx%d' % (w, h))
 else:
     check('oversize dims rejected with the max-dimensions wording (no GD)',
           'max is' in b and '%d×%d' % (limw, limh) in b and 'Please shrink it and try again.' in b,
           b[:120])
-    check('oversize dims rejected leaves the old avatar in place', kind == 'upload' and file_ != '')
+    check('oversize dims rejected leaves the old avatar in place',
+          kind == 'upload' and file_ == prior_file)
 
 # --- oversize bytes (checked before dimensions, GD or not) -----------------
-target = min(bytes_cap * 2, postcap // 2)
-if target > bytes_cap:
-    side = max(1, int((target / 3) ** 0.5) + 1)
-    b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
-                        {'avatar': ('huge.png', png(side, side, rnd=True), 'image/png')})
+prior_file = file_
+fixture = png(1, 1, target_size=bytes_cap + 1)
+result = None
+if bytes_cap < len(fixture) < up:
+    result = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
+                       {'avatar': ('huge.png', fixture, 'image/png')}, post_limit=postcap)
+if result is None:
+    note('oversize bytes: skipped — PHP upload or POST cap leaves no headroom')
+else:
+    b, code = result
     kind, file_, url = avatar_row()
     check('oversize bytes rejected with the KB-limit wording', 'KB limit' in b, b[:120])
-    check('oversize bytes rejected leaves the old avatar in place', kind == 'upload' and file_ != '')
-else:
-    note('oversize bytes: skipped — host caps (%d bytes) leave no headroom' % bytes_cap)
+    check('oversize bytes rejected leaves the old avatar in place',
+          kind == 'upload' and file_ == prior_file)
 
 # --- fake type -------------------------------------------------------------
+prior_file = file_
 b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
                     {'avatar': ('x.txt', b'not an image', 'image/png')})
 check('fake type rejected with the allowlist wording',
       'Only JPG, PNG and GIF uploads are accepted.' in b, b[:120])
-check('fake type rejected leaves the old avatar in place', avatar_row()[0] == 'upload')
+check('fake type rejected leaves the old avatar in place', avatar_row()[:2] == ('upload', prior_file))
 
 # --- remove (while a stored upload exists, so the deletion is observable) --
 kind, stored, _ = avatar_row()

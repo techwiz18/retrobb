@@ -172,22 +172,20 @@ check('no logo stored from rejected uploads', '/logos/' not in home)
 # Oversized images exercise the resize path when the image has GD, and are
 # rejected when it does not (ticket #93 keeps this suite green on GD-less
 # hosts — GD absence stays a note, never a failure).
+# Match avatar_resize_available(); WebP has its own format check below.
 GD_FUNCS = ('imagecreatetruecolor', 'imagecopyresampled',
-            'imagecreatefrompng', 'imagepng',
-            'imagecreatefromjpeg', 'imagejpeg',
-            'imagecreatefromwebp', 'imagewebp')
+            'imagecreatefromjpeg', 'imagecreatefrompng', 'imagecreatefromgif',
+            'imagejpeg', 'imagepng', 'imagegif')
 probe = os.popen('docker run --rm retrobb-php php -r \''
-                 '$b = array_map("function_exists", array("%s")); '
-                 'echo implode(" ", $b), " ", (int) (bool) array_product($b);\''
-                 % '", "'.join(GD_FUNCS)).read().strip().split()
-check('gd probe ran and reported every function',
-      len(probe) == len(GD_FUNCS) + 1 and all(b in ('0', '1') for b in probe),
+                 '$b = array_merge([extension_loaded("gd")], array_map("function_exists", array("%s"))); '
+                 'echo implode(" ", array_map("intval", $b)), " ", (int) (bool) array_product($b);\''
+                 % '", "'.join(GD_FUNCS)).read().split()
+reported = len(probe) == len(GD_FUNCS) + 2 and all(b in ('0', '1') for b in probe)
+check('gd probe ran and reported the extension and every function', reported,
       ' '.join(probe)[:120])
-have = [b == '1' for b in probe[:len(GD_FUNCS)]] if len(probe) == len(GD_FUNCS) + 1 else []
-check('gd probe agrees with itself',
-      len(have) == len(GD_FUNCS) and (probe[-1] == '1') == all(have),
+gd = reported and all(b == '1' for b in probe[:-1])
+check('gd probe agrees with itself', reported and (probe[-1] == '1') == gd,
       ' '.join(probe)[:120])
-gd = bool(have) and all(have)
 big_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
                        {'logo_file': ('big.png', make_png(601, 151), 'image/png')})
 home = op.open(base + '/').read().decode()
@@ -232,7 +230,10 @@ if gd:
 # with the image's own GD (a lossless VP8L-by-hand is not worth it), the
 # upload goes through the real theme form, and the stored pixel's alpha is
 # read back with GD (127 = fully transparent).
-if gd and have[6] and have[7]:
+webp = gd and os.popen('docker run --rm retrobb-php php -r \''
+                       'echo (int) (function_exists("imagecreatefromwebp") && function_exists("imagewebp"));\''
+                       ).read().strip() == '1'
+if webp:
     wp = subprocess.run(
         ['docker', 'run', '--rm', 'retrobb-php', 'php', '-r',
          '$im = imagecreatetruecolor(700, 300); imagealphablending($im, false); '
