@@ -27,18 +27,19 @@
   both sitemap lists take a required viewer (`?array`, null = guest) and apply
   the predicate inside their queries. The interim optional predicate/id-list
   parameters whose null meant "unfiltered" are gone — `Search::query()`,
-  `Board::topics()`, `Topic::search()`, `Notification::list()` and
-  `Notification::unreadCount()` changed signature, so out-of-tree callers
-  passing the old arguments will fail loudly with an argument error rather
-  than leak. The sitemap is scoped to the current viewer and served with
-  `Cache-Control: private` when that viewer is signed in (issue #100).
+  `Board::topics()`, `Topic::search()`, `Notification::list()`,
+  `Notification::unreadCount()` and `Moderation::warningsFor()` changed
+  signature, so out-of-tree callers passing the old arguments will fail
+  loudly with an argument error rather than leak. The sitemap is scoped to the
+  current viewer and served with `Cache-Control: private` when that viewer is
+  signed in (issue #100).
 - The visibility rule is now guarded statically and at the boundary
-  (issue #101): `hygienecheck` fails when a controller queries topics without
-  the visibility module (the importer is exempt) or when a module outside it
-  builds a viewer forum-id list (the forum counter/recount queries are
-  exempt), and the HTTP suite proves a member who may view no forum gets
-  empty search, alerts and profile pages with a 200, a matching zero badge,
-  and no server error.
+  (issue #101): `hygienecheck` fails when a controller or model queries topics
+  without the visibility module (the importer, `Post::find` and unread-id
+  derivation are exempt) or when a module outside it builds a viewer forum-id
+  list (the forum counter/recount queries are exempt), and the HTTP suite
+  proves a member who may view no forum gets empty search, alerts and profile
+  pages with a 200, a matching zero badge, and no server error.
 
 ## [0.7.0-beta.3] - 2026-11-30
 ### Added

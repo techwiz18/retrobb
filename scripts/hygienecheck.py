@@ -25,18 +25,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'scripts')
 MIGRATIONS = os.path.join(ROOT, 'migrations')
 
-# Viewer-visibility guard (issue #101, spec #97 decision 27): a controller
-# that queries topics must apply the visibility module, and no module outside
-# it may build a viewer forum-id list.
+# Viewer-visibility guard (issue #101, spec #97 decision 27): a controller or
+# model that queries topics must apply the visibility module, and no module
+# outside it may build a viewer forum-id list.
 #
-# Rule A scans controllers/**/*.php for topic-reading SQL. The pattern needs
-# the SQL verb beside the table name so tally arrays ('topics' => 0), step
-# names ('topics'), comments and variable names do not false-positive;
-# full-line comments are skipped for the same reason. A file passes when it
-# references ForumAccess anywhere (the predicate may live in its model), or
-# carries its named exemption. Known limit: file-level — a new query added to
-# a file that already applies the predicate elsewhere passes; the HTTP suite
-# covers the known surfaces.
+# Rule A scans controllers/**/*.php and models/*.php for topic-reading SQL.
+# The pattern needs the SQL verb beside the table name so tally arrays
+# ('topics' => 0), step names ('topics'), comments and variable names do not
+# false-positive; full-line comments are skipped for the same reason. A file
+# passes when it references ForumAccess anywhere (the predicate may live in
+# its model), or carries its named exemption. Known limit: file-level — a new
+# query added to a file that already applies the predicate elsewhere passes;
+# the HTTP suite covers the known surfaces.
 TOPIC_SQL = re.compile(r'\b(FROM|JOIN|UPDATE)\s+topics\b', re.I)
 # Rule B catches the old shape two ways: a call to the now-private
 # ForumAccess::forumIds() outside its module (qualified, so $forumIds
@@ -48,7 +48,14 @@ TOPIC_SQL = re.compile(r'\b(FROM|JOIN|UPDATE)\s+topics\b', re.I)
 HANDROLLED_FORUM_LIST = re.compile(r'forum_id\s+IN\s*\([^)]*\$', re.I)
 FORUMIDS_CALL = re.compile(r'ForumAccess::forumIds\s*\(')
 VISIBILITY_MODULE = 'core/ForumAccess.php'
-EXEMPT_CONTROLLER_TOPICS = {'controllers/ImportController.php': 'hygiene-exempt(importer)'}
+# Not viewer listings, each with the marker its comment must carry:
+# the importer copies every topic; Post::find is a single-row lookup the
+# controller guards; TopicRead derives unread forum ids (out of scope, #97).
+EXEMPT_TOPIC_QUERIES = {
+    'controllers/ImportController.php': 'hygiene-exempt(importer)',
+    'models/Post.php': 'hygiene-exempt(single-row)',
+    'models/TopicRead.php': 'hygiene-exempt(unread-ids)',
+}
 EXEMPT_HANDROLLED_LIST = {'models/Topic.php': 'hygiene-exempt(viewer-counters)'}
 # First-party PHP only: plugin queries are explicitly out of scope (spec #97),
 # and storage holds throwaway boards, not modules.
@@ -203,17 +210,18 @@ def main():
           '; '.join(problems) if problems else 'header, terminator, $ours, engine')
 
     # --- viewer-visibility guard (issue #101) -----------------------------
-    controllers = sorted(p for p in first_party_php() if p.startswith('controllers/'))
-    unscoped = [p for p in controllers
+    scoped = sorted(p for p in first_party_php()
+                    if p.startswith('controllers/') or p.startswith('models/'))
+    unscoped = [p for p in scoped
                 if needs_forum_access(open(os.path.join(ROOT, p), encoding='utf-8').read())
-                and not (p in EXEMPT_CONTROLLER_TOPICS
-                         and EXEMPT_CONTROLLER_TOPICS[p] in open(os.path.join(ROOT, p), encoding='utf-8').read())]
-    check('every controller querying topics applies the visibility module',
+                and not (p in EXEMPT_TOPIC_QUERIES
+                         and EXEMPT_TOPIC_QUERIES[p] in open(os.path.join(ROOT, p), encoding='utf-8').read())]
+    check('every controller or model querying topics applies the visibility module',
           not unscoped,
           'unscoped: ' + ', '.join(unscoped) if unscoped else
-          '%d controllers, %d with topic SQL' % (
-              len(controllers),
-              sum(1 for p in controllers
+          '%d controllers/models, %d with topic SQL' % (
+              len(scoped),
+              sum(1 for p in scoped
                   if controller_topic_lines(open(os.path.join(ROOT, p), encoding='utf-8').read()))))
 
     handrolled = sorted(
@@ -228,22 +236,26 @@ def main():
           else 'only ForumAccess::visibleSql builds viewer lists')
 
     unmarked = [rel + ' lacks ' + marker
-                for rel, marker in list(EXEMPT_CONTROLLER_TOPICS.items()) + list(EXEMPT_HANDROLLED_LIST.items())
+                for rel, marker in list(EXEMPT_TOPIC_QUERIES.items()) + list(EXEMPT_HANDROLLED_LIST.items())
                 if marker not in open(os.path.join(ROOT, rel), encoding='utf-8').read()]
     check('visibility exemptions stay named in a comment',
           not unmarked,
           '; '.join(unmarked) if unmarked else
-          '%d exemptions marked' % (len(EXEMPT_CONTROLLER_TOPICS) + len(EXEMPT_HANDROLLED_LIST)))
+          '%d exemptions marked' % (len(EXEMPT_TOPIC_QUERIES) + len(EXEMPT_HANDROLLED_LIST)))
 
     # Self-checks: the rules must be proven, not vacuous. Each rule gets an
     # offending and a clean synthetic sample and must split them.
     offending_ctrl = "<?php\n$st = $pdo->prepare('SELECT * FROM topics WHERE id=?');\n"
     clean_ctrl = ("<?php\n// lists topics in scope\n"
                   "$st = $pdo->prepare('SELECT * FROM topics WHERE id=? AND ' . ForumAccess::visibleSql($me));\n")
-    check('guard flags a controller topic query without the visibility module',
+    check('guard flags a controller or model topic query without the visibility module',
           needs_forum_access(offending_ctrl) and not needs_forum_access(clean_ctrl),
           'offending=%s clean=%s' % (needs_forum_access(offending_ctrl),
                                      needs_forum_access(clean_ctrl)))
+    check('visibility guard scans models as well as controllers',
+          any(p.startswith('models/') for p in scoped)
+          and any(p.startswith('controllers/') for p in scoped),
+          '%d controllers/models scanned' % len(scoped))
     offending_list = "<?php\n$q = $pdo->query(\"SELECT id FROM forums WHERE forum_id IN ($ids)\");\n"
     clean_list = "<?php\n$q = $pdo->query('SELECT id FROM forums WHERE forum_id IN (1,2)');\n"
     offending_call = "<?php\n$ids = ForumAccess::forumIds($user);\n"
