@@ -89,7 +89,9 @@ check('page-link sweep accepts ?page=N',
 
 swept = {}
 for path in ['/', '/forum/%s.f%s' % (fm.group(1), fm.group(2)), tpath, '/members',
-             '/search?q=automated', '/mod/bans', '/admin/bans', '/admin/modlog']:
+             '/search?q=automated', '/mod/bans', '/admin/bans', '/admin/modlog',
+             '/pm', '/pm/sent', '/pm/trash', '/pm/drafts', '/alerts',
+             '/mod/reports', '/admin/reports', '/admin/security']:
     try:
         swept[path] = op.open(base + path).read().decode()
     except urllib.error.HTTPError:

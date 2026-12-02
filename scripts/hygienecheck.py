@@ -52,7 +52,7 @@ PAGE_RULES = (
         r"|\$pages?\s*=[^;\n]*/\s*\$?[A-Za-z_]*per_?pages?\b", re.I),
      'computes a page count'),
     ('views', re.compile(
-        r"(?:\?|&(?:amp;)?)(?:mod)?page=|/page-\d+|->urlFor\("),
+        r"<a\b[^>]*\bhref=\"[^\"]*(?:[?&](?:amp;)?(?:mod)?page=|/page-\d+)"),
      'emits page links'),
 )
 # Planted bad snippets must offend; the real allowed files must not. Pins the
@@ -68,6 +68,8 @@ PAGE_CASES = [
      '<a href="?page=<?= $i ?>"><?= $i ?></a>', True),
     ('view-built pretty page link', 'views/bad.php',
      '<a href="<?= e($base . \'/page-2\') ?>">2</a>', True),
+    ('a non-anchor helper call is not page-link emission', 'views/bad.php',
+     '<?php $next = $seam->urlFor(\'list\', [\'page\' => $i]); ?>', False),
     ('the page module may parse and count', PAGE_MODULE, None, False),
     ('the shared pager may emit links', PAGER, None, False),
 ]
