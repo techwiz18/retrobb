@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Slug;
 
 class Board
@@ -199,10 +200,11 @@ class Board
         return $r ?: null;
     }
 
-    public static function topics(int $forumId, int $page, int $perPage): array
+    public static function topics(int $forumId, ?array $viewer, int $page, int $perPage): array
     {
         $pdo = Db::pdo();
-        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM topics WHERE forum_id=? AND deleted=0');
+        $scope = ForumAccess::visibleSql($viewer, 'forum_id');
+        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM topics WHERE forum_id=? AND deleted=0 AND ' . $scope);
         $cnt->execute([$forumId]);
         $total = (int) $cnt->fetch()['c'];
         $offset = max(0, ($page - 1) * $perPage);
@@ -210,7 +212,7 @@ class Board
             'SELECT t.*, u.username AS author, lu.username AS last_user, lu.id AS last_user_id
              FROM topics t JOIN users u ON u.id=t.user_id
              LEFT JOIN users lu ON lu.id=t.last_post_user_id
-             WHERE t.forum_id=? AND t.deleted=0 ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT ? OFFSET ?'
+             WHERE t.forum_id=? AND t.deleted=0 AND ' . $scope . ' ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT ? OFFSET ?'
         );
         $st->bindValue(1, $forumId, \PDO::PARAM_INT);
         $st->bindValue(2, $perPage, \PDO::PARAM_INT);

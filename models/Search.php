@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 
 /**
  * Keyword search over topic titles and post bodies (LIKE-based: predictable
@@ -47,26 +48,20 @@ class Search
     }
 
     /** @return array{topics: array, total: int} */
-    public static function query(array $terms, int $page = 1, int $perPage = 15, ?string $visibleSql = null): array
+    public static function query(array $terms, ?array $viewer, int $page = 1, int $perPage = 15): array
     {
         $pdo = Db::pdo();
         if (!$terms) {
             return ['topics' => [], 'total' => 0];
         }
-        // null = unfiltered; "" never happens: ForumAccess::visibleSql()
-        // returns "0=1" for a viewer who may see no forum.
-        if ($visibleSql === '') {
-            return ['topics' => [], 'total' => 0];
-        }
+        // The viewer's forum scope is part of the query itself: a viewer who
+        // may see no forum gets the literal "0=1", never an unfiltered list.
         // Cap the page: deep OFFSETs on a LIKE scan cost more than they return.
         $page = max(1, min(self::MAX_PAGE, $page));
         // Hidden content never matches: a soft-deleted topic and its posts
         // (or a single hidden post) are gone as far as search is concerned.
-        $where = ['t.deleted=0'];
+        $where = ['t.deleted=0', ForumAccess::visibleSql($viewer, 't.forum_id')];
         $whereParams = [];
-        if ($visibleSql !== null) {
-            $where[] = $visibleSql;
-        }
         foreach ($terms as $t) {
             // LIKE metacharacters in user input match literally, not as wildcards.
             $like = self::like($t);
