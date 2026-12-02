@@ -57,6 +57,8 @@ class TopicRead
     /** @return array<int,true> unread topic ids out of the given list. */
     public static function unreadMap(int $userId, array $topicIds): array
     {
+        // hygiene-exempt(unread-ids): derives unread forum ids, not rendered
+        // content (out of scope, spec #97).
         $topicIds = array_values(array_unique(array_map('intval', $topicIds)));
         if (!$topicIds || $userId <= 0) {
             return [];

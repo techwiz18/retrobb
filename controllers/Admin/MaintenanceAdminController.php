@@ -27,7 +27,7 @@ class MaintenanceAdminController
         $active = \RetroBB\Models\Moderation::activeBanCount();
         View::render('admin/dashboard', [
             'stats' => \RetroBB\Models\Board::stats(),
-            'openReports' => \RetroBB\Models\Report::openCount(),
+            'openReports' => \RetroBB\Models\Report::openCount(Auth::user()),
             'activeBans' => $active,
             'installPresent' => is_file(dirname(__DIR__, 2) . '/public/install.php'),
             // Older installs renamed rather than deleted the wizard; that copy

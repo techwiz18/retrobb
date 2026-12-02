@@ -212,6 +212,7 @@ class ImportController
                 return;
             }
             // recount: exact per-topic/forum counters (imports estimate first).
+            // hygiene-exempt(importer): the importer copies every topic regardless of viewer; it is not a listing.
             $topics = Db::pdo()->query('SELECT id FROM topics ORDER BY id LIMIT 200 OFFSET ' . $offset)->fetchAll();
             foreach ($topics as $t) {
                 \RetroBB\Models\Topic::recountTopic((int) $t['id']);

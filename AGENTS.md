@@ -33,6 +33,11 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.
+- No host PHP: lint and test in Docker via `sh scripts/lint.sh` and
+  `sh scripts/gate.sh <ns> [suite…]`. Gate namespaces are shared across
+  concurrent checkouts; pick one no other worktree or running
+  `retrobb-test-<ns>` container holds (a foreign container is refused, not
+  adopted, and `storage/test.env` names only the latest run).
 - If file tools fail on paths, use the shell from the repo root instead.
 
 ## Infrastructure (Docker)
@@ -135,6 +140,13 @@ check, so a direct `git push origin main` is rejected (`GH013`).
 These are commit-reachability rules, deliberately not a file diff: a diff
 cannot tell "main is one commit ahead, merge pending" (normal) from "live has
 work main never got" (drift).
+
+Integrate in a dedicated worktree (the `retrobb-integration` precedent), never
+the main checkout: the user edits the main checkout concurrently, and
+`merge-ticket.sh` refuses a dirty tree for exactly that reason. A spec ships
+as one `integration/<spec>` branch and PR; a spec's "N pull requests" note is
+advisory. After a feature-branch push, a rule-1 `branchcheck --remote` failure
+means the `live` deploy is pending — report it, don't block the push.
 
 The pre-push hook blocks a dirty `live` push on either rule and a `main` push
 on rule 2 only — checking rule 1 when pushing `main` would block the normal
