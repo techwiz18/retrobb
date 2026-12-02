@@ -24,6 +24,7 @@ require_once $root . '/core/Import/Phpbb.php';
 require_once $root . '/core/Import/Smf.php';
 require_once $root . '/core/View.php';
 require_once $root . '/core/Router.php';
+require_once $root . '/core/Page.php';
 require_once $root . '/core/Plugins.php';
 require_once $root . '/core/Modlog.php';
 require_once $root . '/core/ForumAccess.php';

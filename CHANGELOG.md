@@ -1,6 +1,12 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Changed
+- The forum topic list pages through one shared page value: an out-of-range
+  `?page=` request now redirects 301 to the last page instead of rendering a
+  blank list, and the pager links `?page=N` with page one as the bare forum
+  address (issue #113, ADR 0004). Every other list keeps its current pager.
+
 ### Fixed
 - The two-step verification enrollment page painted a blank white square
   instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as

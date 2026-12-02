@@ -3,6 +3,7 @@ session limits, dashboard canonical warning. Read-mostly; logs in as admin."""
 import os, re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import get, sql
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 
@@ -70,5 +71,61 @@ check('session survives immediate revalidation', 'AdminCP' in admin.open(base + 
 # 6. Dashboard canonical warning shows when board_url is blank (test DB has it blank).
 dash = admin.open(base + '/admin').read().decode()
 check('dashboard warns about unset board URL', 'Board URL' in dash and 'canonical' in dash.lower())
+
+# 7. Forum topic list pages through the shared page value (issue #113).
+# Self-contained: create the topics the case needs, restore the setting after.
+tp_before = sql("SELECT `value` FROM settings WHERE `key`='topics_per_page'") or '25'
+forum_id = int(sql("SELECT id FROM forums ORDER BY id LIMIT 1") or 0)
+forum_slug = sql("SELECT slug FROM forums WHERE id=%d" % forum_id) if forum_id else ''
+admin_id = int(sql("SELECT id FROM users WHERE username='admin' LIMIT 1") or 0)
+forum_url = '/forum/%s.f%d' % (forum_slug, forum_id) if forum_slug else ''
+try:
+    check('forum paging fixture discovered',
+          bool(forum_id and forum_slug and admin_id),
+          'id=%r slug=%r admin=%r' % (forum_id, forum_slug, admin_id))
+    if forum_id and forum_slug and admin_id:
+        sql("DELETE FROM topics WHERE title LIKE 'zz113 page seam probe%'")
+        for n in range(1, 7):
+            sql("INSERT INTO topics (forum_id, user_id, title, slug, views, posts_count,"
+                " created_at, last_post_at, last_post_user_id) VALUES"
+                " (%d, %d, 'zz113 page seam probe %d', 'zz113-page-seam-probe-%d', 0, 1,"
+                " DATE_SUB(NOW(), INTERVAL %d MINUTE), DATE_SUB(NOW(), INTERVAL %d MINUTE), %d)"
+                % (forum_id, admin_id, n, n, 10 - n, 10 - n, admin_id))
+        sql("UPDATE settings SET `value`='5' WHERE `key`='topics_per_page'")
+        # Page truth comes from the DB at test time, never hardcoded (issue #9).
+        total = int(sql("SELECT COUNT(*) c FROM topics WHERE forum_id=%d AND deleted=0" % forum_id) or 0)
+        pages = (total + 4) // 5
+        last_titles = sql("SELECT title FROM topics WHERE forum_id=%d AND deleted=0"
+                          " ORDER BY pinned DESC, last_post_at DESC LIMIT 5 OFFSET %d"
+                          % (forum_id, (pages - 1) * 5)).splitlines()
+        noredir = urllib.request.build_opener(NoRedir)
+        loc = ''
+        try:
+            noredir.open(base + forum_url + '?page=999').read()
+            check('forum out-of-range page redirects', False, 'no redirect issued')
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get('Location', '')
+            check('forum out-of-range page redirects 301', e.code == 301, e.code)
+            check('forum out-of-range redirects to last page',
+                  loc.rstrip('/').endswith('?page=%d' % pages), loc)
+        _, _, last_html = get(admin, loc)
+        check('forum last page is not blank', 'topic-row' in last_html)
+        for t in last_titles:
+            check('forum last page shows its topics: %s' % t, t in last_html, t)
+        # ?page=0, negative and non-numeric render page one with a 200.
+        for bad in ('0', '-3', 'abc'):
+            code, _, first_html = get(admin, '%s?page=%s' % (forum_url, bad))
+            check('forum ?page=%s renders page one with 200' % bad,
+                  code == 200 and '<b>1</b>' in first_html, code)
+        # Pager anchors: query form for other pages, bare address for page one.
+        _, _, page1 = get(admin, forum_url)
+        check('forum pager links ?page=N', '?page=2' in page1, page1.count('?page='))
+        check('forum pager has no /page- links', '/page-' not in page1)
+        _, _, page2 = get(admin, forum_url + '?page=2')
+        check('forum page one links as the bare forum address',
+              '<a href="%s">1</a>' % forum_url in page2)
+finally:
+    sql("DELETE FROM topics WHERE title LIKE 'zz113 page seam probe%'")
+    sql("UPDATE settings SET `value`='%s' WHERE `key`='topics_per_page'" % tp_before)
 
 finish()
