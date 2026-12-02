@@ -165,9 +165,25 @@ check('fake PNG rejected', 'Only PNG, JPEG or WebP logos are accepted' in fake_r
 home = op.open(base + '/').read().decode()
 check('no logo stored from rejected uploads', '/logos/' not in home)
 
-# Oversized images are rejected when the resize extension is unavailable.
-r = os.popen('docker run --rm retrobb-php php -r \'echo (int) (function_exists("imagecreatetruecolor") && function_exists("imagecreatefrompng"));\'').read().strip()
-gd = r == '1'
+# Oversized images exercise the resize path when the image has GD, and are
+# rejected when it does not (ticket #93 keeps this suite green on GD-less
+# hosts — GD absence stays a note, never a failure).
+GD_FUNCS = ('imagecreatetruecolor', 'imagecopyresampled',
+            'imagecreatefrompng', 'imagepng',
+            'imagecreatefromjpeg', 'imagejpeg',
+            'imagecreatefromwebp', 'imagewebp')
+probe = os.popen('docker run --rm retrobb-php php -r \''
+                 '$b = array_map("function_exists", array("%s")); '
+                 'echo implode(" ", $b), " ", (int) (bool) array_product($b);\''
+                 % '", "'.join(GD_FUNCS)).read().strip().split()
+check('gd probe ran and reported every function',
+      len(probe) == len(GD_FUNCS) + 1 and all(b in ('0', '1') for b in probe),
+      ' '.join(probe)[:120])
+have = [b == '1' for b in probe[:len(GD_FUNCS)]] if len(probe) == len(GD_FUNCS) + 1 else []
+check('gd probe agrees with itself',
+      len(have) == len(GD_FUNCS) and (probe[-1] == '1') == all(have),
+      ' '.join(probe)[:120])
+gd = bool(have) and all(have)
 big_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
                        {'logo_file': ('big.png', make_png(601, 151), 'image/png')})
 home = op.open(base + '/').read().decode()

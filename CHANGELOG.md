@@ -1,6 +1,11 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Internal
+- The shared dev/test image `retrobb-php` now ships GD with PNG, JPEG and
+  WebP support (issue #92), so the theme suite exercises the logo resize
+  branch instead of skipping it.
+
 ### Fixed
 - The two-step verification enrollment page painted a blank white square
   instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
