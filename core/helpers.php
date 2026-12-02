@@ -153,13 +153,16 @@ function config_value(string $key, mixed $default = null): mixed
 /**
  * The one place proxy configuration, the request and the Board URL meet
  * (spec #108). Resolved values go into core/ProxyTrust.php; nothing outside
- * this accessor reads them for a trust decision. The live $_SERVER is read on
- * every call because the CLI suites mutate it between calls in one process,
- * and within a real request it cannot change.
+ * this accessor reads them for a trust decision. One instance per request, so
+ * the redirect check, the cookie flag and the dashboard cannot disagree. The
+ * CLI suites mutate $_SERVER between calls in one process, so a changed array
+ * rebuilds it — within a real request that cannot happen.
  */
 function proxy_trust(): \RetroBB\Core\ProxyTrust
 {
     static $config = null;
+    static $trust = null;
+    static $server = null;
     if ($config === null) {
         $env = static fn (string $name, string $key, mixed $default = '') =>
             ($value = getenv($name)) === false ? config_value($key, $default) : $value;
@@ -174,7 +177,11 @@ function proxy_trust(): \RetroBB\Core\ProxyTrust
             ),
         ];
     }
-    return new \RetroBB\Core\ProxyTrust($config, $_SERVER, setting('board_url', ''));
+    if ($trust === null || $server !== $_SERVER) {
+        $server = $_SERVER;
+        $trust = new \RetroBB\Core\ProxyTrust($config, $server, setting('board_url', ''));
+    }
+    return $trust;
 }
 
 /**

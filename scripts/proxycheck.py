@@ -188,7 +188,8 @@ run_php()
 
 # --- the seam: nothing else may read a forwarded header or proxy config --
 # Known limit: this catches the literal token, not an indirection through a
-# variable; the behaviour tests above are the proof for those.
+# variable; the behaviour tests above are the proof for those. Operator copy in
+# views that merely names a key (the dashboard banner) is not a read.
 SEAMS = {ROOT / 'core' / 'ProxyTrust.php', ROOT / 'core' / 'helpers.php'}
 ROOTS = ['controllers', 'core', 'models', 'plugins', 'public', 'views']
 RULES = [

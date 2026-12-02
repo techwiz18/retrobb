@@ -74,12 +74,17 @@ final class ProxyTrust
         return $this->peerTrusted();
     }
 
+    /** The request value of a configured header name, trimmed; '' when absent. */
+    private function headerValue(string $header): string
+    {
+        return $header === ''
+            ? ''
+            : trim((string) ($this->server['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? ''));
+    }
+
     private function resolveHostExempt(): bool
     {
-        $header = $this->config['header'];
-        $value = $header !== ''
-            ? trim((string) ($this->server['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? ''))
-            : '';
+        $value = $this->headerValue($this->config['header']);
         if ($value === '') {
             return false;
         }
@@ -148,7 +153,7 @@ final class ProxyTrust
         if ($secret === '' || $header === '') {
             return false;
         }
-        $value = trim((string) ($this->server['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? ''));
+        $value = $this->headerValue($header);
         return $value !== '' && hash_equals($secret, $value);
     }
 
