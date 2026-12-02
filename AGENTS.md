@@ -35,8 +35,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `retrobb_live`.
 - No host PHP: lint and test in Docker via `sh scripts/lint.sh` and
   `sh scripts/gate.sh <ns> [suite…]`. Gate namespaces are shared across
-  concurrent worktrees; pick one no other worktree holds (a foreign
-  `retrobb-test-<ns>` container is refused, not adopted).
+  concurrent checkouts; pick one no other worktree or running
+  `retrobb-test-<ns>` container holds (a foreign container is refused, not
+  adopted, and `storage/test.env` names only the latest run).
 - If file tools fail on paths, use the shell from the repo root instead.
 
 ## Infrastructure (Docker)
