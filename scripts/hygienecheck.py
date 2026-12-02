@@ -10,6 +10,8 @@ catch them (retro, ready-for-agent batch #1-#30):
 - a migration that breaks a mechanical rule in docs/ops/migrations.md (a
   misnumbered header, a missing final `;`, a table missing from migrate.php's
   `$ours` whitelist, a non-InnoDB engine).
+- a core, model or controller file missing from the startup require graph in
+  core/Bootstrap.php (issue #102).
 
 Registered in runtests.py so the gate and CI run it.
 """
@@ -60,6 +62,29 @@ def ours_tables():
     text = open(os.path.join(ROOT, 'bin', 'migrate.php'), encoding='utf-8').read()
     m = re.search(r"\$ours\s*=\s*\[(.*?)\];", text, re.S)
     return set(re.findall(r"'([a-z0-9_]+)'", m.group(1))) if m else set()
+
+
+def bootstrap_graph():
+    """The single ordered require graph in core/Bootstrap.php."""
+    text = open(os.path.join(ROOT, 'core', 'Bootstrap.php'), encoding='utf-8').read()
+    m = re.search(r"FILES\s*=\s*\[(.*?)\];", text, re.S)
+    return set(re.findall(r"'([^']+\.php)'", m.group(1))) if m else set()
+
+
+def graph_problems():
+    """Every core/model/controller file must be in the startup graph (issue #102)."""
+    graph = bootstrap_graph()
+    if not graph:
+        return ['core/Bootstrap.php: could not parse the FILES require graph']
+    problems = []
+    for sub in ('core', 'models', 'controllers'):
+        for path in sorted(glob.glob(os.path.join(ROOT, sub, '**', '*.php'), recursive=True)):
+            rel = os.path.relpath(path, ROOT)
+            if rel == os.path.join('core', 'Bootstrap.php'):
+                continue
+            if rel not in graph:
+                problems.append('%s: missing from the Bootstrap FILES require graph' % rel)
+    return problems
 
 
 def migration_problems():
@@ -139,6 +164,11 @@ def main():
     check('migrations follow docs/ops/migrations.md',
           not problems,
           '; '.join(problems) if problems else 'header, terminator, $ours, engine')
+
+    missing = graph_problems()
+    check('every core/model/controller file is in the startup require graph',
+          not missing,
+          '; '.join(missing) if missing else '%d files in graph' % len(bootstrap_graph()))
 
     note('checked %d suites against runtests.py' % len(suites))
     finish()
