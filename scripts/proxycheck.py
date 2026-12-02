@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
 
 ROOT = Path(__file__).resolve().parent.parent
+PHP_COMPLETE = 'PROXY_TRUTH_TABLE_COMPLETE'
 
 PHP = r'''<?php
 declare(strict_types=1);
@@ -105,6 +106,9 @@ ok('a secret with no header name is not rescued by the allowlist',
 
 // --- the forwarded host: first value, case, port ------------------------
 ok('a forwarded host matching the Board URL is exempt', $host('board.example')->hostExempt());
+ok('a custom forwarded-host header uses the same trust rules',
+    trust(['header' => 'X-Board-Host'] + $list, $peer + ['HTTP_X_BOARD_HOST' => 'board.example'])->hostExempt()
+    && !trust(['header' => 'X-Board-Host'], ['HTTP_X_BOARD_HOST' => 'board.example'])->hostExempt());
 ok('the forwarded-host comparison is case-insensitive', $host('BOARD.Example')->hostExempt());
 ok('the first of several forwarded values wins', $host('board.example, evil.example')->hostExempt());
 ok('a foreign first value is refused', !$host('evil.example, board.example')->hostExempt());
@@ -166,6 +170,7 @@ ok('no forwarded header is never misconfigured',
 ok('an ordinary visitor does not trigger the warning',
     !trust($list, ['REMOTE_ADDR' => '192.0.2.9'])->misconfigured());
 
+echo "PROXY_TRUTH_TABLE_COMPLETE\n";
 exit($failed === 0 ? 0 : 1);
 '''
 
@@ -176,36 +181,60 @@ def run_php() -> None:
          '-v', str(ROOT / 'core') + ':/app/core', '-w', '/app', 'retrobb-php', 'php'],
         input=PHP, capture_output=True, text=True,
     )
-    if proc.returncode != 0 and 'PASS' not in proc.stdout:
-        check('proxy truth table runs', False, (proc.stderr or proc.stdout).strip()[-500:])
-        return
-    for line in proc.stdout.splitlines():
+    lines = proc.stdout.splitlines()
+    for line in lines:
         if line.startswith(('PASS ', 'FAIL ')):
             check(line[5:], line.startswith('PASS '))
+
+    errors = []
+    if proc.returncode != 0:
+        errors.append(f'process exited with status {proc.returncode}')
+    if PHP_COMPLETE not in lines:
+        errors.append('completion marker missing')
+    if errors:
+        diagnostic = (proc.stderr or proc.stdout).strip()[-500:]
+        if diagnostic:
+            errors.append(diagnostic)
+        check('proxy truth table runs', False, '; '.join(errors))
 
 
 run_php()
 
 # --- the seam: nothing else may read a forwarded header or proxy config --
-# Known limit: this catches the literal token, not an indirection through a
-# variable; the behaviour tests above are the proof for those. Operator copy in
-# views that merely names a key (the dashboard banner) is not a read.
-SEAMS = {ROOT / 'core' / 'ProxyTrust.php', ROOT / 'core' / 'helpers.php'}
+# Header names are configurable, so flag literal HTTP_* keys except the
+# ordinary request headers already used directly by the app. If an operator
+# configures one of those names for proxy use, or code computes a key at
+# runtime, review is needed: the scan cannot distinguish those reads.
+# ProxyTrust::headerValue handles arbitrary configured names at runtime.
+MODULE = ROOT / 'core' / 'ProxyTrust.php'
+HELPERS = ROOT / 'core' / 'helpers.php'
+# Match the top-level function layout in helpers.php; scan any unmatched code.
+SEAM_FUNCTIONS = re.compile(
+    r'^function (?:proxy_trust|canonical_host_exempt|request_is_https)\(\)[^\n{]*\n'
+    r'^\{\n(?:^[ \t].*\n|^\n)*^\}',
+    re.MULTILINE,
+)
+HEADER_KEY = re.compile(r'\bHTTP_[A-Z0-9_]+\b')
+ORDINARY_HEADERS = {'HTTP_HOST', 'HTTP_REFERER', 'HTTP_IF_MODIFIED_SINCE', 'HTTP_IF_NONE_MATCH'}
+PROXY_CONFIG = re.compile(
+    r"""['"](?:RETROBB_[A-Z_]*PROXY[A-Z_]*|trusted_proxy_[a-z_]+|trust_legacy_proxy_header)['"]""")
 ROOTS = ['controllers', 'core', 'models', 'plugins', 'public', 'views']
-RULES = [
-    ('forwarded-header read', re.compile(r'HTTP_X_FORWARDED_')),
-    ('proxy-configuration read', re.compile(
-        r"""['"](?:RETROBB_[A-Z_]*PROXY[A-Z_]*|trusted_proxy_[a-z_]+|trust_legacy_proxy_header)['"]""")),
-]
 
 violations = []
 for root in ROOTS:
     for path in sorted((ROOT / root).rglob('*.php')):
-        if path in SEAMS:
+        if path == MODULE:
             continue
-        for lineno, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-            for label, pattern in RULES:
-                if pattern.search(line):
+        source = path.read_text(encoding='utf-8')
+        if path == HELPERS:
+            # Preserve line numbers in diagnostics.
+            source = SEAM_FUNCTIONS.sub(lambda match: '\n' * match[0].count('\n'), source)
+        for lineno, line in enumerate(source.splitlines(), 1):
+            for label, found in [
+                ('forwarded-header read', set(HEADER_KEY.findall(line)) - ORDINARY_HEADERS),
+                ('proxy-configuration read', PROXY_CONFIG.search(line)),
+            ]:
+                if found:
                     violations.append('%s:%d [%s] %s' % (
                         path.relative_to(ROOT), lineno, label, line.strip()))
 
@@ -213,9 +242,9 @@ check('the module and the accessor are the only proxy readers', not violations,
       '\n  ' + '\n  '.join(violations) if violations else '')
 
 # The scan above proves nothing unless the seam really owns each read.
-seam = (ROOT / 'core' / 'ProxyTrust.php').read_text(encoding='utf-8')
-check('ProxyTrust owns the forwarded-protocol read', 'HTTP_X_FORWARDED_' in seam)
-accessor = (ROOT / 'core' / 'helpers.php').read_text(encoding='utf-8')
+seam = MODULE.read_text(encoding='utf-8')
+check('ProxyTrust owns the forwarded-protocol read', 'HTTP_X_FORWARDED_PROTO' in seam)
+accessor = HELPERS.read_text(encoding='utf-8')
 check('the accessor owns the proxy configuration reads', all(key in accessor for key in [
     'trusted_proxy_header', 'trusted_proxy_secret', 'trusted_proxy_secret_header',
     'trusted_proxy_ips', 'trust_legacy_proxy_header',

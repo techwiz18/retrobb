@@ -96,7 +96,9 @@ _Avoid_: Shared secret, API key
 
 **Proxy trust**:
 The decision that a request genuinely came from a trusted proxy, made before
-any forwarded value such as a host or protocol is believed.
+accepting a forwarded host or protocol. Legacy proxy header mode may accept
+a canonical forwarded host without a trusted address or credential when
+neither is configured. The forwarded protocol still requires a trusted proxy.
 _Avoid_: Proxy check, proxy detection, header trust
 
 **Forwarded host header**:
