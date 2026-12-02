@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 ### Changed
+- Every list now pages through one `?page=N` address and the one shared pager:
+  a `/topic/…/page-N` link redirects 301 to the query form, and an
+  out-of-range page redirects to the last page instead of rendering a blank
+  list (issue #117, ADR 0004). The mod log takes `page` like every other list,
+  so the old `modpage` parameter is gone.
 - The AdminCP ban list, the mod log and the MFA enrollment overview page
   through one shared page value: an out-of-range `?page=` request now
   redirects 301 to the last page instead of rendering a blank list, and each

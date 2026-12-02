@@ -467,9 +467,6 @@ class MaintenanceAdminController
     public function modlogPage(): void
     {
         Guard::requireAdmin();
-        // The old modpage parameter is dead (ADR 0004): unread here, and
-        // stripped so the pager anchors do not advertise it either.
-        unset($_GET['modpage']);
         $perPage = 50;
         $modlog = \RetroBB\Core\Modlog::latest(\RetroBB\Core\Page::requestedPage(), $perPage);
         $page = \RetroBB\Core\Page::fromRequest($modlog['total'], $perPage);
