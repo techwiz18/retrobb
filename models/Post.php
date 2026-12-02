@@ -7,6 +7,8 @@ use RetroBB\Core\Db;
 
 class Post
 {
+    // hygiene-exempt(single-row): one post by id; the controller guards its
+    // forum before rendering (ForumAccess::requireView).
     public static function find(int $id): ?array
     {
         $st = Db::pdo()->prepare(
