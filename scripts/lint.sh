@@ -6,3 +6,7 @@ docker run --rm -v "${ROOT}:/app" -w /app php:8.3-cli sh -c 'for f in $(find cor
 if command -v node >/dev/null 2>&1; then
     node --check public/assets/forum.js
 fi
+# The Python suites are code too; CI installs ruff before this runs.
+if command -v ruff >/dev/null 2>&1; then
+    ruff check --select F scripts
+fi

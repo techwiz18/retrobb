@@ -457,60 +457,95 @@ check('skin allowlist comes from Settings',
       and "'classic', 'midnight', 'silver'" not in source('public/index.php'))
 
 # --- AdminCP splits by area (issues #47, #110) ---------------------------
-# Each area owns one module, the route table resolves to it, and no module
+# Each area owns one module, every route keeps its exact action, and no module
 # grows back into a god class. Behaviour is covered by the page checks above.
 index_src = open(os.path.join(ROOT, 'public', 'index.php')).read()
 routes = {}
+duplicates = []
 for line in index_src.splitlines():
-    if '/admin' not in line or 'Controllers\\' not in line:
+    m = re.search(r"\$r->(get|post)\('#\^([^#]+)\$#', \[\\RetroBB\\Controllers\\([\w\\]+)::class, '(\w+)'\]", line)
+    if not m or '/admin' not in m.group(2):
         continue
-    m = re.search(r"Controllers\\([\w\\]+)::class, '(\w+)'", line)
-    if m:
-        routes.setdefault(m.group(1), set()).add(m.group(2))
+    method, pattern, cls, action = m.groups()
+    by_route = routes.setdefault(cls, {})
+    key = (method, pattern)
+    if key in by_route and by_route[key] != action:
+        duplicates.append('%s %s: %s / %s' % (method, pattern, by_route[key], action))
+    by_route[key] = action
+
+check('no AdminCP route pattern resolves to two actions', not duplicates, duplicates)
 
 EXPECTED = {
     'Admin\\StructureAdminController': {
-        'structurePage', 'addForum', 'addCategory', 'moveCategory', 'moveForum',
-        'editCategoryForm', 'renameCategory', 'deleteCategory', 'editForumForm',
-        'permissionsForm', 'savePermissions',
-        'renameForum', 'deleteForum',
+        ('get', '/admin/structure'): 'structurePage',
+        ('post', '/admin/add-forum'): 'addForum',
+        ('post', '/admin/add-category'): 'addCategory',
+        ('post', r'/admin/category/(\d+)/move/(up|down)'): 'moveCategory',
+        ('get', r'/admin/category/(\d+)/edit'): 'editCategoryForm',
+        ('post', r'/admin/category/(\d+)/rename'): 'renameCategory',
+        ('post', r'/admin/category/(\d+)/delete'): 'deleteCategory',
+        ('post', r'/admin/forum/(\d+)/move/(up|down)'): 'moveForum',
+        ('get', r'/admin/forum/(\d+)/edit'): 'editForumForm',
+        ('get', r'/admin/forum/(\d+)/permissions'): 'permissionsForm',
+        ('post', r'/admin/forum/(\d+)/permissions'): 'savePermissions',
+        ('post', r'/admin/forum/(\d+)/rename'): 'renameForum',
+        ('post', r'/admin/forum/(\d+)/delete'): 'deleteForum',
     },
     'Admin\\UsersAdminController': {
-        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
-        'verifyUser',
+        ('get', '/admin/users'): 'usersPage',
+        ('post', r'/admin/user/(\d+)/group'): 'setGroup',
+        ('post', r'/admin/user/(\d+)/super'): 'superToggle',
+        ('get', '/admin/bans'): 'bansPage',
+        ('post', r'/admin/unban/(\d+)'): 'unban',
+        ('post', r'/admin/user/(\d+)/mfa-reset'): 'mfaReset',
+        ('post', r'/admin/user/(\d+)/verify'): 'verifyUser',
     },
     'Admin\\PluginsAdminController': {
-        'pluginsPage', 'pluginToggle', 'pluginUninstall',
+        ('get', '/admin/plugins'): 'pluginsPage',
+        ('post', r'/admin/plugin/([A-Za-z0-9_-]+)'): 'pluginToggle',
+        ('post', r'/admin/plugin/([A-Za-z0-9_-]+)/uninstall'): 'pluginUninstall',
     },
     'Admin\\ThemeAdminController': {
-        'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+        ('get', '/admin/theme'): 'themePage',
+        ('post', '/admin/theme/save'): 'saveTheme',
+        ('post', r'/admin/theme/reset/(classic|midnight|silver)'): 'resetSkin',
+        ('post', '/admin/theme/reset-all'): 'resetAll',
     },
     'Admin\\SettingsAdminController': {
-        'settingsPage', 'featuresPage', 'spamPage', 'securityPage',
-        'generateAppKey', 'saveSettings', 'saveFeatures',
+        ('get', '/admin/settings'): 'settingsPage',
+        ('get', '/admin/features'): 'featuresPage',
+        ('post', '/admin/features'): 'saveFeatures',
+        ('get', '/admin/spam'): 'spamPage',
+        ('get', '/admin/security'): 'securityPage',
+        ('post', '/admin/security/app-key'): 'generateAppKey',
+        ('post', '/admin/settings'): 'saveSettings',
     },
     'Admin\\MaintenanceAdminController': {
-        'index', 'maintenancePage', 'modlogPage', 'repairHtml', 'runMigrate',
+        ('get', '/admin'): 'index',
+        ('get', '/admin/maintenance'): 'maintenancePage',
+        ('get', '/admin/modlog'): 'modlogPage',
+        ('post', '/admin/migrate'): 'runMigrate',
+        ('post', '/admin/repair-html'): 'repairHtml',
     },
 }
 
 sources = {}
-for cls, actions in EXPECTED.items():
+for cls, expected in EXPECTED.items():
     path = os.path.join(ROOT, 'controllers', 'Admin', cls.split('\\')[-1] + '.php')
     src = open(path).read() if os.path.isfile(path) else ''
     sources[cls] = src
     public = set(re.findall(r'public function (\w+)\(', src))
     check('%s exists with its routes' % cls,
-          src != '' and routes.get(cls) == actions,
-          'routes: %s' % sorted(routes.get(cls, set())))
-    check('%s declares every routed action' % cls, actions <= public,
-          sorted(actions - public))
+          src != '' and routes.get(cls) == expected,
+          'routes: %s' % sorted(routes.get(cls, {}).items()))
+    check('%s declares every routed action' % cls, set(expected.values()) <= public,
+          sorted(set(expected.values()) - public))
     check('%s exposes fewer than 20 actions' % cls, 0 < len(public) < 20, len(public))
 
 check('no catch-all AdminController remains',
       'AdminController' not in routes
       and not os.path.isfile(os.path.join(ROOT, 'controllers', 'AdminController.php')),
-      sorted(routes.get('AdminController', set())))
+      sorted(routes.get('AdminController', {}).items()))
 
 # Other /admin routes keep their shared controllers (import + mod queue).
 check('shared admin routes stay on their own controllers',
@@ -543,6 +578,16 @@ check('plugin lifecycle calls go through core Plugins',
 check('settings writes go through core Settings',
       only_in('Settings::forPage', 'Admin\\SettingsAdminController')
       and 'Settings::coerce' in settings)
-check('theme overrides are written only by the theme module',
-      only_in('theme_overrides', 'Admin\\ThemeAdminController'))
+# Theme overrides are written by the theme controller and nowhere else under
+# controllers/. Core Theme/Settings own the key's definition, so they are out.
+controller_sources = {}
+for dirpath, _, names in os.walk(os.path.join(ROOT, 'controllers')):
+    for name in sorted(names):
+        if name.endswith('.php'):
+            path = os.path.join(dirpath, name)
+            controller_sources[os.path.relpath(path, ROOT)] = open(path).read()
+theme_owners = sorted(p for p, src in controller_sources.items() if 'theme_overrides' in src)
+check('theme overrides are written only by the theme controller',
+      theme_owners == [os.path.join('controllers', 'Admin', 'ThemeAdminController.php')],
+      theme_owners)
 finish()
