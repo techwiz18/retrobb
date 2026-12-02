@@ -44,6 +44,18 @@ When your output names a domain concept (in an issue title, a refactor proposal,
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
+## Pick the next ADR number
+
+"Next free" means free across the open PR branches, not just your base: two
+parallel PRs once each added a different `0003`. Check before naming a file:
+
+    { git ls-tree -r --name-only origin/main docs/adr/;
+      for b in $(gh pr list --state open --json headRefName -q '.[].headRefName'); do
+        git ls-tree -r --name-only "origin/$b" docs/adr/;
+      done; } | grep -o '[0-9][0-9][0-9][0-9]-' | sort -u | tail -1
+
+Take the next number after the highest listed, and add the one-line README row.
+
 ## Flag ADR conflicts
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:

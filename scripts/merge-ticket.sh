@@ -30,7 +30,11 @@ git rev-parse --verify --quiet "$BR^{commit}" >/dev/null || {
 }
 
 OLD="$(git rev-parse HEAD)"
-git merge --no-ff --no-edit -m "$MSG" "$BR"
+git merge --no-ff --no-edit -m "$MSG" "$BR" || {
+    echo "merge-ticket: conflicts above — resolve, 'git add' the result, then" >&2
+    echo "  'git commit --no-edit'; the ancestor assertions below still apply." >&2
+    exit 1
+}
 NEW="$(git rev-parse HEAD)"
 
 git merge-base --is-ancestor "$OLD" "$NEW" || {

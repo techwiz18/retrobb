@@ -8,6 +8,7 @@ use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
 use RetroBB\Core\ImagePolicy;
 use RetroBB\Core\ImageStore;
+use RetroBB\Core\Migrator;
 use RetroBB\Core\Settings;
 use RetroBB\Core\View;
 
@@ -459,21 +460,16 @@ class MaintenanceAdminController
         redirect('/admin/maintenance');
     }
 
-    /** One-click database updates after a file upgrade (mirrors bin/migrate.php). */
+    /** One-click database updates after a file upgrade (same migrator as the CLI). */
     public function runMigrate(): void
     {
         Guard::requireSuper();
         Guard::csrf('/admin/maintenance');
         try {
             @set_time_limit(120);
-            if (!defined('RETROBB_INTERNAL_MIGRATE')) {
-                define('RETROBB_INTERNAL_MIGRATE', true);
-            }
-            // Don't let a query string become $argv (register_argc_argv=On):
-            // the web path always means a plain migrate, never --seed/--force.
-            $argv = ['migrate.php'];
+            // Plain migrate: the web path never takes CLI arguments.
             ob_start();
-            require dirname(__DIR__, 2) . '/bin/migrate.php';
+            Migrator::run();
             ob_end_clean();
         } catch (\Throwable $t) {
             ob_end_clean();

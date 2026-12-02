@@ -2,100 +2,12 @@
 declare(strict_types=1);
 // Front controller. All pretty URLs rewrite here.
 $root = dirname(__DIR__);
-require_once $root . '/core/helpers.php';
-require_once $root . '/core/Db.php';
-require_once $root . '/core/Slug.php';
-require_once $root . '/core/Hooks.php';
-require_once $root . '/core/Auth.php';
-require_once $root . '/core/Csrf.php';
-require_once $root . '/core/B64.php';
-require_once $root . '/core/Crypto.php';
-require_once $root . '/core/AppKey.php';
-require_once $root . '/core/Guard.php';
-require_once $root . '/core/Passwords.php';
-require_once $root . '/core/Mail.php';
-require_once $root . '/core/BBCode.php';
-require_once $root . '/core/PostBody.php';
-require_once $root . '/core/HtmlRepair.php';
-require_once $root . '/core/Mentions.php';
-require_once $root . '/core/Import/Base.php';
-require_once $root . '/core/Import/Guard.php';
-require_once $root . '/core/Import/Phpbb.php';
-require_once $root . '/core/Import/Smf.php';
-require_once $root . '/core/View.php';
-require_once $root . '/core/Router.php';
-require_once $root . '/core/Plugins.php';
-require_once $root . '/core/Modlog.php';
-require_once $root . '/core/ForumAccess.php';
-require_once $root . '/core/Captcha.php';
-require_once $root . '/core/Totp.php';
-require_once $root . '/core/Qr.php';
-require_once $root . '/core/ImageStore.php';
-require_once $root . '/core/Cbor.php';
-require_once $root . '/core/WebAuthn.php';
-require_once $root . '/models/User.php';
-require_once $root . '/models/Board.php';
-require_once $root . '/models/Topic.php';
-require_once $root . '/models/Post.php';
-require_once $root . '/models/Report.php';
-require_once $root . '/models/Moderation.php';
-require_once $root . '/models/PasswordReset.php';
-require_once $root . '/models/EmailVerification.php';
-require_once $root . '/models/RememberToken.php';
-require_once $root . '/models/Search.php';
-require_once $root . '/models/TopicRead.php';
-require_once $root . '/models/Notification.php';
-require_once $root . '/models/Reaction.php';
-require_once $root . '/models/Pm.php';
-require_once $root . '/models/Mfa.php';
-require_once $root . '/controllers/HomeController.php';
-require_once $root . '/controllers/ForumController.php';
-require_once $root . '/controllers/TopicController.php';
-require_once $root . '/controllers/ReportController.php';
-require_once $root . '/controllers/ModController.php';
-require_once $root . '/controllers/AuthController.php';
-require_once $root . '/controllers/ProfileController.php';
-require_once $root . '/controllers/MfaController.php';
-require_once $root . '/controllers/Admin/StructureAdminController.php';
-require_once $root . '/controllers/Admin/UsersAdminController.php';
-require_once $root . '/controllers/Admin/PluginsAdminController.php';
-require_once $root . '/controllers/Admin/MaintenanceAdminController.php';
-require_once $root . '/controllers/ImportController.php';
-require_once $root . '/controllers/SitemapController.php';
-require_once $root . '/controllers/SearchController.php';
-require_once $root . '/controllers/AlertController.php';
-require_once $root . '/controllers/ReactionController.php';
-require_once $root . '/controllers/PmController.php';
+require_once $root . '/core/Bootstrap.php';
+\RetroBB\Core\Bootstrap::web($root);
 
 use RetroBB\Core\Auth;
 use RetroBB\Core\Plugins;
 use RetroBB\Core\Router;
-
-// Never print fatals to visitors (paths, SQL, versions); the handler above
-// logs them server-side instead. error_log is untouched, so docker logs
-// and the PHP error log keep working.
-@ini_set('display_errors', '0');
-
-// Last-resort error page: never leak a stack trace to visitors.
-set_exception_handler(function (Throwable $e) {
-    error_log('RetroBB fatal: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-    if (!headers_sent()) {
-        http_response_code(500);
-    }
-    try {
-        \RetroBB\Core\View::render('errors/500', ['pageTitle' => 'Error — ' . board_name()]);
-    } catch (Throwable) {
-        echo '<h1>Something broke.</h1>';
-    }
-    exit;
-});
-
-// Baseline security headers (CSP deliberately left to site owners: external
-// CAPTCHA providers need their own script allowlists).
-header_remove('X-Powered-By');
-header('X-Frame-Options: SAMEORIGIN');
-header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: same-origin');
 
 Auth::validateSession();
 
