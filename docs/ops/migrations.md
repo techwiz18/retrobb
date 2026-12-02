@@ -1,19 +1,19 @@
 # Writing a migration
 
-`bin/migrate.php` applies every file in `migrations/` in lexicographic order on
-every run. There is no ledger for core migrations, so each file must be safe to
-re-run.
+`Migrator::run()` in `core/Migrator.php` applies every file in `migrations/` in
+lexicographic order on every run. There is no ledger for core migrations, so
+each file must be safe to re-run.
 
 - **Idempotent DDL.** Use `CREATE TABLE IF NOT EXISTS`; `ALTER TABLE … ADD
   COLUMN` and `CREATE INDEX` are re-run, and the runner swallows errors
   containing `already exists`, `duplicate column`, `Duplicate key name` or
-  `Duplicate column` (`bin/migrate.php`). A changed column needs `MODIFY
+  `Duplicate column` (`core/Migrator.php`). A changed column needs `MODIFY
   COLUMN`.
 - **One statement per `;`.** The runner strips full-line `--` comments and
   splits the file on `;`. Keep semicolons out of statements, and avoid stored
   procedures, triggers and `DELIMITER`.
 - **Charset healing.** A new table must be added to the `$ours` whitelist in
-  `bin/migrate.php`, or the utf8mb4 repair pass skips it.
+  `core/Migrator.php`, or the utf8mb4 repair pass skips it.
 - **Numbering.** The next file is the next free `NNN_name.sql`; check the
   branch (and open PRs) before picking a number, because `020`/`021` land
   together.

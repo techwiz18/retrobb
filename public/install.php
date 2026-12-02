@@ -5,6 +5,7 @@ declare(strict_types=1);
 // session until the final step writes config.php and migrates.
 $root = dirname(__DIR__);
 require_once $root . '/core/Db.php';
+require_once $root . '/core/Migrator.php';
 require_once $root . '/core/helpers.php';
 require_once $root . '/core/Auth.php';
 require_once $root . '/core/Csrf.php';
@@ -561,12 +562,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
             Db::reset();
 
             // --- migrate (silenced so our redirect header survives) ---
-            $argv = ['migrate.php'];
-            if (!defined('RETROBB_INTERNAL_MIGRATE')) {
-                define('RETROBB_INTERNAL_MIGRATE', true);
-            }
             ob_start();
-            require_once $root . '/bin/migrate.php';
+            \RetroBB\Core\Migrator::run();
             ob_end_clean();
 
             // --- board + feature settings ---

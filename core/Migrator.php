@@ -1,0 +1,187 @@
+<?php
+declare(strict_types=1);
+
+namespace RetroBB\Core;
+
+require_once __DIR__ . '/Db.php';
+require_once __DIR__ . '/Settings.php';
+require_once __DIR__ . '/Plugins.php';
+
+/** The migration runner (issue #104). CLI, installer and AdminCP "Database
+ *  updates" all call this one method; none of them includes a CLI script. */
+final class Migrator
+{
+    /** Apply core and plugin migrations, seed setting defaults and normalize
+     *  charsets. $seed also loads the demo seeder (CLI --seed only). */
+    public static function run(bool $seed = false): void
+    {
+        $root = dirname(__DIR__);
+        $pdo = Db::pdo();
+        // Our migration files are plain DDL with one statement per chunk and no
+        // semicolons inside statements: strip full-line comments, split on ";".
+        $applySqlFile = function (string $file) use ($pdo): void {
+            $lines = explode("\n", (string) file_get_contents($file));
+            $lines = array_filter($lines, fn($l) => !str_starts_with(trim($l), '--'));
+            foreach (explode(';', implode("\n", $lines)) as $stmt) {
+                $stmt = trim($stmt);
+                if ($stmt === '') {
+                    continue;
+                }
+                try {
+                    $pdo->exec($stmt);
+                } catch (\Throwable $t) {
+                    // Ignore idempotent re-run noise.
+                    $msg = $t->getMessage();
+                    if (!str_contains($msg, 'already exists') && !str_contains($msg, 'duplicate column') && !str_contains($msg, 'Duplicate key name') && !str_contains($msg, 'Duplicate column')) {
+                        throw $t;
+                    }
+                }
+            }
+        };
+        $migrations = glob($root . '/migrations/*.sql');
+        sort($migrations);
+        foreach ($migrations as $file) {
+            echo 'Applying ' . basename($file) . "...\n";
+            $applySqlFile($file);
+        }
+
+        // One-time plugin default flip (issue #28): run the backfill before
+        // anything seeds or reads the marker, so an upgraded board keeps every
+        // currently installed plugin enabled. Directories added after this run
+        // stage disabled.
+        Plugins::backfill();
+
+        // Plugin migrations (issue #20): plugins/<name>/migrations/*.sql,
+        // tracked per-plugin in plugin_migrations so each file runs once.
+        // Covers every valid plugin dir present (not just enabled ones) so
+        // enabling later never meets missing tables. Invalid dirs are skipped
+        // entirely (issue #28). Runs inside the same migrator, so AdminCP
+        // database updates and the installer pick plugin tables up with no
+        // extra step.
+        $pfiles = glob($root . '/plugins/*/migrations/*.sql') ?: [];
+        sort($pfiles);
+        $pfiles = array_values(array_filter(
+            $pfiles,
+            fn(string $file): bool => Plugins::inspect(dirname($file, 2))['valid']
+        ));
+        if ($pfiles !== []) {
+            $applied = [];
+            foreach ($pdo->query('SELECT `plugin`, `file` FROM plugin_migrations')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $applied[$r['plugin'] . '/' . $r['file']] = true;
+            }
+            $mark = $pdo->prepare('INSERT IGNORE INTO plugin_migrations (`plugin`, `file`) VALUES (?, ?)');
+            foreach ($pfiles as $file) {
+                $key = basename(dirname(dirname($file))) . '/' . basename($file);
+                if (isset($applied[$key])) {
+                    continue;
+                }
+                echo 'Applying plugin ' . $key . "...\n";
+                $applySqlFile($file);
+                [$pname, $pfile] = explode('/', $key, 2);
+                $mark->execute([$pname, $pfile]);
+            }
+        }
+
+        // default settings: definitions live in core/Settings.php (issue #44).
+        // The migrator seeds only their defaults.
+        $defaults = Settings::defaults();
+        // Super-admin bootstrap for pre-tier boards: the first admin becomes
+        // super, but only when nobody holds it yet (never clobber an existing
+        // choice). Wrapped in a closure because the demo seed at the end of
+        // this method creates the first admin: on a fresh `--seed` database
+        // there is no admin to promote until after seeding, so it is called
+        // again below.
+        $bootstrapSuper = function () use ($pdo): void {
+            try {
+                $supers = (int) $pdo->query('SELECT COUNT(*) c FROM users WHERE is_super=1')->fetch()['c'];
+                if ($supers === 0) {
+                    $first = $pdo->query("SELECT id FROM users WHERE user_group='admin' ORDER BY id LIMIT 1")->fetch();
+                    if ($first) {
+                        $pdo->prepare('UPDATE users SET is_super=1 WHERE id=?')->execute([(int) $first['id']]);
+                        echo 'Super admin bootstrapped (user #' . (int) $first['id'] . ").\n";
+                    }
+                }
+            } catch (\Throwable $t) {
+                echo 'Super bootstrap skipped (' . $t->getMessage() . ").\n";
+            }
+        };
+        $bootstrapSuper();
+
+        // default settings: seed-only (INSERT IGNORE) so upgrades never
+        // clobber an admin's existing values — new keys arrive, old ones stay
+        // untouched.
+        $seedUpsert = $pdo->prepare('INSERT IGNORE INTO settings (`key`, `value`) VALUES (?, ?)');
+        foreach ($defaults as $k => $v) {
+            $seedUpsert->execute([$k, $v]);
+        }
+
+        // charset healing: only utf8mb4 stores 4-byte emoji. Anything else
+        // degrades them to "?" (or fatals under strict mode), so normalize our
+        // tables:
+        // - utf8mb3 tables convert directly (lossless, same character set family).
+        // - latin1 tables take the two-step dance per text column (bytes shuttle
+        //   through a BLOB so UTF-8 content is reinterpreted, never re-encoded).
+        //   The app has always spoken utf8mb4 on the wire, so stored bytes
+        //   already are UTF-8 and survive the trip byte-identical.
+        try {
+            $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+            $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens'];
+            $nonMb4 = $pdo->query(
+                "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=" . $pdo->quote($dbName)
+            )->fetchAll(\PDO::FETCH_ASSOC);
+            foreach ($nonMb4 as $row) {
+                $t = (string) $row['TABLE_NAME'];
+                $coll = (string) $row['TABLE_COLLATION'];
+                if (!in_array($t, $ours, true) || str_starts_with($coll, 'utf8mb4')) {
+                    continue;
+                }
+                $safe = str_replace('`', '', $t);
+                if (str_starts_with($coll, 'latin1')) {
+                    $cols = $pdo->query(
+                        'SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE, COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='
+                        . $pdo->quote($dbName) . ' AND TABLE_NAME=' . $pdo->quote($t) . " AND DATA_TYPE IN ('char','varchar','text','mediumtext')"
+                    )->fetchAll(\PDO::FETCH_ASSOC);
+                    foreach ($cols as $c) {
+                        $cn = str_replace('`', '', (string) $c['COLUMN_NAME']);
+                        $nullDef = ($c['IS_NULLABLE'] === 'YES') ? ' NULL' : ' NOT NULL';
+                        $def = '';
+                        if ($c['COLUMN_DEFAULT'] !== null) {
+                            $def = ' DEFAULT ' . $pdo->quote((string) $c['COLUMN_DEFAULT']);
+                        }
+                        $extra = trim((string) $c['EXTRA']) !== '' ? ' ' . $c['EXTRA'] : '';
+                        $blobType = match ((string) $c['DATA_TYPE']) {
+                            'char' => 'BINARY(' . (int) $c['CHARACTER_MAXIMUM_LENGTH'] . ')',
+                            'varchar' => 'VARBINARY(' . (int) $c['CHARACTER_MAXIMUM_LENGTH'] . ')',
+                            'text' => 'BLOB',
+                            default => 'MEDIUMBLOB',
+                        };
+                        $origType = strtoupper((string) $c['DATA_TYPE']) . ($c['DATA_TYPE'] === 'char' || $c['DATA_TYPE'] === 'varchar' ? '(' . (int) $c['CHARACTER_MAXIMUM_LENGTH'] . ')' : '');
+                        echo "Converting $safe.$cn to utf8mb4...\n";
+                        $pdo->exec("ALTER TABLE `$safe` MODIFY `$cn` $blobType$nullDef$extra");
+                        $pdo->exec("ALTER TABLE `$safe` MODIFY `$cn` $origType CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci$nullDef$def$extra");
+                    }
+                    $pdo->exec("ALTER TABLE `$safe` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                } elseif (str_starts_with($coll, 'utf8')) {
+                    echo 'Converting ' . $safe . " to utf8mb4...\n";
+                    $pdo->exec('ALTER TABLE `' . $safe . '` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+                }
+            }
+        } catch (\Throwable $t) {
+            echo 'Charset check skipped (' . $t->getMessage() . ")\n";
+        }
+
+        echo "Migrations done.\n";
+
+        if ($seed) {
+            // seed.php reads $argv for --force, so keep the CLI args in scope
+            // now that the seeder is included from a method rather than a script.
+            $argv = $GLOBALS['argv'] ?? [];
+            require_once $root . '/bin/seed.php';
+            // The seed above may have just created the first admin account;
+            // give the new owner the super tier so AdminCP →
+            // Settings/Features/Spam work on a brand-new board instead of
+            // returning 403.
+            $bootstrapSuper();
+        }
+    }
+}
