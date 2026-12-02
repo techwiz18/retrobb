@@ -6,6 +6,10 @@
   `?page=` request now redirects 301 to the last page instead of rendering a
   blank list, and the pager links `?page=N` with page one as the bare forum
   address (issue #113, ADR 0004). Every other list keeps its current pager.
+- The members list, the ModCP ban list, private messages (inbox, sent, trash),
+  alerts and the report queue use the same page value and pager: an
+  out-of-range `?page=` request redirects 301 to the last page, and the
+  members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 
 ### Fixed
 - The two-step verification enrollment page painted a blank white square

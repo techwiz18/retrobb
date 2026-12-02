@@ -5,6 +5,7 @@ namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
 use RetroBB\Core\Guard;
+use RetroBB\Core\Page;
 use RetroBB\Core\View;
 use RetroBB\Models\Pm;
 
@@ -26,13 +27,13 @@ class PmController
         Guard::requireFeature('pms', '/pm');
         Guard::requireLogin('/pm');
         $me = (int) Auth::user()['id'];
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Pm::inbox($me, $page);
-        $pages = max(1, (int) ceil($data['total'] / 25));
+        $data = Pm::inbox($me, Page::requestedPage());
+        $page = Page::fromRequest($data['total'], 25);
+        $page->redirectIfOutOfRange();
         page_users('messages', array_column($data['items'], 'sender_id'));
         View::render('pm/index', [
             'items' => $data['items'], 'total' => $data['total'],
-            'page' => $page, 'pages' => $pages, 'tabs' => $this->tabs($me),
+            'page' => $page, 'tabs' => $this->tabs($me),
             'pageTitle' => 'Private messages — ' . board_name(),
         ]);
     }
@@ -42,13 +43,13 @@ class PmController
         Guard::requireFeature('pms', '/pm/sent');
         Guard::requireLogin('/pm/sent');
         $me = (int) Auth::user()['id'];
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Pm::outbox($me, $page);
-        $pages = max(1, (int) ceil($data['total'] / 25));
+        $data = Pm::outbox($me, Page::requestedPage());
+        $page = Page::fromRequest($data['total'], 25);
+        $page->redirectIfOutOfRange();
         page_users('messages', array_column($data['items'], 'recipient_id'));
         View::render('pm/sent', [
             'items' => $data['items'], 'total' => $data['total'],
-            'page' => $page, 'pages' => $pages, 'tabs' => $this->tabs($me),
+            'page' => $page, 'tabs' => $this->tabs($me),
             'pageTitle' => 'Sent messages — ' . board_name(),
         ]);
     }
@@ -58,9 +59,9 @@ class PmController
         Guard::requireFeature('pms', '/pm/trash');
         Guard::requireLogin('/pm/trash');
         $me = (int) Auth::user()['id'];
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Pm::trash($me, $page);
-        $pages = max(1, (int) ceil($data['total'] / 25));
+        $data = Pm::trash($me, Page::requestedPage());
+        $page = Page::fromRequest($data['total'], 25);
+        $page->redirectIfOutOfRange();
         $visible = [];
         foreach ($data['items'] as $m) {
             // The trash row shows the other party, same rule the view uses.
@@ -69,7 +70,7 @@ class PmController
         page_users('messages', $visible);
         View::render('pm/trash', [
             'items' => $data['items'], 'total' => $data['total'],
-            'page' => $page, 'pages' => $pages, 'tabs' => $this->tabs($me), 'me' => $me,
+            'page' => $page, 'tabs' => $this->tabs($me), 'me' => $me,
             'pageTitle' => 'Deleted messages — ' . board_name(),
         ]);
     }

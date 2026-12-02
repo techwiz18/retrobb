@@ -1,4 +1,4 @@
-<?php /** @var array $items */ /** @var int $total */ /** @var int $page */ /** @var int $pages */ /** @var array $tabs */ /** @var int $me */ ?>
+<?php /** @var array $items */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ /** @var array $tabs */ /** @var int $me */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/pm')) ?>">Messages</a> &raquo; Trash</div>
 <div class="maintitle">Trash (<?= (int) $total ?>)</div>
 <?php \RetroBB\Core\View::partial('pm/_tabs', ['tabs' => $tabs, 'active' => 'trash']); ?>
@@ -14,5 +14,5 @@
   </span></div>
 <?php endforeach; ?>
 </div>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
 <?php endif; ?>
