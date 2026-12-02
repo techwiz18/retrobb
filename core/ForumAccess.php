@@ -111,12 +111,12 @@ final class ForumAccess
      * "0=1" when no forum is visible. Never an empty string (ADR 0003).
      * $column is a developer literal, never request data.
      */
-    public static function visibleSql(?array $user, string $column = 'forum_id', string $action = self::VIEW): string
+    public static function visibleSql(?array $viewer, string $column = 'forum_id', string $action = self::VIEW): string
     {
         if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/', $column)) {
             throw new \InvalidArgumentException('ForumAccess::visibleSql column is not an identifier: ' . $column);
         }
-        $ids = self::forumIds($user, $action);
+        $ids = self::forumIds($viewer, $action);
         return $ids ? $column . ' IN (' . implode(',', $ids) . ')' : '0=1';
     }
 

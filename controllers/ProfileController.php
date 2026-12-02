@@ -57,7 +57,7 @@ class ProfileController
         View::render('profile/show', [
             'profile' => $user,
             'recent' => $recent,
-            'warnings' => ($isMod || $isSelf) ? \RetroBB\Models\Moderation::warningsFor($id) : [],
+            'warnings' => ($isMod || $isSelf) ? \RetroBB\Models\Moderation::warningsFor($me, $id) : [],
             'activeBan' => ($isMod || $isSelf) ? \RetroBB\Models\Moderation::activeBan($id) : null,
             'pageTitle' => $user['username'] . ' — ' . board_name(),
             'canonical' => canonical_url($canonical),
