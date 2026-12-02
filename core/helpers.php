@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Settings.php';
+require_once __DIR__ . '/ProxyTrust.php';
 
 // Global helpers (no namespace for brevity in views).
 
@@ -147,6 +148,33 @@ function config_value(string $key, mixed $default = null): mixed
         }
     }
     return $cfg[$key] ?? $default;
+}
+
+/**
+ * The one place proxy configuration, the request and the Board URL meet
+ * (spec #108). Resolved values go into core/ProxyTrust.php; nothing outside
+ * this accessor reads them for a trust decision. The live $_SERVER is read on
+ * every call because the CLI suites mutate it between calls in one process,
+ * and within a real request it cannot change.
+ */
+function proxy_trust(): \RetroBB\Core\ProxyTrust
+{
+    static $config = null;
+    if ($config === null) {
+        $env = static fn (string $name, string $key, mixed $default = '') =>
+            ($value = getenv($name)) === false ? config_value($key, $default) : $value;
+        $config = [
+            'header' => trim((string) $env('RETROBB_PROXY_HEADER', 'trusted_proxy_header')),
+            'secret' => trim((string) $env('RETROBB_PROXY_SECRET', 'trusted_proxy_secret')),
+            'secret_header' => trim((string) $env('RETROBB_PROXY_SECRET_HEADER', 'trusted_proxy_secret_header')),
+            'allowlist' => trim((string) $env('RETROBB_TRUSTED_PROXY_IPS', 'trusted_proxy_ips')),
+            'legacy_header' => filter_var(
+                $env('RETROBB_TRUST_LEGACY_PROXY_HEADER', 'trust_legacy_proxy_header', false),
+                FILTER_VALIDATE_BOOLEAN
+            ),
+        ];
+    }
+    return new \RetroBB\Core\ProxyTrust($config, $_SERVER, setting('board_url', ''));
 }
 
 /** Configured forwarded-header name (env wins over config.php). */
@@ -344,24 +372,18 @@ function canonical_host_exempt(): bool
 }
 
 /**
- * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
- * only speak for the protocol when the request is genuinely from a trusted
- * proxy — a valid credential, or a direct peer in a non-empty
- * trusted_proxy_ips list. The forwarded protocol must be single-valued: a
- * proxy that appends instead of overwriting gives the visitor the first
- * word, and trusting `https, http` would let them force the Secure flag.
- * The temporary legacy header flag deliberately does not apply here.
+ * Whether this request arrived over HTTPS. Delegates to the ProxyTrust module,
+ * whose rules keep this behaviour: direct HTTPS wins; a proxy may only speak
+ * for the protocol when the request is genuinely from a trusted proxy — a
+ * valid credential, or a direct peer in a non-empty trusted_proxy_ips list.
+ * The forwarded protocol must be single-valued: a proxy that appends instead
+ * of overwriting gives the visitor the first word, and trusting `https, http`
+ * would let them force the Secure flag. The temporary legacy header flag
+ * deliberately does not apply here.
  */
 function request_is_https(): bool
 {
-    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
-        return true;
-    }
-    $proto = (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');
-    if ($proto === '' || str_contains($proto, ',') || strtolower(trim($proto)) !== 'https') {
-        return false;
-    }
-    return proxy_request_trusted();
+    return proxy_trust()->https();
 }
 
 /**
