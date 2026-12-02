@@ -6,6 +6,7 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
+use RetroBB\Core\Page;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
 use RetroBB\Models\Board;
@@ -61,21 +62,18 @@ class TopicController
             $_SESSION['viewed_topics'] = array_slice($_SESSION['viewed_topics'], -200);
         }
 
-        $page = 1;
+        // The pretty /page-N form is only a redirect to the query form (ADR 0004).
         if (preg_match('#/page-(\d+)$#', $base, $m)) {
-            $page = max(1, (int) $m[1]);
-        } elseif (isset($_GET['page']) && (int) $_GET['page'] > 1) {
-            // Unify on the pretty /page-N form so ?page= URLs don't duplicate content.
-            redirect($canonical . '/page-' . (int) $_GET['page'], 301);
-        } elseif (isset($_GET['page'])) {
-            $page = max(1, (int) $_GET['page']);
+            $n = (int) $m[1];
+            redirect($canonical . ($n > 1 ? '?page=' . $n : ''), 301);
         }
         $perPage = \RetroBB\Core\Settings::int('posts_per_page');
         // Staff see hidden posts in place (with restore/purge controls); a
         // hidden topic is a 404 for everyone else (#65).
         $isStaff = Auth::isMod();
-        $data = Topic::posts($id, $page, $perPage, $isStaff);
-        $pages = max(1, (int) ceil($data['total'] / $perPage));
+        $data = Topic::posts($id, Page::requestedPage(), $perPage, $isStaff);
+        $page = Page::fromRequest($data['total'], $perPage);
+        $page->redirectIfOutOfRange();
         $forum = Board::forum((int) $topic['forum_id']);
         $reactions = feature('reactions') ? \RetroBB\Models\Reaction::countsForPosts(array_map(fn($p) => (int) $p['id'], $data['posts'])) : [];
         if ($me) {
@@ -112,11 +110,10 @@ class TopicController
                 && ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY),
             'total' => $data['total'],
             'page' => $page,
-            'pages' => $pages,
             'perPage' => $perPage,
             'pageTitle' => $topic['title'] . ' — ' . board_name(),
             'metaDesc' => \RetroBB\Core\BBCode::excerpt($data['posts'][0]['body_bbcode'] ?? $topic['title']),
-            'canonical' => canonical_url($canonical . ($page > 1 ? '/page-' . $page : '')),
+            'canonical' => canonical_url($page->urlFor($page->page())),
         ]);
     }
 
