@@ -6,6 +6,8 @@ namespace RetroBB\Controllers\Admin;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
+use RetroBB\Core\ImagePolicy;
+use RetroBB\Core\ImageStore;
 use RetroBB\Core\Migrator;
 use RetroBB\Core\Settings;
 use RetroBB\Core\View;
@@ -252,117 +254,33 @@ class MaintenanceAdminController
         foreach (\RetroBB\Core\Theme::skins() as $sk) {
             $upsert->execute(['skin_label_' . $sk, '']);
         }
-        $this->dropLogoFile(setting('board_logo', ''));
+        ImageStore::remove(ImagePolicy::logo(), setting('board_logo', ''));
         $upsert->execute(['board_logo', '']);
         redirect('/admin/theme?reset=all');
     }
 
-    /**
-     * Validate + stage a masthead logo upload (issue #15), following the
-     * avatar pattern: byte cap first, getimagesize allowlist of PNG/JPEG/
-     * WebP (never SVG), generated name, script-free directory. Oversized
-     * images shrink when GD exists and are rejected otherwise.
+    /** Stage a masthead logo upload via the shared image module (issue #95).
+     *  The policy carries the caps, allowlist and messages; the caller keeps
+     *  only its remove/no-change decision and the settings write.
      * Returns [error, stored name] — [null, null] means no upload touched,
      * [null, ''] means remove the current one.
      */
     private function stageLogo(): array
     {
         if (!empty($_POST['remove_logo'])) {
-            $this->dropLogoFile(setting('board_logo', ''));
+            ImageStore::remove(ImagePolicy::logo(), setting('board_logo', ''));
             return [null, ''];
         }
         $f = $_FILES['logo_file'] ?? null;
         if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             return [null, null];
         }
-        $cap = avatar_limits()['bytes'];
-        if ((int) ($f['size'] ?? 0) > $cap) {
-            return ['That logo is over the ' . (int) round($cap / 1024) . ' KB limit — shrink it and try again.', null];
+        $result = ImageStore::stage($f, ImagePolicy::logo());
+        if (!$result->ok) {
+            return [$result->message, null];
         }
-        $info = @getimagesize((string) ($f['tmp_name'] ?? ''));
-        $exts = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'];
-        if ($info === false || !isset($exts[$info[2]])) {
-            return ['Only PNG, JPEG or WebP logos are accepted — SVG and animated formats are not.', null];
-        }
-        $ext = $exts[$info[2]];
-        $dir = dirname(__DIR__, 2) . '/public/logos';
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-            return ['Logo storage is unavailable — tell the site owner.', null];
-        }
-        try {
-            $name = 'logo_' . bin2hex(random_bytes(8)) . '.' . $ext;
-        } catch (\Throwable) {
-            return ['Could not store that logo — try again.', null];
-        }
-        $err = $this->storeLogoFile((string) ($f['tmp_name'] ?? ''), $ext,
-            (int) $info[0], (int) $info[1], $cap, $dir . '/' . $name);
-        if ($err !== null) {
-            return [$err, null];
-        }
-        $this->dropLogoFile(setting('board_logo', ''));
-        return [null, $name];
-    }
-
-    /** Move (or downscale) a staged logo into place. Returns an error or null. */
-    private function storeLogoFile(string $tmp, string $ext, int $w, int $h, int $cap, string $dest): ?string
-    {
-        if ($w <= 0 || $h <= 0) {
-            return 'Could not read that image.';
-        }
-        if ($w <= \RetroBB\Core\Theme::LOGO_MAX_W && $h <= \RetroBB\Core\Theme::LOGO_MAX_H) {
-            return @move_uploaded_file($tmp, $dest) ? null : 'Could not store that logo — try again.';
-        }
-        if (!avatar_resize_available()) {
-            return 'That image is ' . $w . '×' . $h . ' — max is ' . \RetroBB\Core\Theme::LOGO_MAX_W . '×' . \RetroBB\Core\Theme::LOGO_MAX_H
-                . 'px. Please shrink it and try again.';
-        }
-        if ($w * $h > 25000000) {
-            return 'That image is too large to process.';
-        }
-        $scale = min(\RetroBB\Core\Theme::LOGO_MAX_W / $w, \RetroBB\Core\Theme::LOGO_MAX_H / $h);
-        $nw = max(1, (int) floor($w * $scale));
-        $nh = max(1, (int) floor($h * $scale));
-        $src = match ($ext) {
-            'jpg' => @imagecreatefromjpeg($tmp),
-            'png' => @imagecreatefrompng($tmp),
-            default => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmp) : false,
-        };
-        if ($src === false) {
-            return 'Could not read that image.';
-        }
-        $dst = @imagecreatetruecolor($nw, $nh);
-        if ($dst === false) {
-            imagedestroy($src);
-            return 'Could not process that image.';
-        }
-        imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
-        $ok = match ($ext) {
-            'jpg' => @imagejpeg($dst, $dest, 85),
-            'png' => @imagepng($dst, $dest, 6),
-            default => @imagewebp($dst, $dest, 85),
-        };
-        imagedestroy($src);
-        imagedestroy($dst);
-        if (!$ok) {
-            return 'Could not store that logo — try again.';
-        }
-        if (@filesize($dest) > $cap) {
-            @unlink($dest);
-            return 'That logo is over the ' . (int) round($cap / 1024) . ' KB limit after resizing — shrink it and try again.';
-        }
-        return null;
-    }
-
-    /** Delete a stored logo file. Basename-guarded: never touches anything else. */
-    private function dropLogoFile(string $name): void
-    {
-        if (preg_match('/^logo_[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/', $name) !== 1) {
-            return;
-        }
-        $path = dirname(__DIR__, 2) . '/public/logos/' . $name;
-        if (is_file($path)) {
-            @unlink($path);
-        }
+        ImageStore::remove(ImagePolicy::logo(), setting('board_logo', ''));
+        return [null, $result->name];
     }
 
     public function saveSettings(): void

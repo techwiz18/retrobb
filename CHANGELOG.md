@@ -6,7 +6,26 @@
   owns the empty-404 refusal of a direct web request, so a new `bin/` script
   cannot forget it and no script carries its own SAPI check or require list.
 
+### Internal
+- Avatar uploads now cross a shared image module (`core/ImageStore.php`,
+  `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
+  type allowlist, generated names, move-or-resize and deletion live in one
+  place with identical messages, folders and name formats, so the logo
+  caller can move onto the same interface next (#95).
+- The shared dev/test image `retrobb-php` now ships GD with PNG, JPEG and
+  WebP support (issue #92), so the theme suite exercises the logo resize
+  branch instead of skipping it.
+- Uploaded board logos are no longer tracked by git: `public/logos/*` is
+  ignored the way `public/avatars/*` already was, while the folder ships with
+  a `.gitkeep` and its `.htaccess` stays tracked (issue #95).
+
 ### Fixed
+- A resized transparent masthead logo keeps its alpha channel instead of
+  gaining a black background (issue #95): the logo upload path moved onto the
+  shared image module, which applies PNG/WebP alpha when downscaling. The
+  theme suite now uploads an oversized transparent PNG through the real form
+  and asserts the stored file still carries an alpha channel, plus WebP
+  transparency.
 - The two-step verification enrollment page painted a blank white square
   instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
   a bare horizontal line, which encloses no area, so the filled path rendered
