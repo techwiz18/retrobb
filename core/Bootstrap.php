@@ -124,4 +124,68 @@ final class Bootstrap
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: same-origin');
     }
+
+    /** Installer mode: harden errors, send headers, install the fallback, load the graph. */
+    public static function installer(string $root): void
+    {
+        // Harden before the graph: unlike the web fallback (which needs the
+        // view classes being loaded), this page is plain echo, so a fatal
+        // raised while the graph itself loads is still diagnosable.
+        @ini_set('display_errors', '0');
+
+        set_exception_handler(function (\Throwable $e) use ($root): void {
+            error_log('RetroBB installer fatal: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+            $where = self::recordInstallerFailure($root, $e);
+            if (!headers_sent()) {
+                http_response_code(500);
+            }
+            echo '<!doctype html><meta charset="utf-8"><h1>Installation error</h1>'
+                . '<p>The installer stopped at <code>' . htmlspecialchars($where, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</code>.'
+                . ' The full line (class, message, path) is in <code>storage/install-error.log</code>.</p>';
+            exit;
+        });
+
+        header_remove('X-Powered-By');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: same-origin');
+
+        // The installer must run what is on disk: a host may serve several
+        // wizard steps from one warm process (the dev/test PHP server does),
+        // and opcache would otherwise replay a file compiled before an upload
+        // or a probe rewrote it. The installer runs rarely, so always
+        // revalidating its own graph is cheaper than a stale class.
+        if (function_exists('opcache_invalidate')) {
+            foreach (self::FILES as $file) {
+                @opcache_invalidate($root . '/' . $file, true);
+            }
+        }
+
+        foreach (self::FILES as $file) {
+            require_once $root . '/' . $file;
+        }
+    }
+
+    /**
+     * Append one structured line about an installer failure to
+     * storage/install-error.log, so a host with no reachable PHP error log
+     * still has a trail. Returns "file:line" (basename only) for the error
+     * page. Best-effort: a log that cannot be written must never become a
+     * second fatal.
+     */
+    public static function recordInstallerFailure(string $root, \Throwable $e): string
+    {
+        $where = basename($e->getFile()) . ':' . $e->getLine();
+        try {
+            if (!is_dir($root . '/storage')) {
+                @mkdir($root . '/storage', 0775, true);
+            }
+            $line = date('c') . ' ' . $e::class . ': '
+                . str_replace(["\r", "\n"], ' ', $e->getMessage())
+                . ' at ' . $e->getFile() . ':' . $e->getLine() . "\n";
+            @file_put_contents($root . '/storage/install-error.log', $line, FILE_APPEND | LOCK_EX);
+        } catch (\Throwable) {
+        }
+        return $where;
+    }
 }
