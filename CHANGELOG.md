@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 ### Changed
+- The AdminCP ban list, the mod log and the MFA enrollment overview page
+  through one shared page value: an out-of-range `?page=` request now
+  redirects 301 to the last page instead of rendering a blank list, and each
+  renders through the shared pager (issue #116, ADR 0004). The mod log pages
+  with `?page=N` like every other list; an old `?modpage=N` address renders
+  page one and is no longer read or linked. The MFA overview keeps its
+  enrollment filter on page links, and its model returns rows, counts, the
+  normalised filter and the filter's total instead of a page and page count.
 - The forum topic list pages through one shared page value: an out-of-range
   `?page=` request now redirects 301 to the last page instead of rendering a
   blank list, and the pager links `?page=N` with page one as the bare forum

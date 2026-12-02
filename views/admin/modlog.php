@@ -1,4 +1,4 @@
-<?php /** @var array $modlog */ /** @var int $modtotal */ /** @var int $modpage */ /** @var int $modpages */ ?>
+<?php /** @var array $modlog */ /** @var int $modtotal */ /** @var \RetroBB\Core\Page $page */ ?>
 <div class="maintitle">AdminCP — Mod log (<?= $modtotal ?>)</div>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'modlog']); ?>
 <div class="recent-list">
@@ -7,11 +7,4 @@
 <?php endforeach; ?>
 <?php if (!$modlog): ?><div class="empty">Nothing logged yet.</div><?php endif; ?>
 </div>
-<?php if ($modpages > 1): ?>
-<div class="pagination">Pages:
-<?php for ($i = 1; $i <= $modpages; $i++): ?>
-  <?php if ($i === $modpage): ?><b><?= $i ?></b>
-  <?php else: ?><a href="?modpage=<?= $i ?>"><?= $i ?></a><?php endif; ?>
-<?php endfor; ?>
-</div>
-<?php endif; ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
