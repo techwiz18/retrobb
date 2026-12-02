@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\PostBody;
 use RetroBB\Core\Slug;
 
@@ -269,11 +270,12 @@ class Topic
         return max(0, $secs - $since);
     }
 
-    /** Search topics by title for the merge picker, within a visibility
-        predicate (the forums where the actor may reply; "0=1" finds none). */
-    public static function search(string $q, int $excludeId, string $visibleSql, int $limit = 20): array
+    /** Search topics by title for the merge picker, within the viewer's
+        reply scope (the forums where the actor may reply; "0=1" finds none). */
+    public static function search(string $q, int $excludeId, ?array $viewer, int $limit = 20): array
     {
         $pdo = Db::pdo();
+        $visibleSql = ForumAccess::visibleSql($viewer, 't.forum_id', ForumAccess::REPLY);
         $q = trim(mb_substr($q, 0, 100));
         if ($q === '') {
             $st = $pdo->prepare(

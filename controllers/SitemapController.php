@@ -31,7 +31,10 @@ class SitemapController
         // a cached sitemap from before (or from a Host-poisoned era) must not
         // be answered with a 304.
         $etag = 'sitemap-' . $lastMod . '-' . substr(md5((string) setting('board_url', '')), 0, 10);
-        header('Cache-Control: public, max-age=3600');
+        // The body follows the current viewer's matrix, so a signed-in viewer's
+        // copy must not land in a shared cache.
+        $viewer = \RetroBB\Core\Auth::user();
+        header('Cache-Control: ' . ($viewer ? 'private' : 'public') . ', max-age=3600');
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastMod) . ' GMT');
         header('ETag: "' . $etag . '"');
         $ifMod = (string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '');
@@ -51,16 +54,16 @@ class SitemapController
         echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
         // Sitemap locs must be absolute. Without board_url there is no safe
         // origin (never the request Host — H1), so omit them instead.
-        // Crawlers see the guest matrix: a hidden forum and its topics stay out.
-        $visible = \RetroBB\Core\ForumAccess::visibleSql(null, 'forum_id');
-        $forums = $pdo->query("SELECT id, name FROM forums WHERE " . \RetroBB\Core\ForumAccess::visibleSql(null, 'id'))->fetchAll();
+        // The lists follow the current viewer's matrix: a hidden forum and its
+        // topics stay out of every viewer's sitemap.
+        $forums = $pdo->query("SELECT id, name FROM forums WHERE " . \RetroBB\Core\ForumAccess::visibleSql($viewer, 'id'))->fetchAll();
         foreach ($forums as $f) {
             $loc = canonical_absolute_url(rtrim(Slug::forumUrl($f), '/'));
             if ($loc !== '') {
                 echo '<url><loc>' . e($loc) . '</loc></url>' . "\n";
             }
         }
-        $topics = $pdo->query("SELECT id, title FROM topics WHERE $visible AND deleted=0 ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
+        $topics = $pdo->query("SELECT id, title FROM topics WHERE " . \RetroBB\Core\ForumAccess::visibleSql($viewer, 'forum_id') . " AND deleted=0 ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
         foreach ($topics as $t) {
             $loc = canonical_absolute_url(rtrim(Slug::topicUrl($t), '/'));
             if ($loc !== '') {

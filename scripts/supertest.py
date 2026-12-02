@@ -402,7 +402,10 @@ finally:
 # already points at the topic must all treat that topic as invisible.
 rf = 'zzrf%d' % os.getpid()
 pname, cname = rf + ' parent', rf + ' child'
-pfor = cfor = tid = fpid = 0
+pfor = cfor = tid = fpid = vtid = vtid2 = gone_tid = 0
+wdetail = ''
+member_id = 0
+before_url = None
 
 
 def post_with_token(op, path, fields, token):
@@ -482,6 +485,51 @@ try:
         alerts, _ = get(member, '/alerts')
         check('alert hides the title of a topic in a hidden forum', title not in alerts)
 
+    # --- #100: the bell badge equals the alerts list, and every listing is
+    # viewer-scoped --------------------------------------------------------
+    # board_url is unset on the test board and the sitemap omits locs without
+    # it; point it at the test board for the sitemap checks and restore it.
+    before_url = sql("SELECT `value` FROM settings WHERE `key`='board_url'")
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','%s') "
+        "ON DUPLICATE KEY UPDATE `value`='%s'" % (base, base))
+    # Two visible topics in the parent forum: one carries a visible-topic
+    # alert, the other is the merge picker's positive control.
+    vtitle1, vtitle2 = rf + ' visible topic', rf + ' merge target'
+    post(super_s, '/new-topic/%d' % pfor, '/new-topic/%d' % pfor,
+         {'title': vtitle1, 'body': 'visible body ' + rf})
+    vtid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % vtitle1) or 0)
+    post(super_s, '/new-topic/%d' % pfor, '/new-topic/%d' % pfor,
+         {'title': vtitle2, 'body': 'visible body ' + rf})
+    vtid2 = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % vtitle2) or 0)
+    check('badge fixture topics created', vtid > 0 and vtid2 > 0, (vtid, vtid2))
+
+    # An all-unread alert set the suite fully controls: mark the member's
+    # existing alerts read, then insert four. The list may show only three —
+    # the hidden forum's alert is filtered — and the badge must agree.
+    gone_tid = int(sql("SELECT COALESCE(MAX(id), 0) + 1000 FROM topics") or 0)
+    wdetail = rf + ' badge warning'
+    sql("UPDATE notifications SET read_at=NOW() WHERE user_id=%d" % member_id)
+    for aid, atyp, adet in ((tid, 'reply', ''), (0, 'warning', wdetail),
+                            (vtid, 'reply', ''), (gone_tid, 'mention', '')):
+        sql("INSERT INTO notifications (user_id, actor_id, type, topic_id, post_id, created_at, detail) "
+            "VALUES (%d, 1, '%s', %d, 0, NOW(), '%s')" % (member_id, atyp, aid, adet))
+    check('badge fixture stores four unread alerts',
+          sql("SELECT COUNT(*) FROM notifications WHERE user_id=%d AND read_at IS NULL" % member_id) == '4')
+
+    # The badge is read from a page other than /alerts: that page marks
+    # everything read after rendering.
+    idx, _ = get(member, '/')
+    badge = re.search(r'Alerts <span class="pill">(\d+)</span>', idx)
+    check('bell badge counts only the alerts the list will show',
+          badge is not None and badge.group(1) == '3', badge and badge.group(1))
+    al, _ = get(member, '/alerts')
+    arows = al.count('class="recent-row"')
+    check('alerts list shows exactly the badge\'s rows', arows == 3, arows)
+    check('alerts list keeps a topic-less warning', wdetail in al)
+    check('alerts list keeps an alert whose topic row is gone', 'a deleted topic' in al)
+    check('alerts list keeps a visible-topic alert', vtitle1 in al)
+    check('alerts list omits a hidden-forum alert', title not in al)
+
     # --- #99: report queue and the legacy redirect ------------------------
     reason = rf + ' queue reason'
     sql("INSERT INTO reports (post_id, topic_id, reporter_id, reason, status, created_at) "
@@ -495,11 +543,13 @@ try:
     q, _ = get(super_s, '/mod/reports')
     check('queue shows a report the viewer may view', title in q and reason in q)
 
-    # Deny the moderator and administrator groups too: no staff bypass.
+    # Deny the moderator and administrator groups too: no staff bypass. Reply
+    # goes with it — the merge picker is reply-scoped, so a reply-allowed but
+    # view-blocked forum would still list there.
     post(super_s, '/admin/forum/%d/permissions' % cfor,
          '/admin/forum/%d/permissions' % cfor,
          {'perm_guest_view': '0', 'perm_member_view': '0',
-          'perm_mod_view': '0', 'perm_admin_view': '0'})
+          'perm_mod_view': '0', 'perm_admin_view': '0', 'perm_mod_reply': '0'})
     check('staff groups are denied view on the fixture forum',
           sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='mod'" % cfor) == '0'
           and sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='admin'" % cfor) == '0')
@@ -544,6 +594,25 @@ try:
     queue_shows_no_trace(super_s, 'admin denied view')
     locked_actions_refuse(super_s, 'admin denied view', csrf(get(super_s, '/mod/reports')[0]))
 
+    # The merge picker is reply-scoped: a moderator denied view cannot merge
+    # into a topic in the hidden forum, and a title search cannot surface it.
+    mform, mcode = get(mod2, '/topic/%d/merge' % vtid)
+    check('merge picker keeps a topic the mod may reply in',
+          mcode == 200 and vtitle2 in mform, mcode)
+    check('merge picker omits a topic in a forum the mod may not view', title not in mform)
+    mq, _ = get(mod2, '/topic/%d/merge?q=%s' % (vtid, urllib.parse.quote('secret')))
+    check('merge picker search finds nothing in a hidden forum',
+          title not in mq and 'No other topics found' in mq)
+
+    # A signed-in viewer denied view gets the same sitemap omissions as a guest.
+    # The XML carries slugs, not titles.
+    vseg = re.sub(r'[^a-z0-9]+', '-', vtitle1.lower()).strip('-') + '.t%d' % vtid
+    hseg = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') + '.t%d' % tid
+    smem, _ = get(member, '/sitemap.xml')
+    check('member sitemap omits a forum the viewer may not view',
+          cname not in smem and hseg not in smem and ('.f%d<' % cfor) not in smem)
+    check('member sitemap keeps a topic the viewer may view', vseg in smem)
+
     # `/viewtopic.php?t=` must not redirect a hidden topic to a URL with its title.
     class _NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -568,8 +637,15 @@ try:
     check('legacy topic link still 301s a visible topic', vcode == 301 and '/topic/' in vloc,
           (vcode, vloc))
 finally:
+    if before_url is not None:
+        if before_url == '':
+            sql("DELETE FROM settings WHERE `key`='board_url'")
+        else:
+            sql("UPDATE settings SET `value`='%s' WHERE `key`='board_url'" % before_url)
+    if member_id > 0:
+        sql("DELETE FROM notifications WHERE user_id=%d AND (topic_id IN (%d,%d,%d) OR detail='%s')"
+            % (member_id, tid, vtid, gone_tid, wdetail))
     if tid > 0:
-        sql("DELETE FROM notifications WHERE topic_id=%d AND user_id=%d" % (tid, member_id))
         sql("DELETE FROM warnings WHERE topic_id=%d" % tid)
     if fpid > 0:
         sql("DELETE FROM post_reactions WHERE post_id=%d" % fpid)

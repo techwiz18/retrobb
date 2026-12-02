@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 ### Fixed
+- The alert bell badge now counts exactly the alerts the alerts page shows:
+  both use one shared filter, so an alert with no topic (for example a
+  warning) and an alert whose topic row is gone keep appearing and count, and
+  alerts in forums the viewer may not view appear in neither (issue #100).
 - The moderation report queue no longer leaks a hidden forum: the list, its
   count and the nav badge are filtered by the viewer's forum visibility, and
   the resolve form, warn form, handle, delete-post and warn-author endpoints
@@ -15,6 +19,19 @@
   a bare horizontal line, which encloses no area, so the filled path rendered
   nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
   fails if the SVG path is anything but filled rectangles.
+
+### Internal
+- `ForumAccess::visibleSql()` (added with issue #99) is now the only way every
+  topic listing scopes itself: search, the forum page's topic list, the merge
+  picker, a profile's recent posts, the alerts list and its bell badge, and
+  both sitemap lists take a required viewer (`?array`, null = guest) and apply
+  the predicate inside their queries. The interim optional predicate/id-list
+  parameters whose null meant "unfiltered" are gone — `Search::query()`,
+  `Board::topics()`, `Topic::search()`, `Notification::list()` and
+  `Notification::unreadCount()` changed signature, so out-of-tree callers
+  passing the old arguments will fail loudly with an argument error rather
+  than leak. The sitemap is scoped to the current viewer and served with
+  `Cache-Control: private` when that viewer is signed in (issue #100).
 
 ## [0.7.0-beta.3] - 2026-11-30
 ### Added
