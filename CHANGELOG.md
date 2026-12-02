@@ -1,6 +1,11 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Changed
+- Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
+  owns the empty-404 refusal of a direct web request, so a new `bin/` script
+  cannot forget it and no script carries its own SAPI check or require list.
+
 ### Fixed
 - The two-step verification enrollment page painted a blank white square
   instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as

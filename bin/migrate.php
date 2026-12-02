@@ -4,13 +4,9 @@ declare(strict_types=1);
 //   php bin/migrate.php            (migrate only)
 //   php bin/migrate.php --seed     (migrate + demo seed)
 //
-// Thin CLI wrapper around RetroBB\Core\Migrator. A direct web request is
-// refused so a host without working .htaccess can't run migrations.
-if (PHP_SAPI !== 'cli') {
-    http_response_code(404);
-    exit;
-}
-
-require_once dirname(__DIR__) . '/core/Migrator.php';
+// Thin CLI wrapper around RetroBB\Core\Migrator.
+$root = dirname(__DIR__);
+require_once $root . '/core/Bootstrap.php';
+\RetroBB\Core\Bootstrap::cli($root);
 
 \RetroBB\Core\Migrator::run(in_array('--seed', $argv ?? [], true));

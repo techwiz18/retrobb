@@ -3,19 +3,11 @@ declare(strict_types=1);
 // Demo seed: admin + sample boards. Idempotent-ish (skips if users exist unless --force).
 //
 // CLI-only. `php bin/migrate.php --seed` includes this from Migrator::run()
-// (the installer no longer seeds demo content); a direct web request is refused.
-if (PHP_SAPI !== 'cli') {
-    http_response_code(404);
-    exit;
-}
-
+// (the installer no longer seeds demo content). Boot is idempotent, so calling
+// the mode again here is free.
 $root = dirname(__DIR__);
-require_once $root . '/core/Db.php';
-require_once $root . '/core/helpers.php';
-require_once $root . '/core/Slug.php';
-require_once $root . '/core/BBCode.php';
-require_once $root . '/core/Mentions.php';
-require_once $root . '/core/Hooks.php';
+require_once $root . '/core/Bootstrap.php';
+\RetroBB\Core\Bootstrap::cli($root);
 
 use RetroBB\Core\BBCode;
 use RetroBB\Core\Db;
