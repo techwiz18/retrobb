@@ -233,6 +233,8 @@ class Topic
         $pdo = Db::pdo();
         // A parent's cells are its whole subtree (issue #67), so a change in a
         // child recounts the child and every ancestor.
+        // hygiene-exempt(viewer-counters): recountForum tallies stored subtree
+        // totals, not a viewer's rows — counters keep their meaning (spec #97).
         foreach (array_merge([$forumId], Board::ancestorsOf($forumId)) as $id) {
             $in = implode(',', array_merge([$id], Board::descendantIds($id)));
             $tc = (int) $pdo->query("SELECT COUNT(*) c FROM topics WHERE forum_id IN ($in) AND deleted=0")->fetch()['c'];

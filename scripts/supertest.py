@@ -655,4 +655,102 @@ finally:
     sql("DELETE FROM forums WHERE id=%d" % cfor)
     sql("DELETE FROM forums WHERE id=%d" % pfor)
 
+# --- empty visible set: a member who may view no forum (issue #101) --------
+# Deny the member group view on every forum, then prove search, alerts and
+# the profile render empty with a 200, the bell badge agrees (no pill for a
+# user whose alerts all point at topics), no response carries a PHP fatal,
+# and every permission is restored in `finally` so the suite stays
+# order-independent. Fixture ids are discovered, never hardcoded.
+def no_fatal(body):
+    return 'Fatal error' not in body and 'Uncaught' not in body
+
+
+emember = session()
+login(emember, 'dialup_dan', 'password123')
+e_member_id = int(sql("SELECT id FROM users WHERE username='dialup_dan'") or 0)
+# All-ASCII discovery: slugs are transliterated, while titles may carry bytes
+# the mysql client cannot decode to UTF-8. The rendered title is read back
+# from the profile HTML instead, so assertions compare exact page strings.
+e_seed = sql("SELECT CONCAT(id, '|', slug, '|', user_id) FROM topics WHERE deleted=0 ORDER BY id LIMIT 1")
+e_tid_s, _, e_rest = e_seed.partition('|')
+e_tid = int(e_tid_s or 0)
+e_slug, _, e_author_s = e_rest.partition('|')
+e_author_id = int(e_author_s or 0)
+e_author = sql("SELECT username FROM users WHERE id=%d" % e_author_id)
+e_seg = re.sub(r'[^a-z0-9]+', '-', e_author.lower()).strip('-') + '.u%d' % e_author_id
+e_term = next((w for w in e_slug.split('-') if len(w) >= 2), '')
+e_fpid = int(sql("SELECT id FROM posts WHERE topic_id=%d ORDER BY id LIMIT 1" % e_tid) or 0)
+e_perm_snapshot = sql("SELECT COALESCE(GROUP_CONCAT(CONCAT(forum_id, ':', COALESCE(can_view, -1), ',', COALESCE(can_reply, -1), ',', COALESCE(can_start, -1)) SEPARATOR ';'), '') FROM forum_permissions WHERE group_name='member'")
+e_forums = sql("SELECT COALESCE(GROUP_CONCAT(id SEPARATOR ','), '') FROM forums")
+e_notif_snapshot = sql("SELECT COALESCE(GROUP_CONCAT(CONCAT(id, ':', IFNULL(UNIX_TIMESTAMP(read_at), -1)) SEPARATOR ';'), '') FROM notifications WHERE user_id=%d" % e_member_id)
+check('empty-set fixtures discovered', e_member_id > 0 and e_tid > 0 and e_term != '' and e_fpid > 0,
+      (e_member_id, e_tid, e_term, e_fpid))
+e_pre_search, e_pre_code = get(emember, '/search?q=' + urllib.parse.quote(e_term))
+e_pre_prof, e_pre_pcode = get(emember, '/members/' + e_seg)
+import html as e_html
+e_m = re.search(r'\.t%d">([^<]*)</a>' % e_tid, e_pre_prof)
+e_title = e_html.unescape(e_m.group(1)) if e_m else ''
+check('sanity: member search finds the seed topic before denial',
+      e_pre_code == 200 and e_title != '' and e_title in e_pre_search, e_pre_code)
+check('sanity: author profile lists the seed topic before denial',
+      e_pre_pcode == 200 and e_title in e_pre_prof, e_pre_pcode)
+try:
+    sql("UPDATE notifications SET read_at=NOW() WHERE user_id=%d AND read_at IS NULL" % e_member_id)
+    for e_atype in ('reply', 'mention'):
+        sql("INSERT INTO notifications (user_id, actor_id, type, topic_id, post_id, created_at, detail) "
+            "VALUES (%d, 1, '%s', %d, %d, NOW(), 'zz101empty')" % (e_member_id, e_atype, e_tid, e_fpid))
+    e_fids = [f for f in e_forums.split(',') if f.strip().isdigit()]
+    if e_fids:
+        e_vals = ','.join("(%s,'member',0)" % f for f in e_fids)
+        sql("INSERT INTO forum_permissions (forum_id, group_name, can_view) VALUES %s "
+            "ON DUPLICATE KEY UPDATE can_view=0" % e_vals)
+    check('member group denied view on every forum',
+          sql("SELECT COUNT(*) FROM forums f LEFT JOIN forum_permissions p "
+              "ON p.forum_id=f.id AND p.group_name='member' "
+              "WHERE COALESCE(p.can_view, 1) != 0") == '0')
+
+    e_idx, e_idx_code = get(emember, '/')
+    check('empty set: board index renders 200 with no alert pill',
+          e_idx_code == 200 and 'Alerts <span class="pill">' not in e_idx and no_fatal(e_idx), e_idx_code)
+    e_search, e_search_code = get(emember, '/search?q=' + urllib.parse.quote(e_term))
+    check('empty set: search renders 200 with no topic title',
+          e_search_code == 200 and e_title not in e_search and no_fatal(e_search), e_search_code)
+    e_alerts, e_alerts_code = get(emember, '/alerts')
+    check('empty set: alerts render 200 with no alert topic title',
+          e_alerts_code == 200 and e_title not in e_alerts and e_alerts.count('class="recent-row"') == 0
+          and no_fatal(e_alerts), e_alerts_code)
+    e_prof, e_prof_code = get(emember, '/members/' + e_seg)
+    check('empty set: profile renders 200 with no recent-post title',
+          e_prof_code == 200 and e_title not in e_prof and no_fatal(e_prof), e_prof_code)
+    check('empty set: seed rows still exist to be hidden',
+          sql("SELECT COUNT(*) FROM topics WHERE deleted=0") != '0'
+          and sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d AND deleted=0" % e_tid) != '0')
+finally:
+    sql("DELETE FROM notifications WHERE user_id=%d AND detail='zz101empty'" % e_member_id)
+    for e_item in (e_notif_snapshot.split(';') if e_notif_snapshot else []):
+        e_nid, _, e_read = e_item.partition(':')
+        if e_nid.strip().isdigit():
+            if e_read.strip() == '-1':
+                sql("UPDATE notifications SET read_at=NULL WHERE id=%s" % e_nid.strip())
+            else:
+                sql("UPDATE notifications SET read_at=FROM_UNIXTIME(%s) WHERE id=%s"
+                    % (int(e_read.strip()), e_nid.strip()))
+    sql("DELETE FROM forum_permissions WHERE group_name='member'")
+    if e_perm_snapshot:
+        e_restore = []
+        for e_item in e_perm_snapshot.split(';'):
+            e_parts = e_item.split(':')
+            if len(e_parts) == 2 and e_parts[0].strip().isdigit():
+                e_vals3 = [(None if v == '-1' else int(v)) for v in e_parts[1].split(',')]
+                e_restore.append('(%s,\'member\',%s,%s,%s)' % (
+                    e_parts[0].strip(),
+                    'NULL' if e_vals3[0] is None else e_vals3[0],
+                    'NULL' if e_vals3[1] is None else e_vals3[1],
+                    'NULL' if e_vals3[2] is None else e_vals3[2]))
+        if e_restore:
+            sql("INSERT INTO forum_permissions (forum_id, group_name, can_view, can_reply, can_start) VALUES "
+                + ','.join(e_restore))
+    check('empty-set permissions restored',
+          sql("SELECT COALESCE(GROUP_CONCAT(CONCAT(forum_id, ':', COALESCE(can_view, -1), ',', COALESCE(can_reply, -1), ',', COALESCE(can_start, -1)) SEPARATOR ';'), '') FROM forum_permissions WHERE group_name='member'") == e_perm_snapshot)
+
 finish()
