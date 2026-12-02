@@ -197,11 +197,8 @@ else:
     check('oversized logo rejected when resize unavailable',
           'max is 600×150' in big_r and '/logos/' not in home)
 
-# A resized transparent PNG keeps its alpha channel (issue #95): the shared
-# module applies PNG alpha when downscaling, and the observable property is
-# the stored file's IHDR colour type (byte 25), not its exact bytes. The test
-# board container mounts the repo at /app, so the stored file is read straight
-# from public/logos on this host.
+# A resized transparent PNG keeps every pixel fully transparent (issue #95).
+# Read back the stored file with GD (127 = fully transparent).
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def stored_logo(pattern):
@@ -215,14 +212,23 @@ if gd:
     name = stored_logo(r'/logos/(logo_[A-Za-z0-9_-]+\.png)')
     check('transparent logo uploaded and rendered', name is not None)
     if name:
-        with open(os.path.join(ROOT, 'public', 'logos', name), 'rb') as fh:
-            head = fh.read(26)
-        check('resized transparent PNG keeps its alpha channel (colour type 6)',
-              head[12:16] == b'IHDR' and head[25] == 6, head.hex())
+        alpha = subprocess.run(
+            ['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', 'retrobb-php', 'php', '-r',
+             '$im = imagecreatefrompng($argv[1]); '
+             'if ($im === false) { fwrite(STDERR, "Could not decode stored PNG"); exit(1); } '
+             '$w = imagesx($im); $h = imagesy($im); '
+             'for ($y = 0; $y < $h; $y++) { for ($x = 0; $x < $w; $x++) { '
+             '$c = imagecolorsforindex($im, imagecolorat($im, $x, $y)); '
+             'if ($c["alpha"] !== 127) { '
+             'fwrite(STDERR, "Pixel ($x, $y) has alpha " . $c["alpha"]); exit(1); } } }',
+             '/app/public/logos/' + name],
+            capture_output=True)
+        check('every pixel in the resized PNG is fully transparent',
+              alpha.returncode == 0, alpha.stderr.decode(errors='replace')[:120])
         gi = subprocess.run(['git', '-C', ROOT, 'check-ignore', '-q', 'public/logos/' + name])
         check('stored logos are git-ignored', gi.returncode == 0)
 
-# Same property for WebP, when this GD can resize webp: the fixture is built
+# For WebP, when this GD can resize webp: the fixture is built
 # with the image's own GD (a lossless VP8L-by-hand is not worth it), the
 # upload goes through the real theme form, and the stored pixel's alpha is
 # read back with GD (127 = fully transparent).
