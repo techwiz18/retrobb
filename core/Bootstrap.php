@@ -91,12 +91,31 @@ final class Bootstrap
         'controllers/PmController.php',
     ];
 
-    /** Web mode: load the graph, harden errors, send headers, install the fallback. */
-    public static function web(string $root): void
+    /** Load the graph. require_once makes a repeated boot a no-op. */
+    private static function load(string $root): void
     {
         foreach (self::FILES as $file) {
             require_once $root . '/' . $file;
         }
+    }
+
+    /** CLI mode: refuse a web request, then load the graph. Idempotent, so the
+     *  seeder may call it again after Migrator::run() includes it. Refuse
+     *  before loading anything: a web hit must not even reach the classes. */
+    public static function cli(string $root): void
+    {
+        if (PHP_SAPI !== 'cli') {
+            http_response_code(404);
+            exit;
+        }
+        self::load($root);
+        // No exception handler: a failed CLI command keeps PHP's own trace.
+    }
+
+    /** Web mode: load the graph, harden errors, send headers, install the fallback. */
+    public static function web(string $root): void
+    {
+        self::load($root);
 
         // Never print fatals to visitors (paths, SQL, versions); the handler
         // below logs them server-side instead. error_log is untouched, so
