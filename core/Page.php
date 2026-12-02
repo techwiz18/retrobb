@@ -92,8 +92,9 @@ final class Page
         $path = (string) strtok(Router::currentPath(), '?');
         $path = (string) preg_replace('#/page-\d+$#', '', $path);
         $params = $_GET;
-        // The '?/path' fallback parameter is routing, not a list filter.
-        unset($params['page'], $params['/']);
+        // The '?/path' fallback parameter is routing, not a list filter; the
+        // dead modpage parameter is stripped so no anchor advertises it.
+        unset($params['page'], $params['modpage'], $params['/']);
         $qs = http_build_query($params);
         $url = $path . ($qs !== '' ? '?' . $qs : '');
         if ($page > 1) {
