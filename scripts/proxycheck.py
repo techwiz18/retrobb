@@ -145,6 +145,26 @@ ok('the legacy flag exempts the host with an empty allowlist',
     trust($legacy, ['HTTP_X_FORWARDED_HOST' => 'board.example'])->hostExempt());
 ok('the legacy flag never trusts the forwarded protocol',
     !trust($legacy, ['REMOTE_ADDR' => '10.1.2.3', 'HTTP_X_FORWARDED_PROTO' => 'https'])->https());
+ok('the legacy flag never trusts the request',
+    !trust($legacy, ['REMOTE_ADDR' => '10.1.2.3'])->trusted());
+
+// --- the dashboard warning is a configuration verdict --------------------
+ok('a header with no trust method is misconfigured',
+    trust(['header' => 'X-Forwarded-Host', 'allowlist' => ''])->misconfigured());
+ok('the legacy flag suppresses the warning',
+    !trust(['header' => 'X-Forwarded-Host', 'allowlist' => '', 'legacy_header' => true])->misconfigured());
+ok('a malformed allowlist is misconfigured',
+    trust(['header' => 'X-Forwarded-Host', 'allowlist' => 'not-an-ip'])->misconfigured());
+ok('a usable allowlist is not misconfigured', !trust($list)->misconfigured());
+ok('a complete credential is not misconfigured', !trust($cred)->misconfigured());
+ok('a secret with no secret header name is misconfigured',
+    trust(['header' => 'X-Forwarded-Host', 'secret' => 's3cret', 'secret_header' => ''])->misconfigured());
+ok('a secret alone is misconfigured even with an allowlist',
+    trust(['header' => 'X-Forwarded-Host', 'secret' => 's3cret', 'secret_header' => '', 'allowlist' => '10.0.0.0/8'])->misconfigured());
+ok('no forwarded header is never misconfigured',
+    !trust(['header' => '', 'allowlist' => ''])->misconfigured());
+ok('an ordinary visitor does not trigger the warning',
+    !trust($list, ['REMOTE_ADDR' => '192.0.2.9'])->misconfigured());
 
 exit($failed === 0 ? 0 : 1);
 '''
@@ -165,4 +185,39 @@ def run_php() -> None:
 
 
 run_php()
+
+# --- the seam: nothing else may read a forwarded header or proxy config --
+# Known limit: this catches the literal token, not an indirection through a
+# variable; the behaviour tests above are the proof for those.
+SEAMS = {ROOT / 'core' / 'ProxyTrust.php', ROOT / 'core' / 'helpers.php'}
+ROOTS = ['controllers', 'core', 'models', 'plugins', 'public', 'views']
+RULES = [
+    ('forwarded-header read', re.compile(r'HTTP_X_FORWARDED_')),
+    ('proxy-configuration read', re.compile(
+        r"""['"](?:RETROBB_[A-Z_]*PROXY[A-Z_]*|trusted_proxy_[a-z_]+|trust_legacy_proxy_header)['"]""")),
+]
+
+violations = []
+for root in ROOTS:
+    for path in sorted((ROOT / root).rglob('*.php')):
+        if path in SEAMS:
+            continue
+        for lineno, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            for label, pattern in RULES:
+                if pattern.search(line):
+                    violations.append('%s:%d [%s] %s' % (
+                        path.relative_to(ROOT), lineno, label, line.strip()))
+
+check('the module and the accessor are the only proxy readers', not violations,
+      '\n  ' + '\n  '.join(violations) if violations else '')
+
+# The scan above proves nothing unless the seam really owns each read.
+seam = (ROOT / 'core' / 'ProxyTrust.php').read_text(encoding='utf-8')
+check('ProxyTrust owns the forwarded-protocol read', 'HTTP_X_FORWARDED_' in seam)
+accessor = (ROOT / 'core' / 'helpers.php').read_text(encoding='utf-8')
+check('the accessor owns the proxy configuration reads', all(key in accessor for key in [
+    'trusted_proxy_header', 'trusted_proxy_secret', 'trusted_proxy_secret_header',
+    'trusted_proxy_ips', 'trust_legacy_proxy_header',
+]))
+
 finish()
