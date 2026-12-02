@@ -133,21 +133,25 @@ class ReportController
         }
     }
 
-    /** 404 when the report's topic sits in a forum the viewer may not view
-        (ADR 0003). Runs before any report content is read or written. */
+    /** 404 when the report's topic is gone or sits in a forum the viewer may
+        not view (ADR 0003). Runs before any report content is read or written,
+        so a nonexistent and a hidden report are indistinguishable. */
     private function requireVisibleReport(int $id): void
     {
         $forumId = Report::topicForumId($id);
-        if ($forumId > 0) {
-            ForumAccess::requireView(Auth::user(), $forumId, '/mod/report/' . $id);
+        if ($forumId <= 0) {
+            Guard::notFound('/mod/report/' . $id);
         }
+        ForumAccess::requireView(Auth::user(), $forumId, '/mod/report/' . $id);
     }
 
     public function handle(int $id): void
     {
         Guard::requireModerator();
-        $this->requireVisibleReport($id);
+        // CSRF first: a stale token still returns to the queue (even for a
+        // bogus id), while a valid token against a missing report is a 404.
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
+        $this->requireVisibleReport($id);
         $status = ($_POST['status'] ?? '') === 'resolved' ? 'resolved' : 'dismissed';
         $note = mb_substr(trim((string) ($_POST['note'] ?? '')), 0, 500);
         // Resolving claims action was taken: a note is required so the
@@ -187,8 +191,8 @@ class ReportController
     public function deletePost(int $id): void
     {
         Guard::requireModerator();
-        $this->requireVisibleReport($id);
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
+        $this->requireVisibleReport($id);
         // Redirect target escapes the closure: redirect() exits, and exiting
         // inside the lock would roll the delete back.
         $goto = null;
@@ -239,8 +243,8 @@ class ReportController
     public function warnAuthor(int $id): void
     {
         Guard::requireModerator();
-        $this->requireVisibleReport($id);
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
+        $this->requireVisibleReport($id);
         $reason = mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 500);
         if (mb_strlen($reason) < 3) {
             $this->warnForm($id, 'Write the warning reason (3+ chars) — the user sees it.');

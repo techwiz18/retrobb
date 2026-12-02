@@ -530,6 +530,41 @@ try:
     check('alerts list keeps a visible-topic alert', vtitle1 in al)
     check('alerts list omits a hidden-forum alert', title not in al)
 
+    # --- #97 review: viewer-scoped validators and warning links -----------
+    # The sitemap body is per-viewer, so a cached copy from a viewer with more
+    # visibility must never be revalidated and replayed as 304.
+    hseg = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') + '.t%d' % tid
+
+    def sitemap_fetch(op, etag=None):
+        req = urllib.request.Request(base + '/sitemap.xml')
+        if etag is not None:
+            req.add_header('If-None-Match', etag)
+        try:
+            r = op.open(req)
+            return r.status, r.headers.get('ETag', ''), r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get('ETag', ''), e.read().decode()
+
+    _, staff_etag, staff_sm = sitemap_fetch(super_s)
+    _, member_etag, _ = sitemap_fetch(member)
+    check('sitemap ETag follows the viewer scope',
+          staff_etag != '' and staff_etag != member_etag, (staff_etag, member_etag))
+    check('staff sitemap carries the hidden topic (scopes really differ)', hseg in staff_sm)
+    mcode, _, mbody = sitemap_fetch(member, staff_etag)
+    check('stale sitemap ETag from a wider viewer is not answered 304', mcode == 200, mcode)
+    check('scope-mismatched sitemap body still omits the hidden topic', hseg not in mbody)
+
+    # A warning row keeps the account notice, but must not name a topic in a
+    # forum the viewer may not see. Positive control: the mod may view it now.
+    wreason = rf + ' hidden topic warning'
+    w_author_id = int(sql("SELECT id FROM users WHERE username='admin'") or 0)
+    w_mod_id = int(sql("SELECT id FROM users WHERE username='PixelMod'") or 0)
+    sql("INSERT INTO warnings (user_id, warned_by, reason, created_at, post_id, topic_id) "
+        "VALUES (%d, %d, '%s', NOW(), %d, %d)" % (w_author_id, w_mod_id, wreason, fpid, tid))
+    aw, _ = get(mod2, '/members/admin.u1')
+    check('warning link shows for a viewer who may view the forum',
+          w_author_id > 0 and wreason in aw and hseg in aw)
+
     # --- #99: report queue and the legacy redirect ------------------------
     reason = rf + ' queue reason'
     sql("INSERT INTO reports (post_id, topic_id, reporter_id, reason, status, created_at) "
@@ -557,7 +592,7 @@ try:
     def queue_shows_no_trace(op, who):
         page, code = get(op, '/mod/reports')
         check('%s queue omits a hidden report title' % who,
-              code == 200 and title not in page and reason not in page and ('>#%d</b>' % rep_id) not in page, code)
+              code == 200 and title not in page and reason not in page and ('/mod/report/%d/' % rep_id) not in page, code)
         total = re.search(r'Mod queue — (\d+) open report', page)
         badge = re.search(r'Mod queue \((\d+)\)', page)
         rows = page.count('class="recent-row"')
@@ -594,6 +629,15 @@ try:
     queue_shows_no_trace(super_s, 'admin denied view')
     locked_actions_refuse(super_s, 'admin denied view', csrf(get(super_s, '/mod/reports')[0]))
 
+    # S6 (#97 review): the warning reason survives, the topic link does not —
+    # for a moderator and for the warned author reading their own profile.
+    for who, op in (('moderator denied view', mod2), ('author denied view', super_s)):
+        prof2, _ = get(op, '/members/admin.u1')
+        row = next((b for b in prof2.split('class="recent-row"') if wreason in b), '')
+        check('%s keeps the warning reason' % who, wreason in prof2)
+        check('%s gets no hidden-topic slug or link on the warning' % who,
+              row != '' and hseg not in row and 'view reported post' not in row, row[:200])
+
     # The merge picker is reply-scoped: a moderator denied view cannot merge
     # into a topic in the hidden forum, and a title search cannot surface it.
     mform, mcode = get(mod2, '/topic/%d/merge' % vtid)
@@ -607,7 +651,6 @@ try:
     # A signed-in viewer denied view gets the same sitemap omissions as a guest.
     # The XML carries slugs, not titles.
     vseg = re.sub(r'[^a-z0-9]+', '-', vtitle1.lower()).strip('-') + '.t%d' % vtid
-    hseg = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') + '.t%d' % tid
     smem, _ = get(member, '/sitemap.xml')
     check('member sitemap omits a forum the viewer may not view',
           cname not in smem and hseg not in smem and ('.f%d<' % cfor) not in smem)

@@ -40,9 +40,7 @@ class Report
     {
         $pdo = Db::pdo();
         $scope = ForumAccess::visibleSql($viewer, 't.forum_id');
-        $total = (int) $pdo->query(
-            "SELECT COUNT(*) c FROM reports r JOIN topics t ON t.id=r.topic_id WHERE r.status='open' AND $scope"
-        )->fetch()['c'];
+        $total = self::openCountScoped($viewer);
         $offset = max(0, ($page - 1) * $perPage);
         $st = $pdo->prepare(
             "SELECT r.*, ru.username AS reporter, ru.id AS reporter_id, pu.username AS post_author, pu.id AS author_id, t.title AS topic_title, t.slug AS topic_slug
@@ -59,13 +57,20 @@ class Report
         return ['reports' => $st->fetchAll(), 'total' => $total];
     }
 
+    /** Open reports the viewer may see: the list total and the badge count
+        come from here so they cannot drift. */
+    private static function openCountScoped(?array $viewer): int
+    {
+        $scope = ForumAccess::visibleSql($viewer, 't.forum_id');
+        return (int) Db::pdo()->query(
+            "SELECT COUNT(*) c FROM reports r JOIN topics t ON t.id=r.topic_id WHERE r.status='open' AND $scope"
+        )->fetch()['c'];
+    }
+
     public static function openCount(?array $viewer): int
     {
         try {
-            $scope = ForumAccess::visibleSql($viewer, 't.forum_id');
-            return (int) Db::pdo()->query(
-                "SELECT COUNT(*) c FROM reports r JOIN topics t ON t.id=r.topic_id WHERE r.status='open' AND $scope"
-            )->fetch()['c'];
+            return self::openCountScoped($viewer);
         } catch (\Throwable) {
             return 0;
         }
