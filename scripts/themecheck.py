@@ -163,6 +163,9 @@ check('SVG logo rejected', 'Only PNG, JPEG or WebP logos are accepted' in svg_r)
 fake_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
                         {'logo_file': ('fake.png', b'definitely not a png', 'image/png')})
 check('fake PNG rejected', 'Only PNG, JPEG or WebP logos are accepted' in fake_r)
+zero_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                       {'logo_file': ('zero.png', make_png(0, 0), 'image/png')})
+check('zero-dimension PNG rejected', 'Could not read that image.' in zero_r)
 home = op.open(base + '/').read().decode()
 check('no logo stored from rejected uploads', '/logos/' not in home)
 

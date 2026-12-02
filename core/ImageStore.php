@@ -34,6 +34,9 @@ final class ImageStore
         }
         $ext = $policy->types[$info[2]];
         [$w, $h] = [(int) $info[0], (int) $info[1]];
+        if ($w <= 0 || $h <= 0) {
+            return ImageResult::fail($policy->message('read'));
+        }
         if (!is_dir($policy->dir) && !@mkdir($policy->dir, 0755, true)) {
             return ImageResult::fail($policy->message('storage'));
         }
@@ -78,7 +81,7 @@ final class ImageStore
         if (!\avatar_resize_available() || !self::canResize($ext)) {
             return $policy->message('shrink', $w, $h, $policy->maxWidth, $policy->maxHeight);
         }
-        if ($w <= 0 || $h <= 0 || $w * $h > self::MAX_PIXELS) {
+        if ($w * $h > self::MAX_PIXELS) {
             return $policy->message('huge');
         }
         $scale = min($policy->maxWidth / $w, $policy->maxHeight / $h);
