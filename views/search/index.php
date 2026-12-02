@@ -1,4 +1,4 @@
-<?php /** @var string $q */ /** @var array $terms */ /** @var array $topics */ /** @var int $total */ /** @var int $page */ /** @var int $pages */ /** @var string|null $error */ ?>
+<?php /** @var string $q */ /** @var array $terms */ /** @var array $topics */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Search</div>
 <div class="maintitle">Search</div>
 <form method="get" action="<?= e(url('/search')) ?>" class="form">
@@ -16,6 +16,6 @@
   </span><span class="recent-date"><?= e(time_ago($t['last_post_at'])) ?></span></div>
 <?php endforeach; ?>
 </div>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages, 'query' => '&q=' . urlencode($q)]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
 <?php endif; ?>
 <?php endif; ?>

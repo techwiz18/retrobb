@@ -1,4 +1,4 @@
-<?php /** @var array $settings */ /** @var bool $appKeyReady */ /** @var string|null $appKeyFingerprint */ /** @var string|null $pendingKey */ /** @var array $mfaOverview */ ?>
+<?php /** @var array $settings */ /** @var bool $appKeyReady */ /** @var string|null $appKeyFingerprint */ /** @var string|null $pendingKey */ /** @var array $mfaOverview */ /** @var \RetroBB\Core\Page $mfaPage */ ?>
 <div class="maintitle">AdminCP — Security</div>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'security']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Settings saved.</div><?php endif; ?>
@@ -55,5 +55,5 @@
 <?php endforeach; ?>
 </tbody>
 </table>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $mfaOverview['page'], 'pages' => $mfaOverview['pages'], 'query' => '&filter=' . $mfaOverview['filter']]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $mfaPage]); ?>
 <?php endif; ?>

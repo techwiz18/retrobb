@@ -120,15 +120,22 @@ class MaintenanceAdminController
     /** @return array Security-page variables, plus a generated key when a write failed. */
     private function securityVars(?string $pendingKey = null): array
     {
+        $overview = \RetroBB\Models\Mfa::enrollmentOverview(
+            (string) ($_GET['filter'] ?? 'all'),
+            \RetroBB\Core\Page::requestedPage()
+        );
+        // Page links carry the filter the model normalised to, so a bogus
+        // filter value cannot ride along into every pager anchor.
+        $_GET['filter'] = $overview['filter'];
+        $mfaPage = \RetroBB\Core\Page::fromRequest($overview['total'], 100);
+        $mfaPage->redirectIfOutOfRange();
         return [
             'settings' => $this->settingsRows(),
             'appKeyReady' => \RetroBB\Core\AppKey::configured(),
             'appKeyFingerprint' => \RetroBB\Core\AppKey::fingerprint(),
             'pendingKey' => $pendingKey,
-            'mfaOverview' => \RetroBB\Models\Mfa::enrollmentOverview(
-                (string) ($_GET['filter'] ?? 'all'),
-                (int) ($_GET['page'] ?? 1)
-            ),
+            'mfaOverview' => $overview,
+            'mfaPage' => $mfaPage,
             'pageTitle' => 'Security — AdminCP',
         ];
     }
@@ -460,11 +467,13 @@ class MaintenanceAdminController
     public function modlogPage(): void
     {
         Guard::requireAdmin();
-        $modpage = max(1, (int) ($_GET['modpage'] ?? 1));
-        $modlog = \RetroBB\Core\Modlog::latest($modpage, 50);
+        $perPage = 50;
+        $modlog = \RetroBB\Core\Modlog::latest(\RetroBB\Core\Page::requestedPage(), $perPage);
+        $page = \RetroBB\Core\Page::fromRequest($modlog['total'], $perPage);
+        $page->redirectIfOutOfRange();
         View::render('admin/modlog', [
             'modlog' => $modlog['entries'], 'modtotal' => $modlog['total'],
-            'modpage' => $modpage, 'modpages' => max(1, (int) ceil($modlog['total'] / 50)),
+            'page' => $page,
             'pageTitle' => 'Mod log — AdminCP',
         ]);
     }
