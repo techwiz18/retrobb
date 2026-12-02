@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 ### Internal
+- Avatar uploads now cross a shared image module (`core/ImageStore.php`,
+  `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
+  type allowlist, generated names, move-or-resize and deletion live in one
+  place with identical messages, folders and name formats, so the logo
+  caller can move onto the same interface next (#95).
 - The shared dev/test image `retrobb-php` now ships GD with PNG, JPEG and
   WebP support (issue #92), so the theme suite exercises the logo resize
   branch instead of skipping it.
