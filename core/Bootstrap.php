@@ -172,20 +172,7 @@ final class Bootstrap
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: same-origin');
 
-        // The installer must run what is on disk: a host may serve several
-        // wizard steps from one warm process (the dev/test PHP server does),
-        // and opcache would otherwise replay a file compiled before an upload
-        // or a probe rewrote it. The installer runs rarely, so always
-        // revalidating its own graph is cheaper than a stale class.
-        if (function_exists('opcache_invalidate')) {
-            foreach (self::FILES as $file) {
-                @opcache_invalidate($root . '/' . $file, true);
-            }
-        }
-
-        foreach (self::FILES as $file) {
-            require_once $root . '/' . $file;
-        }
+        self::load($root);
     }
 
     /**
