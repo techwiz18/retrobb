@@ -106,8 +106,22 @@ final class ForumAccess
         }
     }
 
+    /**
+     * The viewer's forum scope as a SQL predicate: "<column> IN (2,3)", or
+     * "0=1" when no forum is visible. Never an empty string (ADR 0003).
+     * $column is a developer literal, never request data.
+     */
+    public static function visibleSql(?array $user, string $column = 'forum_id', string $action = self::VIEW): string
+    {
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/', $column)) {
+            throw new \InvalidArgumentException('ForumAccess::visibleSql column is not an identifier: ' . $column);
+        }
+        $ids = self::forumIds($user, $action);
+        return $ids ? $column . ' IN (' . implode(',', $ids) . ')' : '0=1';
+    }
+
     /** Ids of every forum where the viewer may $action. */
-    public static function forumIds(?array $user, string $action = self::VIEW): array
+    private static function forumIds(?array $user, string $action = self::VIEW): array
     {
         $ids = [];
         foreach (Db::pdo()->query('SELECT id FROM forums')->fetchAll() as $row) {

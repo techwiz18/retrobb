@@ -47,14 +47,15 @@ class Search
     }
 
     /** @return array{topics: array, total: int} */
-    public static function query(array $terms, int $page = 1, int $perPage = 15, ?array $forumIds = null): array
+    public static function query(array $terms, int $page = 1, int $perPage = 15, ?string $visibleSql = null): array
     {
         $pdo = Db::pdo();
         if (!$terms) {
             return ['topics' => [], 'total' => 0];
         }
-        // null = unfiltered; [] = nothing visible, so nothing may match.
-        if ($forumIds !== null && !$forumIds) {
+        // null = unfiltered; "" never happens: ForumAccess::visibleSql()
+        // returns "0=1" for a viewer who may see no forum.
+        if ($visibleSql === '') {
             return ['topics' => [], 'total' => 0];
         }
         // Cap the page: deep OFFSETs on a LIKE scan cost more than they return.
@@ -63,8 +64,8 @@ class Search
         // (or a single hidden post) are gone as far as search is concerned.
         $where = ['t.deleted=0'];
         $whereParams = [];
-        if ($forumIds !== null) {
-            $where[] = 't.forum_id IN (' . implode(',', array_map('intval', $forumIds)) . ')';
+        if ($visibleSql !== null) {
+            $where[] = $visibleSql;
         }
         foreach ($terms as $t) {
             // LIKE metacharacters in user input match literally, not as wildcards.

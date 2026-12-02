@@ -46,7 +46,7 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
   </div>
   <nav class="navrow"><?php if ($homeNav !== ''): ?><a href="<?= e($homeNav) ?>">Home</a> · <?php endif; ?><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
     <?php if (\RetroBB\Core\Auth::isMod()): ?>
-      · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount(); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
+      · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount($user); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
     <?php endif; ?>
     <?php $allowedThemes = allowed_themes(); ?>
     <?php if (feature('skin_selector') || count($allowedThemes) > 1): ?>

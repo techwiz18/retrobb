@@ -404,7 +404,7 @@ class TopicController
         View::render('topic/merge', [
             'topic' => $topic,
             'q' => $q,
-            'candidates' => Topic::search($q, $id, ForumAccess::forumIds($me, ForumAccess::REPLY)),
+            'candidates' => Topic::search($q, $id, ForumAccess::visibleSql($me, 't.forum_id', ForumAccess::REPLY)),
             'pageTitle' => 'Merge topic — ' . board_name(),
         ]);
     }

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 ### Fixed
+- The moderation report queue no longer leaks a hidden forum: the list, its
+  count and the nav badge are filtered by the viewer's forum visibility, and
+  the resolve form, warn form, handle, delete-post and warn-author endpoints
+  return 404 for a report whose topic the viewer may not view — administrators
+  included, with no bypass. A guessed report id changes nothing (issue #99).
+- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
+  view instead of 301-redirecting to a URL that carries its title; visible
+  topics still redirect to their canonical URL (issue #99).
 - The two-step verification enrollment page painted a blank white square
   instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
   a bare horizontal line, which encloses no area, so the filled path rendered
