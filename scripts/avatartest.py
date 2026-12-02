@@ -1,8 +1,21 @@
-"""Avatar upload/link/remove flows (wipe only). Pure-stdlib PNG builder."""
-import re, io, struct, zlib, random, mimetypes
-import urllib.request, urllib.parse, http.cookiejar, urllib.error
+"""Avatar upload/link/remove flows as harness assertions (issue #93).
 
-base = 'http://localhost:8080'
+Drives the real board over HTTP: valid upload, oversize dimensions
+(resized when GD exists, rejected with the max-dimensions wording when
+not), oversize bytes, fake type, link, bad link, remove, and both
+disabled-feature refusals. The oversize-dimensions branch follows
+avatar_resize_available(), probed the same way the product checks it.
+The board is left as found: avatar set to none (the product deletes the
+stored file) and the feature toggles restored to their scraped state.
+"""
+import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib, random
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _harness import check, note, finish
+from _webtest import session, get, post, csrf, login, sql, BASE
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AVATAR_DIR = os.path.join(ROOT, 'public', 'avatars')
+
 
 def png(w, h, rnd=False):
     raw = b''.join(b'\x00' + (bytes(random.getrandbits(8) for _ in range(w * 3)) if rnd
@@ -13,84 +26,207 @@ def png(w, h, rnd=False):
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
-def session():
-    cj = http.cookiejar.CookieJar()
-    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
 
-def csrf(html):
-    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+def png_dims(path):
+    """The stored image's real dimensions, read from its IHDR."""
+    with open(path, 'rb') as f:
+        head = f.read(24)
+    return struct.unpack('>II', head[16:24])
 
-def login(op, u, p):
-    html = op.open(base + '/login').read().decode()
-    op.open(urllib.request.Request(base + '/login',
-            data=urllib.parse.urlencode({'csrf': csrf(html), 'login': u, 'password': p}).encode()))
 
-def multipart(fields, files):
+def multipart(op, fields, files=None):
+    page = op.open(BASE + '/settings/profile').read().decode()
+    fields = dict(fields, csrf=csrf(page))
     bound = 'BOUNDARY42'
     body = b''
     for k, v in fields.items():
-        body += f'--{bound}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
-    for k, (fn, data, ct) in files.items():
-        body += (f'--{bound}\r\nContent-Disposition: form-data; name="{k}"; filename="{fn}"\r\n'
-                 f'Content-Type: {ct}\r\n\r\n').encode() + data + b'\r\n'
-    return body + f'--{bound}--\r\n'.encode(), bound
-
-def avatar_post(op, kind, url='', filedata=None, filename='a.png'):
-    html = op.open(base + '/settings/profile').read().decode()
-    fields = {'csrf': csrf(html), 'form': 'avatar', 'avatar_kind': kind, 'avatar_url': url}
-    files = {'avatar': (filename, filedata, 'image/png')} if filedata else {}
-    body, bound = multipart(fields, files)
-    req = urllib.request.Request(base + '/settings/profile', data=body,
-                                 headers={'Content-Type': 'multipart/form-data; boundary=' + bound})
+        body += ('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (bound, k, v)).encode()
+    for k, (fn, data, ct) in (files or {}).items():
+        body += ('--%s\r\nContent-Disposition: form-data; name="%s"; filename="%s"\r\n'
+                 'Content-Type: %s\r\n\r\n' % (bound, k, fn, ct)).encode() + data + b'\r\n'
+    body += ('--%s--\r\n' % bound).encode()
     try:
-        return op.open(req).read().decode(), 200
+        r = op.open(urllib.request.Request(BASE + '/settings/profile', data=body,
+                     headers={'Content-Type': 'multipart/form-data; boundary=' + bound}))
+        return r.read().decode(), 200
     except urllib.error.HTTPError as e:
-        return e.read().decode() if hasattr(e, 'read') else '', e.code
+        return e.read().decode(), e.code
+
+
+def avatar_row():
+    row = sql("SELECT avatar_kind, avatar_file, avatar_url FROM users WHERE id=%d" % mid)
+    kind, file_, url = (row.split('\t') + ['', ''])[:3]
+    return kind, file_, url
+
+
+def setting(key, default):
+    v = sql("SELECT value FROM settings WHERE `key`='%s'" % key)
+    return int(v) if v else default
+
+
+def php_bytes(s):
+    """PHP shorthand ('2M', '100K') → bytes, for clamping like avatar_limits()."""
+    n = float(re.sub(r'[^\d.]', '', s) or 0)
+    return int(n * {'K': 1024, 'M': 1024 ** 2, 'G': 1024 ** 3}.get((s + ' ')[-2].upper()
+               if s[-1:].isalpha() else '', 1))
+
+
+# GD availability, probed by the same functions avatar_resize_available()
+# requires (extension_loaded + the create/save functions) — no assumption.
+probe = os.popen('docker run --rm retrobb-php php -r \'echo (int) (extension_loaded("gd")'
+                 ' && function_exists("imagecreatetruecolor") && function_exists("imagecopyresampled")'
+                 ' && function_exists("imagecreatefromjpeg") && function_exists("imagecreatefrompng")'
+                 ' && function_exists("imagecreatefromgif") && function_exists("imagejpeg")'
+                 ' && function_exists("imagepng") && function_exists("imagegif")), " ",'
+                 ' ini_get("upload_max_filesize"), " ", ini_get("post_max_size");\'').read().split()
+gd = bool(probe) and probe[0] == '1'
+note('GD %savailable on this board — oversize-dimensions takes the %s branch'
+     % ('' if gd else 'not ', 'resize' if gd else 'reject'))
+
+kb = setting('avatar_max_kb', 100)
+limw, limh = setting('avatar_max_width', 200), setting('avatar_max_height', 200)
+# Effective byte cap, clamped by the host like avatar_limits() does.
+up = php_bytes(probe[1]) if len(probe) > 1 else 2 ** 21
+postcap = php_bytes(probe[2]) if len(probe) > 2 else 2 ** 23
+bytes_cap = min(kb * 1024, up, postcap)
+
+# A seeded non-admin member, discovered — never a hardcoded fixture id.
+found = sql("SELECT id FROM users WHERE username='dialup_dan' AND user_group='member'")
+if not found:
+    found = sql("SELECT id FROM users WHERE user_group='member' ORDER BY id LIMIT 1")
+check('seeded member discovered via SQL', bool(found), found)
+mid = int(found)
+check('discovered member is not an admin',
+      sql("SELECT user_group FROM users WHERE id=%d" % mid) == 'member')
 
 mem, admin = session(), session()
-login(mem, 'TechWiz18', 'password123')
+login(mem, sql("SELECT username FROM users WHERE id=%d" % mid), 'password123')
 login(admin, 'admin', 'admin123')
 
-# guest bounced to login (302 -> /login, followed by urllib)
+# Harmless baseline POST (kind=none): its redirect is the member's profile URL.
+_, _, page = get(mem, '/settings/profile')
+member_url, _ = post(mem, '/settings/profile',
+                     {'csrf': csrf(page), 'form': 'avatar', 'avatar_kind': 'none', 'avatar_url': ''})
+check('avatar save redirects to the member profile', '/members/' in member_url, member_url)
+
+# A logged-out POST is refused, not silently accepted.
 class NoRedir(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, hdrs, newurl):
         return None
 g = urllib.request.build_opener(NoRedir)
 try:
-    g.open(urllib.request.Request(base + '/settings/profile', data=b'x=1'))
-    print('guest post: OPEN (bad)')
+    g.open(urllib.request.Request(BASE + '/settings/profile', data=b'form=avatar'))
+    check('guest avatar POST refused', False, 'no redirect, no error')
 except urllib.error.HTTPError as e:
-    print('guest post:', e.code, e.headers.get('Location'))
+    loc = e.headers.get('Location') or ''
+    check('guest avatar POST refused', e.code in (301, 302, 303) and '/login' in loc,
+          '%s %s' % (e.code, loc))
 
-b, _ = avatar_post(mem, 'upload', filedata=png(100, 100))
-print('valid upload ok:', 'avatarimg' in mem.open(base + '/members/techwiz18.u4').read().decode())
-b, _ = avatar_post(mem, 'upload', filedata=png(500, 500))
-print('oversize dims rejected:', 'max is' in b and '200' in b)
-b, _ = avatar_post(mem, 'upload', filedata=png(400, 400, rnd=True))
-print('oversize bytes rejected:', 'KB limit' in b)
-b, _ = avatar_post(mem, 'upload', filedata=b'not an image', filename='x.txt')
-print('bad mime rejected:', 'Only JPG' in b)
-b, _ = avatar_post(mem, 'link', url='https://example.com/pic.png')
-prof = mem.open(base + '/members/techwiz18.u4').read().decode()
-print('link shows remote:', 'https://example.com/pic.png' in prof)
-b, _ = avatar_post(mem, 'link', url='ftp://example.com/pic.png')
-print('bad link rejected:', 'direct https link' in b)
-b, _ = avatar_post(mem, 'none')
-prof = mem.open(base + '/members/techwiz18.u4').read().decode()
-print('removed back to initial:', 'avatarimg' not in prof)
+# --- valid upload ----------------------------------------------------------
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
+                    {'avatar': ('a.png', png(limw, limh), 'image/png')})
+kind, file_, url = avatar_row()
+check('valid upload accepted', code == 200 and kind == 'upload' and file_ != '', b[:120])
+check('valid upload shows on the profile',
+      '/avatars/' + file_ in urllib.request.urlopen(member_url).read().decode())
+check('valid upload file stored', os.path.isfile(os.path.join(AVATAR_DIR, file_)), file_)
 
-# disable uploads as admin, expect refusal
-html = admin.open(base + '/admin/features').read().decode()
-admin.open(urllib.request.Request(base + '/admin/features', data=urllib.parse.urlencode(
-    {'csrf': csrf(html), 'feature_alerts': '1', 'feature_mentions': '1', 'feature_reactions': '1',
-     'feature_pms': '1', 'skin_selector': '1', 'theme_light': '1', 'theme_dark': '1', 'theme_auto': '1',
-     'default_skin': 'classic', 'default_theme': 'auto'}).encode()))
-b, _ = avatar_post(mem, 'upload', filedata=png(50, 50))
-print('disabled upload refused:', 'disabled' in b)
-html = admin.open(base + '/admin/features').read().decode()
-admin.open(urllib.request.Request(base + '/admin/features', data=urllib.parse.urlencode(
-    {'csrf': csrf(html), 'feature_alerts': '1', 'feature_mentions': '1', 'feature_reactions': '1',
-     'feature_pms': '1', 'feature_avatars_upload': '1', 'feature_avatars_link': '1', 'skin_selector': '1',
-     'theme_light': '1', 'theme_dark': '1', 'theme_auto': '1',
-     'default_skin': 'classic', 'default_theme': 'auto'}).encode()))
-print('toggles restored')
+# --- oversize dimensions: resize with GD, reject without -------------------
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
+                    {'avatar': ('big.png', png(limw + 40, limh + 40), 'image/png')})
+kind, file_, url = avatar_row()
+if gd:
+    check('oversize dims resized and stored (GD)', kind == 'upload' and file_ != '', b[:120])
+    if file_:
+        w, h = png_dims(os.path.join(AVATAR_DIR, file_))
+        check('resized avatar fits the configured caps', w <= limw and h <= limh, '%dx%d' % (w, h))
+else:
+    check('oversize dims rejected with the max-dimensions wording (no GD)',
+          'max is' in b and '%d×%d' % (limw, limh) in b and 'Please shrink it and try again.' in b,
+          b[:120])
+    check('oversize dims rejected leaves the old avatar in place', kind == 'upload' and file_ != '')
+
+# --- oversize bytes (checked before dimensions, GD or not) -----------------
+target = min(bytes_cap * 2, postcap // 2)
+if target > bytes_cap:
+    side = max(1, int((target / 3) ** 0.5) + 1)
+    b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
+                        {'avatar': ('huge.png', png(side, side, rnd=True), 'image/png')})
+    kind, file_, url = avatar_row()
+    check('oversize bytes rejected with the KB-limit wording', 'KB limit' in b, b[:120])
+    check('oversize bytes rejected leaves the old avatar in place', kind == 'upload' and file_ != '')
+else:
+    note('oversize bytes: skipped — host caps (%d bytes) leave no headroom' % bytes_cap)
+
+# --- fake type -------------------------------------------------------------
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
+                    {'avatar': ('x.txt', b'not an image', 'image/png')})
+check('fake type rejected with the allowlist wording',
+      'Only JPG, PNG and GIF uploads are accepted.' in b, b[:120])
+check('fake type rejected leaves the old avatar in place', avatar_row()[0] == 'upload')
+
+# --- remove (while a stored upload exists, so the deletion is observable) --
+kind, stored, _ = avatar_row()
+check('avatar to remove is the stored upload',
+      kind == 'upload' and stored != '' and os.path.isfile(os.path.join(AVATAR_DIR, stored)), stored)
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'none', 'avatar_url': ''})
+kind, file_, url = avatar_row()
+check('remove clears the avatar', kind == 'none' and file_ == '' and url == '', b[:120])
+check('remove deleted the stored file', not os.path.exists(os.path.join(AVATAR_DIR, stored)), stored)
+
+# --- link ------------------------------------------------------------------
+link_url = 'https://example.com/pic.png'
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'link', 'avatar_url': link_url})
+kind, file_, url = avatar_row()
+check('link accepted and stored', kind == 'link' and url == link_url, b[:120])
+check('linked avatar shows on the profile', link_url in urllib.request.urlopen(member_url).read().decode())
+
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'link', 'avatar_url': 'ftp://example.com/pic.png'})
+check('bad link rejected with the https wording',
+      'Give a direct https link ending in .jpg, .png, .gif, .webp or .avif.' in b, b[:120])
+check('bad link rejected leaves the old link in place', avatar_row()[2] == link_url)
+
+# Back to none so the disabled-feature refusals start from a clean state.
+multipart(mem, {'form': 'avatar', 'avatar_kind': 'none', 'avatar_url': ''})
+check('link cleared after the link tests', avatar_row() == ('none', '', ''))
+
+# --- disabled-feature refusals (both toggles) ------------------------------
+feat_page = admin.open(BASE + '/admin/features').read().decode()
+
+def features_fields(html):
+    """Every field the features form would post, in its current state."""
+    fields = {}
+    for tag in re.findall(r'<input type="checkbox" name="\w+" value="1"[^>]*>', html):
+        name = re.search(r'name="(\w+)"', tag).group(1)
+        if 'checked' in tag:
+            fields[name] = '1'
+    for name, body in re.findall(r'<select name="(\w+)">(.*?)</select>', html, re.S):
+        sel = re.search(r'<option value="([\w-]+)" selected', body)
+        if sel:
+            fields[name] = sel.group(1)
+    return fields
+
+orig = features_fields(feat_page)
+check('features form scraped', 'feature_avatars_upload' in orig and 'default_skin' in orig,
+      sorted(orig))
+disabled = dict(orig)
+disabled.pop('feature_avatars_upload', None)
+disabled.pop('feature_avatars_link', None)
+post(admin, '/admin/features', dict(disabled, csrf=csrf(feat_page)))
+
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'upload', 'avatar_url': ''},
+                    {'avatar': ('a.png', png(50, 50), 'image/png')})
+check('uploads disabled refuses the upload', 'Avatar uploads are disabled.' in b, b[:120])
+b, code = multipart(mem, {'form': 'avatar', 'avatar_kind': 'link', 'avatar_url': link_url})
+check('linking disabled refuses the link', 'Linked avatars are disabled.' in b, b[:120])
+check('refusals leave the avatar as it was', avatar_row() == ('none', '', ''))
+
+# Restore the toggles to their scraped state and prove it.
+post(admin, '/admin/features', dict(orig, csrf=csrf(admin.open(BASE + '/admin/features').read().decode())))
+check('feature toggles restored', features_fields(admin.open(BASE + '/admin/features').read().decode()) == orig)
+
+# No uploaded files left behind for the member.
+leftovers = [f for f in os.listdir(AVATAR_DIR) if f.startswith('u%d_' % mid)]
+check('no avatar files left for the member', not leftovers, leftovers)
+
+finish()
