@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, note, finish
+from _harness import check, finish
 
 try:  # Preferred; the openssl CLI fallback below needs no Python packages.
     from cryptography.hazmat.primitives import hashes as _hashes

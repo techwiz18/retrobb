@@ -1,6 +1,6 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, note, finish
+from _harness import check, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
