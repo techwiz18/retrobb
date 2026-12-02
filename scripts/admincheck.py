@@ -523,7 +523,6 @@ struct = sources['Admin\\StructureAdminController']
 users = sources['Admin\\UsersAdminController']
 plugins = sources['Admin\\PluginsAdminController']
 settings = sources['Admin\\SettingsAdminController']
-theme = sources['Admin\\ThemeAdminController']
 
 def only_in(needle, owner):
     return needle in sources[owner] and all(needle not in s for c, s in sources.items() if c != owner)
