@@ -48,6 +48,7 @@ final class Bootstrap
         'core/View.php',
         'core/Router.php',
         'core/Plugins.php',
+        'core/Migrator.php',
         'core/Modlog.php',
         'core/ForumAccess.php',
         'core/Captcha.php',
