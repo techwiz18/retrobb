@@ -117,3 +117,21 @@ _Avoid_: Plugin key, plugin GUID
 A plugin manifest written before manifest IDs, identified by its directory
 name until it is updated.
 _Avoid_: Old plugin, beta plugin
+
+## Lists and pages
+
+**Page**:
+One numbered slice of a listing, such as the second page of a forum's topics.
+_Avoid_: Slice, offset, chunk, screen
+
+**Page count**:
+The number of pages a listing has, never less than one.
+_Avoid_: Total pages, pages
+
+**Pager**:
+The control on a listing that links its pages.
+_Avoid_: Pagination bar, page numbers
+
+**Out-of-range page**:
+A requested page number greater than the page count.
+_Avoid_: Invalid page, overflow page
