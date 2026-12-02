@@ -23,3 +23,7 @@ area painted, text present, a field's value — not the exact serialisation of
 it. Locking a format is a last resort: say why in the test, and keep the
 assertion beside the emitter it mirrors. (Issue #87: a QR test rebuilt the
 matrix from the path text and passed while the code rendered blank.)
+
+A static seam guard is the exception: it scans source text, so its assertion
+names the token it forbids. The scan is the subject, not a serialisation —
+say so in the test, beside the seam it guards.
