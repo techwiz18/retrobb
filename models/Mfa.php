@@ -90,8 +90,10 @@ final class Mfa
      * One page of the AdminCP enrollment overview (ticket #80) and the counts
      * behind each filter. Two statements whatever the board size: the LEFT
      * JOIN is the set form of hasAnyCredential(), never a query per member.
+     * Returns rows, the counts, the normalised filter and the filter's total;
+     * the caller owns the page value (ADR 0004).
      *
-     * @return array{rows: array, counts: array<string,int>, filter: string, page: int, pages: int}
+     * @return array{rows: array, counts: array<string,int>, filter: string, total: int}
      */
     public static function enrollmentOverview(string $filter, int $page, int $perPage = 100): array
     {
@@ -118,8 +120,7 @@ final class Mfa
         $counts['not-enrolled'] = $counts['all'] - $counts['enrolled'];
         $counts['required-missing'] = (int) ($row['required_missing'] ?? 0);
 
-        $pages = max(1, (int) ceil($counts[$filter] / $perPage));
-        $page = max(1, min($page, $pages));
+        $page = max(1, $page);
         $rows = [];
         if ($filter !== 'required-missing' || $required) {
             $where = '';
@@ -147,8 +148,7 @@ final class Mfa
             'rows' => $rows,
             'counts' => $counts,
             'filter' => $filter,
-            'page' => $page,
-            'pages' => $pages,
+            'total' => $counts[$filter],
         ];
     }
 
