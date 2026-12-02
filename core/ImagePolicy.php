@@ -7,7 +7,6 @@ namespace RetroBB\Core;
  * What one image caller accepts (issue #94): storage dir, filename prefix,
  * getimagesize allowlist, removable extensions, caps, and the message set —
  * so the wording stays with the policy and nothing changes for users.
- * avatar() is the only caller in this ticket; logo() follows in #95.
  */
 final class ImagePolicy
 {
@@ -46,6 +45,32 @@ final class ImagePolicy
                 'type' => 'Only JPG, PNG and GIF uploads are accepted.',
                 'storage' => 'Avatar storage is unavailable — tell the site owner.',
                 'store' => 'Could not store that file — try again.',
+                'shrink' => 'That image is %1$d×%2$d — max is %3$d×%4$dpx. Please shrink it and try again.',
+                'huge' => 'That image is too large to process.',
+                'read' => 'Could not read that image.',
+                'process' => 'Could not process that image.',
+            ],
+        );
+    }
+
+    /** Logo uploads: JPEG/PNG/WebP, 600×150 caps, logo_ names, avatar byte cap (#95). */
+    public static function logo(): self
+    {
+        $bytes = (int) \avatar_limits()['bytes'];
+        return new self(
+            dirname(__DIR__) . '/public/logos',
+            'logo_',
+            [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'],
+            ['png', 'jpg', 'jpeg', 'webp'],
+            (int) Theme::LOGO_MAX_W,
+            (int) Theme::LOGO_MAX_H,
+            $bytes,
+            [
+                'byte' => 'That logo is over the %d KB limit — shrink it and try again.',
+                'byte_resized' => 'That logo is over the %d KB limit after resizing — shrink it and try again.',
+                'type' => 'Only PNG, JPEG or WebP logos are accepted — SVG and animated formats are not.',
+                'storage' => 'Logo storage is unavailable — tell the site owner.',
+                'store' => 'Could not store that logo — try again.',
                 'shrink' => 'That image is %1$d×%2$d — max is %3$d×%4$dpx. Please shrink it and try again.',
                 'huge' => 'That image is too large to process.',
                 'read' => 'Could not read that image.',

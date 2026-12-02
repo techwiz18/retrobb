@@ -26,6 +26,10 @@ storage/mail.log
 public/avatars/*
 !public/avatars/.gitkeep
 !public/avatars/.htaccess
+# User logo uploads (hashed names; ship the dir and guards, never uploads).
+public/logos/*
+!public/logos/.gitkeep
+!public/logos/.htaccess
 # Built release zips (regenerate with scripts/package-release.sh).
 dist/
 # Local config (copy config.example.php to config.php and adjust).

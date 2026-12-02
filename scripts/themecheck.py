@@ -1,4 +1,4 @@
-import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
+import os, re, struct, subprocess, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
 
@@ -79,12 +79,13 @@ def multipart_post(adm, path, fields, files):
         headers={'Content-Type': 'multipart/form-data; boundary=' + B})
     return adm.open(req).read().decode()
 
-def make_png(w, h):
+def make_png(w, h, alpha=False):
     def chunk(t, d):
         c = struct.pack('>I', len(d)) + t + d
         return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
-    ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
-    idat = zlib.compress((b'\x00' + b'\x66\x77\x88' * w) * h)
+    ihdr = struct.pack('>IIBBBBB', w, h, 8, 6 if alpha else 2, 0, 0, 0)
+    px = b'\x66\x77\x88\x00' if alpha else b'\x66\x77\x88'
+    idat = zlib.compress((b'\x00' + px * w) * h)
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', idat) + chunk(b'IEND', b'')
 
 home0 = op.open(base + '/').read().decode()
@@ -192,6 +193,62 @@ if gd:
 else:
     check('oversized logo rejected when resize unavailable',
           'max is 600×150' in big_r and '/logos/' not in home)
+
+# A resized transparent PNG keeps its alpha channel (issue #95): the shared
+# module applies PNG alpha when downscaling, and the observable property is
+# the stored file's IHDR colour type (byte 25), not its exact bytes. The test
+# board container mounts the repo at /app, so the stored file is read straight
+# from public/logos on this host.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def stored_logo(pattern):
+    home = op.open(base + '/').read().decode()
+    m = re.search(pattern, home)
+    return m.group(1) if m else None
+
+if gd:
+    multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                   {'logo_file': ('big-alpha.png', make_png(700, 300, alpha=True), 'image/png')})
+    name = stored_logo(r'/logos/(logo_[A-Za-z0-9_-]+\.png)')
+    check('transparent logo uploaded and rendered', name is not None)
+    if name:
+        with open(os.path.join(ROOT, 'public', 'logos', name), 'rb') as fh:
+            head = fh.read(26)
+        check('resized transparent PNG keeps its alpha channel (colour type 6)',
+              head[12:16] == b'IHDR' and head[25] == 6, head.hex())
+        gi = subprocess.run(['git', '-C', ROOT, 'check-ignore', '-q', 'public/logos/' + name])
+        check('stored logos are git-ignored', gi.returncode == 0)
+
+# Same property for WebP, when this GD can resize webp: the fixture is built
+# with the image's own GD (a lossless VP8L-by-hand is not worth it), the
+# upload goes through the real theme form, and the stored pixel's alpha is
+# read back with GD (127 = fully transparent).
+if gd and have[6] and have[7]:
+    wp = subprocess.run(
+        ['docker', 'run', '--rm', 'retrobb-php', 'php', '-r',
+         '$im = imagecreatetruecolor(700, 300); imagealphablending($im, false); '
+         'imagesavealpha($im, true); '
+         'imagefill($im, 0, 0, (int) imagecolorallocatealpha($im, 255, 0, 0, 127)); '
+         'imagewebp($im, null, 85);'],
+        capture_output=True)
+    check('webp fixture built with alpha', wp.returncode == 0 and len(wp.stdout) > 32,
+          wp.stderr.decode()[:80])
+    if wp.returncode == 0 and len(wp.stdout) > 32:
+        multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                       {'logo_file': ('big-alpha.webp', wp.stdout, 'image/webp')})
+        wname = stored_logo(r'/logos/(logo_[A-Za-z0-9_-]+\.webp)')
+        check('transparent webp logo uploaded and rendered', wname is not None)
+        if wname:
+            alpha = subprocess.run(
+                ['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', 'retrobb-php', 'php', '-r',
+                 '$im = imagecreatefromwebp("/app/public/logos/' + wname + '"); '
+                 'imagealphablending($im, false); '
+                 '$c = imagecolorat($im, 0, 0); '
+                 'echo $c === false ? "err" : (string) (($c >> 24) & 0x7f);'],
+                capture_output=True)
+            check('resized transparent webp keeps its alpha',
+                  alpha.returncode == 0 and alpha.stdout.strip() == b'127',
+                  alpha.stdout.decode()[:40] + alpha.stderr.decode()[:80])
 
 # Valid raster upload renders in the masthead.
 multipart_post(adm, '/admin/theme/save',
