@@ -49,16 +49,14 @@ class Notification
     }
 
     /** @return array{items: array, total: int} */
-    public static function list(int $userId, int $page = 1, int $perPage = 25, ?array $visibleForumIds = null): array
+    public static function list(int $userId, int $page = 1, int $perPage = 25, ?string $visibleSql = null): array
     {
         $pdo = Db::pdo();
         // A row that points at a forum the viewer may not view is invisible,
         // like the topic itself (issue #64). topic_id=0 is not a topic.
         $filter = '';
-        if ($visibleForumIds !== null) {
-            $in = implode(',', array_map('intval', $visibleForumIds));
-            $filter = ' AND (n.topic_id=0 OR t.id IS NULL'
-                . ($in === '' ? '' : ' OR t.forum_id IN (' . $in . ')') . ')';
+        if ($visibleSql !== null) {
+            $filter = ' AND (n.topic_id=0 OR t.id IS NULL OR ' . $visibleSql . ')';
         }
         $cnt = $pdo->prepare('SELECT COUNT(*) c FROM notifications n LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=?' . $filter);
         $cnt->execute([$userId]);

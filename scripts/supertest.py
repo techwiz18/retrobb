@@ -481,9 +481,96 @@ try:
             "VALUES (%d, 1, 'reply', %d, %d, NOW())" % (member_id, tid, fpid))
         alerts, _ = get(member, '/alerts')
         check('alert hides the title of a topic in a hidden forum', title not in alerts)
+
+    # --- #99: report queue and the legacy redirect ------------------------
+    reason = rf + ' queue reason'
+    sql("INSERT INTO reports (post_id, topic_id, reporter_id, reason, status, created_at) "
+        "VALUES (%d, %d, %d, '%s', 'open', NOW())" % (fpid, tid, member_id, reason))
+    rep_id = int(sql("SELECT id FROM reports WHERE post_id=%d AND reporter_id=%d AND reason='%s'"
+                     % (fpid, member_id, reason)) or 0)
+    admin_id = int(sql("SELECT id FROM users WHERE username='admin'") or 0)
+    warn_before = int(sql("SELECT COUNT(*) FROM warnings WHERE user_id=%d" % admin_id) or 0)
+
+    # A viewer who may view the forum still gets the report (no empty-queue fib).
+    q, _ = get(super_s, '/mod/reports')
+    check('queue shows a report the viewer may view', title in q and reason in q)
+
+    # Deny the moderator and administrator groups too: no staff bypass.
+    post(super_s, '/admin/forum/%d/permissions' % cfor,
+         '/admin/forum/%d/permissions' % cfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0',
+          'perm_mod_view': '0', 'perm_admin_view': '0'})
+    check('staff groups are denied view on the fixture forum',
+          sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='mod'" % cfor) == '0'
+          and sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='admin'" % cfor) == '0')
+
+    def queue_shows_no_trace(op, who):
+        page, code = get(op, '/mod/reports')
+        check('%s queue omits a hidden report title' % who,
+              code == 200 and title not in page and reason not in page and ('>#%d</b>' % rep_id) not in page, code)
+        total = re.search(r'Mod queue — (\d+) open report', page)
+        badge = re.search(r'Mod queue \((\d+)\)', page)
+        rows = page.count('class="recent-row"')
+        total = int(total.group(1)) if total else -1
+        check('%s queue count matches the rows shown' % who,
+              total == min(rows, 25), (total, rows))
+        check('%s queue badge matches its count' % who,
+              (badge.group(1) if badge else '0') == str(total), (badge and badge.group(1), total))
+        dash, _ = get(op, '/mod')
+        dcount = re.search(r'Mod queue \((\d+) open\)', dash)
+        check('%s ModCP queue card matches the queue count' % who,
+              (dcount.group(1) if dcount else '0') == str(total), (dcount and dcount.group(1), total))
+
+    def locked_actions_refuse(op, who, token):
+        for path in ('/mod/report/%d/resolve' % rep_id, '/mod/report/%d/warn' % rep_id):
+            _, code = get(op, path)
+            check('%s %s is 404 for a hidden report' % (who, path.rsplit('/')[-1]), code == 404, code)
+        for path, fields in (
+            ('/mod/report/%d/handle' % rep_id, {'status': 'dismissed'}),
+            ('/mod/report/%d/delete-post' % rep_id, {}),
+            ('/mod/report/%d/warn-author' % rep_id, {'reason': rf + ' do not warn'}),
+        ):
+            _, code = post_with_token(op, path, fields, token)
+            check('%s %s is 404 for a hidden report' % (who, path.rsplit('/')[-1]), code == 404, code)
+        check('%s refused actions left the report open' % who,
+              sql("SELECT CONCAT(status,'-',IFNULL(handled_by,'x')) FROM reports WHERE id=%d" % rep_id) == 'open-x')
+        check('%s refused actions left the post visible' % who,
+              sql("SELECT deleted FROM posts WHERE id=%d" % fpid) == '0')
+        check('%s refused actions warned nobody' % who,
+              int(sql("SELECT COUNT(*) FROM warnings WHERE user_id=%d" % admin_id) or 0) == warn_before)
+
+    queue_shows_no_trace(mod2, 'moderator denied view')
+    locked_actions_refuse(mod2, 'moderator denied view', csrf(get(mod2, '/mod/reports')[0]))
+    queue_shows_no_trace(super_s, 'admin denied view')
+    locked_actions_refuse(super_s, 'admin denied view', csrf(get(super_s, '/mod/reports')[0]))
+
+    # `/viewtopic.php?t=` must not redirect a hidden topic to a URL with its title.
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    def raw_get(op, path):
+        cj = next((h.cookiejar for h in op.handlers
+                   if isinstance(h, urllib.request.HTTPCookieProcessor)), None)
+        o = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPCookieProcessor(cj))
+        try:
+            r = o.open(base + path)
+            return r.status, r.headers.get('Location', '')
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get('Location', '')
+
+    code, loc = raw_get(mod2, '/viewtopic.php?t=%d' % tid)
+    check('legacy topic link 404s for a hidden topic', code == 404, code)
+    check('legacy topic link leaks no title in its redirect', title not in loc, loc)
+    vid = int(sql("SELECT id FROM topics WHERE deleted=0 AND forum_id NOT IN (%d,%d) ORDER BY id LIMIT 1"
+                  % (pfor, cfor)) or 0)
+    vcode, vloc = raw_get(mod2, '/viewtopic.php?t=%d' % vid)
+    check('legacy topic link still 301s a visible topic', vcode == 301 and '/topic/' in vloc,
+          (vcode, vloc))
 finally:
     if tid > 0:
         sql("DELETE FROM notifications WHERE topic_id=%d AND user_id=%d" % (tid, member_id))
+        sql("DELETE FROM warnings WHERE topic_id=%d" % tid)
     if fpid > 0:
         sql("DELETE FROM post_reactions WHERE post_id=%d" % fpid)
         sql("DELETE FROM reports WHERE post_id=%d" % fpid)

@@ -52,7 +52,7 @@ class ReportController
     {
         Guard::requireModerator();
         $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Report::openList($page);
+        $data = Report::openList(Auth::user(), $page);
         $pages = max(1, (int) ceil($data['total'] / 25));
         View::render('report/queue', [
             'reports' => $data['reports'], 'total' => $data['total'],
@@ -133,9 +133,20 @@ class ReportController
         }
     }
 
+    /** 404 when the report's topic sits in a forum the viewer may not view
+        (ADR 0003). Runs before any report content is read or written. */
+    private function requireVisibleReport(int $id): void
+    {
+        $forumId = Report::topicForumId($id);
+        if ($forumId > 0) {
+            ForumAccess::requireView(Auth::user(), $forumId, '/mod/report/' . $id);
+        }
+    }
+
     public function handle(int $id): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
         $status = ($_POST['status'] ?? '') === 'resolved' ? 'resolved' : 'dismissed';
         $note = mb_substr(trim((string) ($_POST['note'] ?? '')), 0, 500);
@@ -158,6 +169,7 @@ class ReportController
     public function resolveForm(int $id, ?string $error = null): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         $rep = Report::find($id);
         if (!$rep || $rep['status'] !== 'open') {
             $this->queueReturn();
@@ -175,6 +187,7 @@ class ReportController
     public function deletePost(int $id): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
         // Redirect target escapes the closure: redirect() exits, and exiting
         // inside the lock would roll the delete back.
@@ -208,6 +221,7 @@ class ReportController
     public function warnForm(int $id, ?string $error = null): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         $rep = Report::find($id);
         if (!$rep || $rep['status'] !== 'open') {
             $this->queueReturn();
@@ -225,6 +239,7 @@ class ReportController
     public function warnAuthor(int $id): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
         $reason = mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 500);
         if (mb_strlen($reason) < 3) {
