@@ -6,6 +6,7 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
+use RetroBB\Core\Page;
 use RetroBB\Core\Settings;
 use RetroBB\Core\View;
 use RetroBB\Models\Moderation;
@@ -30,15 +31,11 @@ class ModController
     {
         Guard::requireModerator();
         $perPage = 50;
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $pages = max(1, (int) ceil(Moderation::banCount() / $perPage));
-        if ($page > $pages) {
-            $page = $pages;
-        }
+        $page = Page::fromRequest(Moderation::banCount(), $perPage);
+        $page->redirectIfOutOfRange();
         View::render('mod/bans', [
-            'bans' => Moderation::banPage($page, $perPage),
+            'bans' => Moderation::banPage($page->page(), $perPage),
             'page' => $page,
-            'pages' => $pages,
             'pageTitle' => 'ModCP — Bans',
         ]);
     }
