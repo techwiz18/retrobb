@@ -20,6 +20,6 @@
     <?php if ($resume): ?><p class="muted">A rebuild is in progress. Run again to continue where it stopped.</p><?php endif; ?>
   </div>
   <?php /* Future maintenance cards: add one .dash-card section here with its own
-           form + CSRF, and its action to MaintenanceAdminController. The
+           form + CSRF, and its action to the maintenance module. The
            dashboard and nav partial need no change. */ ?>
 </div>

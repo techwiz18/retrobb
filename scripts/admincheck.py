@@ -456,10 +456,9 @@ check('skin allowlist comes from Settings',
       and "'classic', 'midnight', 'silver'" not in source('core/helpers.php')
       and "'classic', 'midnight', 'silver'" not in source('public/index.php'))
 
-# --- AdminCP splits by area (issue #47) ----------------------------------
-# The 28-action class is gone: each area owns one module, the route table
-# resolves to it, and no module grows back into a god class. Behaviour is
-# covered by the page checks above.
+# --- AdminCP splits by area (issues #47, #110) ---------------------------
+# Each area owns one module, the route table resolves to it, and no module
+# grows back into a god class. Behaviour is covered by the page checks above.
 index_src = open(os.path.join(ROOT, 'public', 'index.php')).read()
 routes = {}
 for line in index_src.splitlines():
@@ -483,11 +482,15 @@ EXPECTED = {
     'Admin\\PluginsAdminController': {
         'pluginsPage', 'pluginToggle', 'pluginUninstall',
     },
+    'Admin\\ThemeAdminController': {
+        'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+    },
+    'Admin\\SettingsAdminController': {
+        'settingsPage', 'featuresPage', 'spamPage', 'securityPage',
+        'generateAppKey', 'saveSettings', 'saveFeatures',
+    },
     'Admin\\MaintenanceAdminController': {
-        'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
-        'securityPage', 'generateAppKey', 'saveSettings', 'saveFeatures',
-        'modlogPage', 'repairHtml', 'runMigrate', 'themePage', 'saveTheme',
-        'resetSkin', 'resetAll',
+        'index', 'maintenancePage', 'modlogPage', 'repairHtml', 'runMigrate',
     },
 }
 
@@ -515,11 +518,12 @@ check('shared admin routes stay on their own controllers',
       sorted(set(routes) - set(EXPECTED)))
 
 # Each area's writes stay in its module: a structure change cannot need the
-# users module, and plugin/settings work goes through the settled owners.
+# users module, and plugin/settings/theme work goes through the settled owners.
 struct = sources['Admin\\StructureAdminController']
 users = sources['Admin\\UsersAdminController']
 plugins = sources['Admin\\PluginsAdminController']
-maint = sources['Admin\\MaintenanceAdminController']
+settings = sources['Admin\\SettingsAdminController']
+theme = sources['Admin\\ThemeAdminController']
 
 def only_in(needle, owner):
     return needle in sources[owner] and all(needle not in s for c, s in sources.items() if c != owner)
@@ -538,5 +542,8 @@ check('plugin lifecycle calls go through core Plugins',
       only_in('Plugins::', 'Admin\\PluginsAdminController') and 'Plugins::toggle' in plugins
       and 'Plugins::loadOne' in plugins)
 check('settings writes go through core Settings',
-      only_in('Settings::forPage', 'Admin\\MaintenanceAdminController') and 'Settings::coerce' in maint)
+      only_in('Settings::forPage', 'Admin\\SettingsAdminController')
+      and 'Settings::coerce' in settings)
+check('theme overrides are written only by the theme module',
+      only_in('theme_overrides', 'Admin\\ThemeAdminController'))
 finish()
