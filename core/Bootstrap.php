@@ -172,7 +172,20 @@ final class Bootstrap
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: same-origin');
 
-        self::load($root);
+        // The installer must run what is on disk. `php -S` (cli-server) is not
+        // the true CLI, so opcache.enable_cli does not apply to it; it caches
+        // compiled files, and a wizard served by one warm process would replay
+        // a file uploaded or rewritten mid-install. It runs rarely, so
+        // revalidating its own graph is cheaper than a stale class.
+        if (function_exists('opcache_invalidate')) {
+            foreach (self::FILES as $file) {
+                @opcache_invalidate($root . '/' . $file, true);
+            }
+        }
+
+        foreach (self::FILES as $file) {
+            require_once $root . '/' . $file;
+        }
     }
 
     /**
