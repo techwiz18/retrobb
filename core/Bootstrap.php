@@ -1,0 +1,126 @@
+<?php
+declare(strict_types=1);
+
+namespace RetroBB\Core;
+
+/**
+ * Startup module: the one boot sequence every entry point shares (issue #102).
+ *
+ * Owns only the require graph, display_errors hardening, the baseline
+ * security headers, and the fallback handler. Everything policy-shaped
+ * (sessions, config, plugins, routes) stays in the entry point. The graph is
+ * one explicit ordered list so the installer and CLI modes can reuse it
+ * without tracking a second copy.
+ */
+final class Bootstrap
+{
+    /**
+     * The single ordered require graph, relative to the repo root. Loading
+     * definitions has no side effects, so modes may load classes they never
+     * use. A new file under core, models or controllers goes here, and the
+     * hygiene suite fails naming it when it does not.
+     *
+     * @var list<string>
+     */
+    public const FILES = [
+        'core/Theme.php',
+        'core/Settings.php',
+        'core/helpers.php',
+        'core/Db.php',
+        'core/Slug.php',
+        'core/Hooks.php',
+        'core/Auth.php',
+        'core/Csrf.php',
+        'core/B64.php',
+        'core/Crypto.php',
+        'core/AppKey.php',
+        'core/Guard.php',
+        'core/Passwords.php',
+        'core/Mail.php',
+        'core/BBCode.php',
+        'core/PostBody.php',
+        'core/HtmlRepair.php',
+        'core/Mentions.php',
+        'core/Import/Base.php',
+        'core/Import/Guard.php',
+        'core/Import/Phpbb.php',
+        'core/Import/Smf.php',
+        'core/View.php',
+        'core/Router.php',
+        'core/Plugins.php',
+        'core/Modlog.php',
+        'core/ForumAccess.php',
+        'core/Captcha.php',
+        'core/Totp.php',
+        'core/Qr.php',
+        'core/Cbor.php',
+        'core/WebAuthn.php',
+        'models/User.php',
+        'models/Board.php',
+        'models/Topic.php',
+        'models/Post.php',
+        'models/Report.php',
+        'models/Moderation.php',
+        'models/PasswordReset.php',
+        'models/EmailVerification.php',
+        'models/RememberToken.php',
+        'models/Search.php',
+        'models/TopicRead.php',
+        'models/Notification.php',
+        'models/Reaction.php',
+        'models/Pm.php',
+        'models/Mfa.php',
+        'controllers/HomeController.php',
+        'controllers/ForumController.php',
+        'controllers/TopicController.php',
+        'controllers/ReportController.php',
+        'controllers/ModController.php',
+        'controllers/AuthController.php',
+        'controllers/ProfileController.php',
+        'controllers/MfaController.php',
+        'controllers/Admin/StructureAdminController.php',
+        'controllers/Admin/UsersAdminController.php',
+        'controllers/Admin/PluginsAdminController.php',
+        'controllers/Admin/MaintenanceAdminController.php',
+        'controllers/ImportController.php',
+        'controllers/SitemapController.php',
+        'controllers/SearchController.php',
+        'controllers/AlertController.php',
+        'controllers/ReactionController.php',
+        'controllers/PmController.php',
+    ];
+
+    /** Web mode: load the graph, harden errors, send headers, install the fallback. */
+    public static function web(string $root): void
+    {
+        foreach (self::FILES as $file) {
+            require_once $root . '/' . $file;
+        }
+
+        // Never print fatals to visitors (paths, SQL, versions); the handler
+        // below logs them server-side instead. error_log is untouched, so
+        // docker logs and the PHP error log keep working.
+        @ini_set('display_errors', '0');
+
+        // Last-resort error page: never leak a stack trace to visitors.
+        set_exception_handler(function (\Throwable $e) {
+            error_log('RetroBB fatal: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+            if (!headers_sent()) {
+                http_response_code(500);
+            }
+            try {
+                \RetroBB\Core\View::render('errors/500', ['pageTitle' => 'Error — ' . board_name()]);
+            } catch (\Throwable) {
+                echo '<h1>Something broke.</h1>';
+            }
+            exit;
+        });
+
+        // Baseline security headers (CSP deliberately left to site owners:
+        // external CAPTCHA providers need their own script allowlists).
+        header_remove('X-Powered-By');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: same-origin');
+    }
+}
