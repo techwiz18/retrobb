@@ -24,6 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _php import mask_comments
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -69,8 +70,8 @@ def ours_tables():
 def bootstrap_graph():
     """The single ordered require graph in core/Bootstrap.php."""
     text = open(os.path.join(ROOT, 'core', 'Bootstrap.php'), encoding='utf-8').read()
-    m = re.search(r"FILES\s*=\s*\[(.*?)\];", text, re.S)
-    return set(re.findall(r"'([^']+\.php)'", m.group(1))) if m else set()
+    m = re.search(r"\bconst\s+FILES\s*=\s*\[(.*?)\]\s*;", mask_comments(text), re.S)
+    return {match[2] for match in re.finditer(r"""(['"])([^'"]+\.php)\1""", m[1])} if m else set()
 
 
 def graph_problems():

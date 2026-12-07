@@ -6,11 +6,9 @@ view, no hand-rolled CSRF check, and no bare refusal body. Those four shapes
 are scanned across the PHP that serves the board; the shared module is the one
 allowed home.
 
-Documented exception, one rule wide: core/Bootstrap.php may emit a refusal
-status, because `cli()` refusing a non-CLI request is a mode contract, not a
-request refusal (issue #105). It is exempt from the status rule only, and the
-file is checked to actually hold that refusal, so the exemption cannot turn
-into a hole a controller hides in.
+Documented exception: the single 404 in Bootstrap::cli() enforces the CLI mode
+contract (issue #105). The check requires that call and scans for any other
+refusal status in Bootstrap as usual.
 
 Not in scope: bin/*.php carry no refusal at all — Bootstrap::cli owns it, so
 bincheck asserts the empty-404 behaviour instead — and public/install.php (a
@@ -28,11 +26,17 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _php import mask_comments
 
 ROOT = Path(__file__).resolve().parent.parent
 SEAM = ROOT / 'core' / 'Guard.php'
 BOOTSTRAP = ROOT / 'core' / 'Bootstrap.php'
 ROOTS = ['controllers', 'core', 'plugins']
+
+CLI_REFUSAL = re.compile(
+    r'^[ \t]*public static function cli\s*\(\s*string\s+\$root\s*\)\s*:\s*void\s*\{'
+    r"""\s*if\s*\(\s*PHP_SAPI\s*!==\s*(['"])cli\1\s*\)\s*\{"""
+    r'\s*(?P<status>http_response_code)\s*\(\s*404\s*\)\s*;\s*exit\s*;\s*\}', re.M)
 
 RULES = [
     ('refusal status', re.compile(r'http_response_code\s*\(\s*(?:403|404|419)\b')),
@@ -51,14 +55,21 @@ def sources():
 
 
 violations = []
+cli_refusal = None
 for path in sources():
-    for lineno, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-        for label, pattern in RULES:
-            if path == BOOTSTRAP and label == 'refusal status':
-                continue  # the CLI mode contract; asserted below
-            if pattern.search(line):
-                violations.append('%s:%d [%s] %s' % (
-                    path.relative_to(ROOT), lineno, label, line.strip()))
+    source = path.read_text(encoding='utf-8')
+    lines = source.splitlines()
+    if path == BOOTSTRAP:
+        source = mask_comments(source)
+        cli_refusal = CLI_REFUSAL.search(source)
+    for label, pattern in RULES:
+        for match in pattern.finditer(source):
+            if (path == BOOTSTRAP and label == 'refusal status' and cli_refusal
+                    and match.start() == cli_refusal.start('status')):
+                continue
+            lineno = source.count('\n', 0, match.start()) + 1
+            violations.append('%s:%d [%s] %s' % (
+                path.relative_to(ROOT), lineno, label, lines[lineno - 1].strip()))
 
 check('Guard.php is the only refusal renderer', not violations,
       '\n  ' + '\n  '.join(violations) if violations else '')
@@ -69,7 +80,6 @@ for label, pattern in RULES[:3]:
     check('Guard owns ' + label, bool(pattern.search(seam)))
 
 # The one exemption must keep its refusal, or it is an unused hole.
-check('Bootstrap cli() owns the CLI-refusal status',
-      bool(RULES[0][1].search(BOOTSTRAP.read_text(encoding='utf-8'))))
+check('Bootstrap cli() owns the CLI-refusal status', cli_refusal is not None)
 
 finish()

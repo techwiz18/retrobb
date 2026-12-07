@@ -115,11 +115,9 @@ final class Bootstrap
         // No exception handler: a failed CLI command keeps PHP's own trace.
     }
 
-    /** Web mode: load the graph, harden errors, send headers, install the fallback. */
+    /** Web mode: harden errors, install the fallback, load the graph, send headers. */
     public static function web(string $root): void
     {
-        self::load($root);
-
         // Never print fatals to visitors (paths, SQL, versions); the handler
         // below logs them server-side instead. error_log is untouched, so
         // docker logs and the PHP error log keep working.
@@ -139,6 +137,8 @@ final class Bootstrap
             exit;
         });
 
+        self::load($root);
+
         // Baseline security headers (CSP deliberately left to site owners:
         // external CAPTCHA providers need their own script allowlists).
         header_remove('X-Powered-By');
@@ -150,9 +150,8 @@ final class Bootstrap
     /** Installer mode: harden errors, send headers, install the fallback, load the graph. */
     public static function installer(string $root): void
     {
-        // Harden before the graph: unlike the web fallback (which needs the
-        // view classes being loaded), this page is plain echo, so a fatal
-        // raised while the graph itself loads is still diagnosable.
+        // The installer uses its own plain error page and log, so failures
+        // during graph loading can be diagnosed without the view classes.
         @ini_set('display_errors', '0');
 
         set_exception_handler(function (\Throwable $e) use ($root): void {

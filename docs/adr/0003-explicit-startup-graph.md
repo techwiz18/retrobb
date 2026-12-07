@@ -1,11 +1,17 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3a43a4144b0743a75357286131cf2a7c1bcbc784add3b71be88aff675f15097d -->
+
 # The startup graph is explicit, and web code never includes a CLI script
 
 `core/Bootstrap.php` holds one ordered `FILES` list that every entry point
 loads: the front controller, the installer and the CLI scripts. There is no
 autoloader and no per-mode subset. A new file under `core/`, `models/` or
 `controllers/` goes in that list, and the hygiene suite fails naming it when it
-does not. A mode call (`web()` or `cli()`) is the only boot an entry point
-needs; the rest of its head is its own policy.
+does not. Each entry point boots with one mode call: `Bootstrap::web()`,
+`Bootstrap::installer()` or `Bootstrap::cli()`. The rest of its head is its
+own policy. The installer sets its own fallback before loading the graph,
+so installer error handling belongs in `Bootstrap::installer()`.
 
 The graph is explicit because the alternative, an autoloader, trades a
 greppable list for a rule that is invisible at the call site: a fresh install
@@ -22,12 +28,13 @@ seeder is the one CLI script a trusted caller may include — it calls
 `Bootstrap::cli()` itself, which is safe because a repeated boot is a no-op and
 it still refuses a direct web request.
 
-The guard static check records the single exemption this creates: the startup
-module is the one place besides `core/Guard.php` allowed to emit a refusal
-status, because this is a mode contract rather than a request refusal. The
-exemption is one rule wide and one file wide, and the file must still contain
-that refusal, so a controller that invents one still fails the check.
+The guard static check requires the 404 in the non-CLI branch of
+`Bootstrap::cli()` and exempts only that call from its refusal status rule.
+Other refusal statuses in the startup module still fail the check.
 
 CLI keeps PHP's own uncaught-exception trace: no handler is installed in that
 mode, because an operator debugging a failed command wants the cause, not a
 friendly page.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
