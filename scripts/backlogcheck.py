@@ -63,7 +63,10 @@ try:
     except urllib.error.HTTPError as e:
         loc = e.headers.get('Location', '')
         want = '/members' if pages == 1 else '/members?page=%d' % pages
-        check('members out-of-range page redirects 301', e.code == 301, e.code)
+        check('members out-of-range page redirects 302', e.code == 302, e.code)
+        cache_control = e.headers.get('Cache-Control', '')
+        check('members last-page redirect cannot be stored',
+              'no-store' in cache_control.lower().split(', '), cache_control)
         check('members out-of-range redirects to the last page',
               loc.rstrip('/') == want, loc)
     _, _, last_html = get(admin, '/members?page=%d' % pages)
@@ -142,7 +145,7 @@ try:
             check('forum out-of-range page redirects', False, 'no redirect issued')
         except urllib.error.HTTPError as e:
             loc = e.headers.get('Location', '')
-            check('forum out-of-range page redirects 301', e.code == 301, e.code)
+            check('forum out-of-range page redirects 302', e.code == 302, e.code)
             check('forum out-of-range redirects to last page',
                   loc.rstrip('/').endswith('?page=%d' % pages), loc)
         _, _, last_html = get(admin, loc)
@@ -190,14 +193,14 @@ try:
     code, _, bans2 = get(admin, '/mod/bans?page=2')
     check('ModCP bans page 2 renders 200', code == 200, code)
     check('ModCP bans pager links ?page=N', '?page=2' in get(admin, '/mod/bans')[2])
-    ban_row = sql("SELECT reason FROM bans ORDER BY id DESC LIMIT 1 OFFSET %d" % ((ban_pages - 1) * 50))
-    check('ModCP bans last page renders its rows', bool(ban_row) and ban_row in bans2, ban_row)
+    ban_row = sql("SELECT reason FROM bans ORDER BY id DESC LIMIT 1 OFFSET 50")
+    check('ModCP bans page 2 renders its rows', bool(ban_row) and ban_row in bans2, ban_row)
     try:
         noredir.open(base + '/mod/bans?page=999').read()
         check('ModCP bans out-of-range page redirects', False, 'no redirect issued')
     except urllib.error.HTTPError as e:
         loc = e.headers.get('Location', '')
-        check('ModCP bans out-of-range page redirects 301', e.code == 301, e.code)
+        check('ModCP bans out-of-range page redirects 302', e.code == 302, e.code)
         check('ModCP bans out-of-range redirects to the last page',
               loc.rstrip('/') == '/mod/bans?page=%d' % ban_pages, loc)
 
@@ -228,7 +231,7 @@ try:
             check('%s out-of-range page redirects' % name, False, 'no redirect issued')
         except urllib.error.HTTPError as e:
             loc = e.headers.get('Location', '')
-            check('%s out-of-range page redirects 301' % name, e.code == 301, e.code)
+            check('%s out-of-range page redirects 302' % name, e.code == 302, e.code)
             check("%s out-of-range redirects to that tab's last page" % name,
                   loc.rstrip('/') == '%s?page=%d' % (path, pages), loc)
 
@@ -245,17 +248,16 @@ try:
         check('alerts out-of-range page redirects', False, 'no redirect issued')
     except urllib.error.HTTPError as e:
         loc = e.headers.get('Location', '')
-        check('alerts out-of-range page redirects 301', e.code == 301, e.code)
+        check('alerts out-of-range page redirects 302', e.code == 302, e.code)
         check('alerts out-of-range redirects to the last page',
               loc.rstrip('/') == '/alerts?page=%d' % alert_pages, loc)
     _, _, last_alerts = get(admin, '/alerts?page=%d' % alert_pages)
-    alert_rows = [r for r in sql("SELECT created_at FROM notifications WHERE user_id=%d"
-                                 " ORDER BY id DESC LIMIT 25 OFFSET %d"
-                                 % (ai, (alert_pages - 1) * 25)).splitlines()
-                  if r.startswith('2001-01-01')]
-    check('alerts last page shows its rows', bool(alert_rows), alert_rows)
-    for r in alert_rows:
-        check('alerts last page renders %s' % r, r in last_alerts)
+    alert_rows = sql("SELECT created_at FROM notifications WHERE user_id=%d"
+                     " ORDER BY id DESC LIMIT 25 OFFSET %d"
+                     % (ai, (alert_pages - 1) * 25)).splitlines()
+    rendered_times = re.findall(r'<br><small class="muted">([^<]+)</small>', last_alerts)
+    check('alerts last page shows its rows', bool(alert_rows) and rendered_times == alert_rows,
+          (rendered_times, alert_rows))
 
     # 13. Report queue: pager stays on the queue; out-of-range lands on its last page.
     forum_id = int(sql("SELECT id FROM forums ORDER BY id LIMIT 1") or 0)
@@ -278,7 +280,7 @@ try:
         check('report queue out-of-range page redirects', False, 'no redirect issued')
     except urllib.error.HTTPError as e:
         loc = e.headers.get('Location', '')
-        check('report queue out-of-range page redirects 301', e.code == 301, e.code)
+        check('report queue out-of-range page redirects 302', e.code == 302, e.code)
         check('report queue out-of-range redirects to the last page',
               loc.rstrip('/') == '/mod/reports?page=%d' % rep_pages, loc)
     _, _, last_queue = get(admin, '/mod/reports?page=%d' % rep_pages)
@@ -351,7 +353,7 @@ try:
         except urllib.error.HTTPError as e:
             loc = e.headers.get('Location', '')
             check('topic out-of-range redirects to last page',
-                  e.code == 301 and loc.endswith('?page=3'), '%s -> %s' % (e.code, loc))
+                  e.code == 302 and loc.endswith('?page=3'), '%s -> %s' % (e.code, loc))
         code, _, p114_last = get(admin, t114_url + '?page=999')
         check('topic last page is not blank',
               code == 200 and 'postbit' in p114_last and 'zz114probepost 11 body' in p114_last, code)
@@ -392,7 +394,7 @@ try:
         except urllib.error.HTTPError as e:
             loc = e.headers.get('Location', '')
             check('search past-cap redirects to capped last page',
-                  e.code == 301 and loc.endswith('page=%d' % last114)
+                  e.code == 302 and loc.endswith('page=%d' % last114)
                   and ('q=%s' % q114) in loc, '%s -> %s' % (e.code, loc))
         code, _, s114_last = get(admin, '/search?q=%s&page=9999' % q114)
         check('search capped last page is not blank', code == 200 and 'recent-row' in s114_last, code)

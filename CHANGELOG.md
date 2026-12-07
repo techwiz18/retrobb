@@ -4,24 +4,24 @@
 ### Changed
 - Every list now pages through one `?page=N` address and the one shared pager:
   a `/topic/…/page-N` link redirects 301 to the query form, and an
-  out-of-range page redirects to the last page instead of rendering a blank
-  list (issue #117, ADR 0004). The mod log takes `page` like every other list,
-  so the old `modpage` parameter is gone.
+  out-of-range page redirects 302 to the last page without being cached instead
+  of rendering a blank list (issue #117, ADR 0004). The mod log takes `page`
+  like every other list, so the old `modpage` parameter is gone.
 - The AdminCP ban list, the mod log and the MFA enrollment overview page
   through one shared page value: an out-of-range `?page=` request now
-  redirects 301 to the last page instead of rendering a blank list, and each
+  redirects 302 to the last page instead of rendering a blank list, and each
   renders through the shared pager (issue #116, ADR 0004). The mod log pages
   with `?page=N` like every other list; an old `?modpage=N` address renders
   page one and is no longer read or linked. The MFA overview keeps its
   enrollment filter on page links, and its model returns rows, counts, the
   normalised filter and the filter's total instead of a page and page count.
 - The forum topic list pages through one shared page value: an out-of-range
-  `?page=` request now redirects 301 to the last page instead of rendering a
+  `?page=` request now redirects 302 to the last page instead of rendering a
   blank list, and the pager links `?page=N` with page one as the bare forum
-  address (issue #113, ADR 0004). Every other list keeps its current pager.
+  address (issue #113, ADR 0004).
 - The members list, the ModCP ban list, private messages (inbox, sent, trash),
   alerts and the report queue use the same page value and pager: an
-  out-of-range `?page=` request redirects 301 to the last page, and the
+  out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 
 ### Fixed

@@ -16,7 +16,8 @@ no meaningful external link corpus, so the readability of the path form does
 not outweigh one address form that every list and every pager can build.
 
 An out-of-range page — a requested number greater than the page count — gets a
-301 to the last page. The alternatives were a 404 and an empty list. A 404 is
+302 to the last page with `Cache-Control: no-store`. The target can change as
+rows are added or removed. The alternatives were a 404 and an empty list. A 404 is
 defensible for a resource that does not exist, but a paged list's later pages
 appear and disappear as rows are added and removed, so a bookmarked page 4
 becomes a dead end through nobody's mistake. The three lists that already

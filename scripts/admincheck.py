@@ -543,7 +543,7 @@ check('settings writes go through core Settings',
 # --- admin lists adopt the page value (issue #116, ADR 0004) --------------
 # Page truth comes from the DB at test time (issue #9); fixtures are removed
 # in finally blocks so the suite stays order-independent. A no-redirect
-# opener shares the admin session's cookie jar so 301 targets are visible.
+# opener shares the admin session's cookie jar so redirect targets are visible.
 class NoRedir(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, hdrs, newurl):
         return None
@@ -563,9 +563,13 @@ def redirect_target(op, path):
         return e.code, e.headers.get('Location', '')
 
 def on_last_page(loc, pages, tail):
+    target = urllib.parse.urlsplit(loc)
+    query = urllib.parse.parse_qs(target.query, keep_blank_values=True)
+    if not target.path.endswith(tail):
+        return False
     if pages > 1:
-        return loc.rstrip('/').endswith('?page=%d' % pages)
-    return loc.endswith(tail) and 'page=' not in loc
+        return query.get('page') == [str(pages)]
+    return 'page' not in query
 
 MARK = 'zz116 admin paging probe'
 db_sql("DELETE FROM modlog WHERE action='%s'" % MARK)
@@ -576,8 +580,8 @@ try:
     total = int(db_sql("SELECT COUNT(*) FROM modlog") or 0)
     pages = (total + 49) // 50
     code, loc = redirect_target(noredir, '/admin/modlog?page=999')
-    check('modlog out-of-range page redirects 301 to the last page',
-          code == 301 and on_last_page(loc, pages, '/admin/modlog'), (code, loc, pages))
+    check('modlog out-of-range page redirects 302 to the last page',
+          code == 302 and on_last_page(loc, pages, '/admin/modlog'), (code, loc, pages))
     _, _, last_html = get(op, loc)
     check('modlog last page renders rows', 'recent-row' in last_html)
     check('modlog uses the shared pager markup', '<div class="pagination">Pages:' in last_html)
@@ -591,10 +595,10 @@ finally:
     db_sql("DELETE FROM modlog WHERE action='%s'" % MARK)
 
 bans_total = int(db_sql("SELECT COUNT(*) FROM bans") or 0)
-bans_pages = (bans_total + 49) // 50
+bans_pages = max(1, (bans_total + 49) // 50)
 code, loc = redirect_target(noredir, '/admin/bans?page=999')
-check('admin ban list out-of-range page redirects 301 to the last page',
-      code == 301 and on_last_page(loc, bans_pages, '/admin/bans'), (code, loc, bans_pages))
+check('admin ban list out-of-range page redirects 302 to the last page',
+      code == 302 and on_last_page(loc, bans_pages, '/admin/bans'), (code, loc, bans_pages))
 _, _, bans_html = get(op, loc)
 check('admin ban list last page still lists bans', 'recent-row' in bans_html or 'No bans on record.' in bans_html)
 
@@ -605,16 +609,22 @@ try:
     enrolled = int(db_sql("SELECT COUNT(DISTINCT user_id) FROM mfa_credentials") or 0)
     mfa_pages = (enrolled + 99) // 100
     code, loc = redirect_target(noredir, '/admin/security?filter=enrolled&page=999')
-    check('filtered mfa out-of-range page redirects 301', code == 301, (code, loc))
-    check('mfa redirect keeps the enrollment filter', 'filter=enrolled' in loc, loc)
+    check('filtered mfa out-of-range page redirects 302', code == 302, (code, loc))
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(loc).query)
+    check('mfa redirect keeps the enrollment filter', query.get('filter') == ['enrolled'], loc)
     check('mfa redirect lands on that filter last page',
-          on_last_page(loc, mfa_pages, '/admin/security?filter=enrolled'), (loc, mfa_pages))
+          on_last_page(loc, mfa_pages, '/admin/security'), (loc, mfa_pages))
     _, _, land = get(op, loc)
     check('mfa landing keeps the filter tab active',
           re.search(r'data-filter="enrolled"[^>]*class="on"', land) is not None)
-    check('mfa filtered landing shows only enrolled rows',
-          land.count('data-user=') == enrolled, (land.count('data-user='), enrolled))
-    check('mfa filtered landing shows the enrolled fixture member', 'dialup_dan' in land)
+    expected_ids = db_sql("SELECT DISTINCT user_id FROM mfa_credentials ORDER BY user_id"
+                          " LIMIT 100 OFFSET %d" % ((mfa_pages - 1) * 100)).splitlines()
+    rows = re.findall(r'<tr data-user="(\d+)"([^>]*)>', land)
+    actual_ids = [user_id for user_id, _ in rows]
+    check('mfa filtered landing shows the last page of enrolled users',
+          actual_ids == expected_ids, (actual_ids, expected_ids))
+    check('mfa filtered landing marks every row enrolled',
+          bool(rows) and all(' data-enrolled="yes"' in attrs for _, attrs in rows))
 finally:
     db_sql("DELETE FROM mfa_credentials WHERE secret_ciphertext='zz116probe'")
 finish()

@@ -88,8 +88,8 @@ final class Mfa
 
     /**
      * One page of the AdminCP enrollment overview (ticket #80) and the counts
-     * behind each filter. Two statements whatever the board size: the LEFT
-     * JOIN is the set form of hasAnyCredential(), never a query per member.
+     * behind each filter. At most two statements: the LEFT JOIN is the
+     * set form of hasAnyCredential(), never a query per member.
      * Returns rows, the counts, the normalised filter and the filter's total;
      * the caller owns the page value (ADR 0004).
      *
@@ -121,8 +121,10 @@ final class Mfa
         $counts['required-missing'] = (int) ($row['required_missing'] ?? 0);
 
         $page = max(1, $page);
+        $total = $counts[$filter];
+        $offset = ($page - 1) * $perPage;
         $rows = [];
-        if ($filter !== 'required-missing' || $required) {
+        if ($offset < max(1, $total) && ($filter !== 'required-missing' || $required)) {
             $where = '';
             $having = '';
             if ($filter === 'required-missing') {
@@ -140,7 +142,7 @@ final class Mfa
                 . $where
                 . ' GROUP BY u.id, u.username, u.user_group'
                 . $having
-                . ' ORDER BY u.id ASC LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage)
+                . ' ORDER BY u.id ASC LIMIT ' . $perPage . ' OFFSET ' . $offset
             )->fetchAll();
         }
 
@@ -148,7 +150,7 @@ final class Mfa
             'rows' => $rows,
             'counts' => $counts,
             'filter' => $filter,
-            'total' => $counts[$filter],
+            'total' => $total,
         ];
     }
 

@@ -74,11 +74,12 @@ final class Page
         return $this->total;
     }
 
-    /** 301 to the last page's address when the request is past the end. */
+    /** Temporarily redirect to the last page when the request is past the end. */
     public function redirectIfOutOfRange(): void
     {
         if ($this->requested > $this->pageCount) {
-            \redirect($this->urlFor($this->pageCount()), 301);
+            header('Cache-Control: no-store');
+            \redirect($this->urlFor($this->pageCount()), 302);
         }
     }
 
