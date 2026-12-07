@@ -16,7 +16,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   residual risk) and `docs/security/route-matrix.md` (every route; a new route
   adds a row, a new POST adds an `authzcheck` probe).
 - **AdminCP layout guard:** `scripts/admincheck.py` enforces one module per
-  area, the exact route-to-action map and settings/theme write ownership.
+  area and the exact route-to-action map. It checks controller source for
+  `Settings::forPage` usage and recognized `theme_overrides` upsert patterns;
+  these checks do not verify what actually persists.
 
 ## Running commands
 

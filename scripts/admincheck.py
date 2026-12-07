@@ -461,19 +461,22 @@ check('skin allowlist comes from Settings',
 # grows back into a god class. Behaviour is covered by the page checks above.
 index_src = open(os.path.join(ROOT, 'public', 'index.php')).read()
 routes = {}
+targets = {}
 duplicates = []
 for line in index_src.splitlines():
     m = re.search(r"\$r->(get|post)\('#\^([^#]+)\$#', \[\\RetroBB\\Controllers\\([\w\\]+)::class, '(\w+)'\]", line)
     if not m or '/admin' not in m.group(2):
         continue
     method, pattern, cls, action = m.groups()
-    by_route = routes.setdefault(cls, {})
     key = (method, pattern)
-    if key in by_route and by_route[key] != action:
-        duplicates.append('%s %s: %s / %s' % (method, pattern, by_route[key], action))
+    target = (cls, action)
+    prior = targets.setdefault(key, target)
+    if prior != target:
+        duplicates.append(f'{method} {pattern}: {prior[0]}::{prior[1]} / {cls}::{action}')
+    by_route = routes.setdefault(cls, {})
     by_route[key] = action
 
-check('no AdminCP route pattern resolves to two actions', not duplicates, duplicates)
+check('no AdminCP method and pattern maps to two targets', not duplicates, duplicates)
 
 EXPECTED = {
     'Admin\\StructureAdminController': {
@@ -552,8 +555,7 @@ check('shared admin routes stay on their own controllers',
       set(routes) - set(EXPECTED) <= {'ImportController', 'ReportController'},
       sorted(set(routes) - set(EXPECTED)))
 
-# Each area's writes stay in its module: a structure change cannot need the
-# users module, and plugin/settings/theme work goes through the settled owners.
+# Check the source conventions that keep each area's work in its own module.
 struct = sources['Admin\\StructureAdminController']
 users = sources['Admin\\UsersAdminController']
 plugins = sources['Admin\\PluginsAdminController']
@@ -575,19 +577,28 @@ check('user tier writes live only in the users module',
 check('plugin lifecycle calls go through core Plugins',
       only_in('Plugins::', 'Admin\\PluginsAdminController') and 'Plugins::toggle' in plugins
       and 'Plugins::loadOne' in plugins)
-check('settings writes go through core Settings',
+check('settings controller uses the core Settings registry',
       only_in('Settings::forPage', 'Admin\\SettingsAdminController')
       and 'Settings::coerce' in settings)
-# Theme overrides are written by the theme controller and nowhere else under
-# controllers/. Core Theme/Settings own the key's definition, so they are out.
+# Look for a literal theme key bound to a prepared settings insert/upsert.
+# Reads and coercion can mention the key without writing it.
+def has_theme_upsert(src):
+    statements = re.findall(
+        r"""(\$\w+)\s*=\s*[^;]*?->\s*prepare\s*\(\s*['"]\s*INSERT\s+INTO\s+(?:settings|`settings`)(?=\s|\()""",
+        src, re.IGNORECASE)
+    return any(re.search(
+        rf"""(?<!\w){re.escape(stmt)}\s*->\s*execute\s*\(\s*\[\s*(['"])theme_overrides\1\s*,""",
+        src) for stmt in set(statements))
+
+
 controller_sources = {}
 for dirpath, _, names in os.walk(os.path.join(ROOT, 'controllers')):
     for name in sorted(names):
         if name.endswith('.php'):
             path = os.path.join(dirpath, name)
             controller_sources[os.path.relpath(path, ROOT)] = open(path).read()
-theme_owners = sorted(p for p, src in controller_sources.items() if 'theme_overrides' in src)
-check('theme overrides are written only by the theme controller',
+theme_owners = sorted(p for p, src in controller_sources.items() if has_theme_upsert(src))
+check('theme override upsert pattern appears only in the theme controller',
       theme_owners == [os.path.join('controllers', 'Admin', 'ThemeAdminController.php')],
       theme_owners)
 finish()
