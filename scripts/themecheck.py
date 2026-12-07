@@ -1,4 +1,4 @@
-import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
+import os, re, struct, subprocess, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
 
@@ -79,12 +79,13 @@ def multipart_post(adm, path, fields, files):
         headers={'Content-Type': 'multipart/form-data; boundary=' + B})
     return adm.open(req).read().decode()
 
-def make_png(w, h):
+def make_png(w, h, alpha=False):
     def chunk(t, d):
         c = struct.pack('>I', len(d)) + t + d
         return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
-    ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
-    idat = zlib.compress((b'\x00' + b'\x66\x77\x88' * w) * h)
+    ihdr = struct.pack('>IIBBBBB', w, h, 8, 6 if alpha else 2, 0, 0, 0)
+    px = b'\x66\x77\x88\x00' if alpha else b'\x66\x77\x88'
+    idat = zlib.compress((b'\x00' + px * w) * h)
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', idat) + chunk(b'IEND', b'')
 
 home0 = op.open(base + '/').read().decode()
@@ -162,12 +163,29 @@ check('SVG logo rejected', 'Only PNG, JPEG or WebP logos are accepted' in svg_r)
 fake_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
                         {'logo_file': ('fake.png', b'definitely not a png', 'image/png')})
 check('fake PNG rejected', 'Only PNG, JPEG or WebP logos are accepted' in fake_r)
+zero_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                       {'logo_file': ('zero.png', make_png(0, 0), 'image/png')})
+check('zero-dimension PNG rejected', 'Could not read that image.' in zero_r)
 home = op.open(base + '/').read().decode()
 check('no logo stored from rejected uploads', '/logos/' not in home)
 
-# Oversized images are rejected when the resize extension is unavailable.
-r = os.popen('docker run --rm retrobb-php php -r \'echo (int) (function_exists("imagecreatetruecolor") && function_exists("imagecreatefrompng"));\'').read().strip()
-gd = r == '1'
+# Oversized images exercise the resize path when the image has GD, and are
+# rejected when it does not (ticket #93 keeps this suite green on GD-less
+# hosts — GD absence stays a note, never a failure).
+# Match avatar_resize_available(); WebP has its own format check below.
+GD_FUNCS = ('imagecreatetruecolor', 'imagecopyresampled',
+            'imagecreatefromjpeg', 'imagecreatefrompng', 'imagecreatefromgif',
+            'imagejpeg', 'imagepng', 'imagegif')
+probe = os.popen('docker run --rm retrobb-php php -r \''
+                 '$b = array_merge([extension_loaded("gd")], array_map("function_exists", array("%s"))); '
+                 'echo implode(" ", array_map("intval", $b)), " ", (int) (bool) array_product($b);\''
+                 % '", "'.join(GD_FUNCS)).read().split()
+reported = len(probe) == len(GD_FUNCS) + 2 and all(b in ('0', '1') for b in probe)
+check('gd probe ran and reported the extension and every function', reported,
+      ' '.join(probe)[:120])
+gd = reported and all(b == '1' for b in probe[:-1])
+check('gd probe agrees with itself', reported and (probe[-1] == '1') == gd,
+      ' '.join(probe)[:120])
 big_r = multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
                        {'logo_file': ('big.png', make_png(601, 151), 'image/png')})
 home = op.open(base + '/').read().decode()
@@ -176,6 +194,71 @@ if gd:
 else:
     check('oversized logo rejected when resize unavailable',
           'max is 600×150' in big_r and '/logos/' not in home)
+
+# A resized transparent PNG keeps every pixel fully transparent (issue #95).
+# Read back the stored file with GD (127 = fully transparent).
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def stored_logo(pattern):
+    home = op.open(base + '/').read().decode()
+    m = re.search(pattern, home)
+    return m.group(1) if m else None
+
+if gd:
+    multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                   {'logo_file': ('big-alpha.png', make_png(700, 300, alpha=True), 'image/png')})
+    name = stored_logo(r'/logos/(logo_[A-Za-z0-9_-]+\.png)')
+    check('transparent logo uploaded and rendered', name is not None)
+    if name:
+        alpha = subprocess.run(
+            ['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', 'retrobb-php', 'php', '-r',
+             '$im = imagecreatefrompng($argv[1]); '
+             'if ($im === false) { fwrite(STDERR, "Could not decode stored PNG"); exit(1); } '
+             '$w = imagesx($im); $h = imagesy($im); '
+             'for ($y = 0; $y < $h; $y++) { for ($x = 0; $x < $w; $x++) { '
+             '$c = imagecolorsforindex($im, imagecolorat($im, $x, $y)); '
+             'if ($c["alpha"] !== 127) { '
+             'fwrite(STDERR, "Pixel ($x, $y) has alpha " . $c["alpha"]); exit(1); } } }',
+             '/app/public/logos/' + name],
+            capture_output=True)
+        check('every pixel in the resized PNG is fully transparent',
+              alpha.returncode == 0, alpha.stderr.decode(errors='replace')[:120])
+        gi = subprocess.run(['git', '-C', ROOT, 'check-ignore', '-q', 'public/logos/' + name])
+        check('stored logos are git-ignored', gi.returncode == 0)
+
+# For WebP, when this GD can resize webp: the fixture is built
+# with the image's own GD (a lossless VP8L-by-hand is not worth it), the
+# upload goes through the real theme form, and the stored pixel's alpha is
+# read back with GD (127 = fully transparent).
+webp = gd and os.popen('docker run --rm retrobb-php php -r \''
+                       'echo (int) (function_exists("imagecreatefromwebp") && function_exists("imagewebp"));\''
+                       ).read().strip() == '1'
+if webp:
+    wp = subprocess.run(
+        ['docker', 'run', '--rm', 'retrobb-php', 'php', '-r',
+         '$im = imagecreatetruecolor(700, 300); imagealphablending($im, false); '
+         'imagesavealpha($im, true); '
+         'imagefill($im, 0, 0, (int) imagecolorallocatealpha($im, 255, 0, 0, 127)); '
+         'imagewebp($im, null, 85);'],
+        capture_output=True)
+    check('webp fixture built with alpha', wp.returncode == 0 and len(wp.stdout) > 32,
+          wp.stderr.decode()[:80])
+    if wp.returncode == 0 and len(wp.stdout) > 32:
+        multipart_post(adm, '/admin/theme/save', {'skin': 'classic', 'mode': 'light'},
+                       {'logo_file': ('big-alpha.webp', wp.stdout, 'image/webp')})
+        wname = stored_logo(r'/logos/(logo_[A-Za-z0-9_-]+\.webp)')
+        check('transparent webp logo uploaded and rendered', wname is not None)
+        if wname:
+            alpha = subprocess.run(
+                ['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', 'retrobb-php', 'php', '-r',
+                 '$im = imagecreatefromwebp("/app/public/logos/' + wname + '"); '
+                 'imagealphablending($im, false); '
+                 '$c = imagecolorat($im, 0, 0); '
+                 'echo $c === false ? "err" : (string) (($c >> 24) & 0x7f);'],
+                capture_output=True)
+            check('resized transparent webp keeps its alpha',
+                  alpha.returncode == 0 and alpha.stdout.strip() == b'127',
+                  alpha.stdout.decode()[:40] + alpha.stderr.decode()[:80])
 
 # Valid raster upload renders in the masthead.
 multipart_post(adm, '/admin/theme/save',

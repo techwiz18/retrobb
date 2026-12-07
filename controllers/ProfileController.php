@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace RetroBB\Controllers;
 
 use RetroBB\Core\Guard;
+use RetroBB\Core\ImagePolicy;
+use RetroBB\Core\ImageStore;
 use RetroBB\Core\Page;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -213,7 +215,7 @@ class ProfileController
             return 'Linked avatars are disabled.';
         }
         if ($kind !== 'upload' && $kind !== 'link') {
-            self::dropAvatarFile((string) ($user['avatar_file'] ?? ''));
+            ImageStore::remove(ImagePolicy::avatar($id), (string) ($user['avatar_file'] ?? ''));
             User::updateAvatar($id, 'none', '', '');
             return null;
         }
@@ -222,7 +224,7 @@ class ProfileController
             if (!avatar_link_ok($url)) {
                 return 'Give a direct https link ending in .jpg, .png, .gif, .webp or .avif.';
             }
-            self::dropAvatarFile((string) ($user['avatar_file'] ?? ''));
+            ImageStore::remove(ImagePolicy::avatar($id), (string) ($user['avatar_file'] ?? ''));
             User::updateAvatar($id, 'link', $url, '');
             return null;
         }
@@ -231,110 +233,12 @@ class ProfileController
         if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             return 'Choose an image file to upload.';
         }
-        $limits = avatar_limits();
-        if ((int) ($f['size'] ?? 0) > $limits['bytes']) {
-            return 'That file is over the ' . (int) round($limits['bytes'] / 1024) . ' KB limit.';
+        $res = ImageStore::stage($f, ImagePolicy::avatar($id));
+        if (!$res->ok) {
+            return (string) $res->message;
         }
-        $info = @getimagesize((string) ($f['tmp_name'] ?? ''));
-        $map = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif'];
-        if ($info === false || !isset($map[$info[2]])) {
-            return 'Only JPG, PNG and GIF uploads are accepted.';
-        }
-        $dir = dirname(__DIR__) . '/public/avatars';
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-            return 'Avatar storage is unavailable — tell the site owner.';
-        }
-        try {
-            $name = 'u' . $id . '_' . bin2hex(random_bytes(8)) . '.' . $map[$info[2]];
-        } catch (\Throwable) {
-            return 'Could not store that file — try again.';
-        }
-        $err = self::storeAvatarFile($f, $info, $map[$info[2]], $limits, $dir . '/' . $name);
-        if ($err !== null) {
-            return $err;
-        }
-        self::dropAvatarFile((string) ($user['avatar_file'] ?? ''));
-        User::updateAvatar($id, 'upload', '', $name);
+        ImageStore::remove(ImagePolicy::avatar($id), (string) ($user['avatar_file'] ?? ''));
+        User::updateAvatar($id, 'upload', '', $res->name);
         return null;
-    }
-
-    /**
-     * Move (or downscale) an upload into place. Returns an error or null.
-     * Oversized images are resized when GD exists, rejected otherwise.
-     * Animated GIFs collapse to their first frame on resize.
-     */
-    private static function storeAvatarFile(array $f, array $info, string $ext, array $limits, string $dest): ?string
-    {
-        [$w, $h] = [(int) $info[0], (int) $info[1]];
-        $tmp = (string) ($f['tmp_name'] ?? '');
-        if ($w <= $limits['width'] && $h <= $limits['height']) {
-            if (!@move_uploaded_file($tmp, $dest)) {
-                return 'Could not store that file — try again.';
-            }
-        } else {
-            if (!avatar_resize_available()) {
-                return 'That image is ' . $w . '×' . $h . ' — max is ' . $limits['width'] . '×' . $limits['height']
-                    . 'px. Please shrink it and try again.';
-            }
-            if ($w <= 0 || $h <= 0 || $w * $h > 25000000) {
-                return 'That image is too large to process.';
-            }
-            $scale = min($limits['width'] / $w, $limits['height'] / $h);
-            $nw = max(1, (int) floor($w * $scale));
-            $nh = max(1, (int) floor($h * $scale));
-            $src = match ($ext) {
-                'jpg' => @imagecreatefromjpeg($tmp),
-                'png' => @imagecreatefrompng($tmp),
-                default => @imagecreatefromgif($tmp),
-            };
-            if ($src === false) {
-                return 'Could not read that image.';
-            }
-            $dst = @imagecreatetruecolor($nw, $nh);
-            if ($dst === false) {
-                imagedestroy($src);
-                return 'Could not process that image.';
-            }
-            if ($ext === 'png') {
-                imagealphablending($dst, false);
-                imagesavealpha($dst, true);
-            } elseif ($ext === 'gif') {
-                $tr = imagecolortransparent($src);
-                if ($tr >= 0) {
-                    $tc = imagecolorsforindex($src, $tr);
-                    $fill = imagecolorallocate($dst, $tc['red'], $tc['green'], $tc['blue']);
-                    imagefill($dst, 0, 0, (int) $fill);
-                    imagecolortransparent($dst, (int) $fill);
-                }
-            }
-            imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
-            $ok = match ($ext) {
-                'jpg' => @imagejpeg($dst, $dest, 85),
-                'png' => @imagepng($dst, $dest, 6),
-                default => @imagegif($dst, $dest),
-            };
-            imagedestroy($src);
-            imagedestroy($dst);
-            if (!$ok) {
-                return 'Could not store that file — try again.';
-            }
-        }
-        if (@filesize($dest) > $limits['bytes']) {
-            @unlink($dest);
-            return 'That file is over the ' . (int) round($limits['bytes'] / 1024) . ' KB limit.';
-        }
-        return null;
-    }
-
-    /** Delete a stored avatar file. Basename-guarded: never touches anything else. */
-    private static function dropAvatarFile(string $file): void
-    {
-        if (!preg_match('#^[A-Za-z0-9_-]+\.(jpg|jpeg|png|gif)$#', $file)) {
-            return;
-        }
-        $path = dirname(__DIR__) . '/public/avatars/' . $file;
-        if (is_file($path)) {
-            @unlink($path);
-        }
     }
 }
