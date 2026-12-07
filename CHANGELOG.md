@@ -40,18 +40,33 @@
   fails if the SVG path is anything but filled rectangles.
 
 ### Internal
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->
+
 - `ForumAccess::visibleSql()` (added with issue #99) is now the only way every
   topic listing scopes itself: search, the forum page's topic list, the merge
   picker, a profile's recent posts, the alerts list and its bell badge, and
   both sitemap lists take a required viewer (`?array`, null = guest) and apply
   the predicate inside their queries. The interim optional predicate/id-list
   parameters whose null meant "unfiltered" are gone — `Search::query()`,
-  `Board::topics()`, `Topic::search()`, `Notification::list()`,
-  `Notification::unreadCount()` and `Moderation::warningsFor()` changed
-  signature, so out-of-tree callers passing the old arguments will fail
-  loudly with an argument error rather than leak. The sitemap is scoped to the
-  current viewer and served with `Cache-Control: private` when that viewer is
-  signed in (issue #100).
+  `Board::topics()`, `Notification::list()`, `Notification::unreadCount()`
+  and `Moderation::warningsFor()` changed signature, so out-of-tree callers
+  passing the old arguments will fail with an argument error. On upgrade,
+  review calls to `Topic::search($q, $excludeId, $viewer)`:
+  the third argument now takes the viewer instead of a forum-ID list.
+- The moderation queue now requires a viewer:
+  `Report::openList($viewer)` (optionally pass `$page` and `$perPage`) and
+  `Report::openCount($viewer)`. `ForumAccess::forumIds()` is now private;
+  external callers should scope their queries with the SQL predicate from
+  `ForumAccess::visibleSql($viewer)`. It defaults to the `forum_id` column and
+  the `ForumAccess::VIEW` action; pass the column and action as the optional
+  second and third arguments.
+- The sitemap is scoped to the current viewer. Signed-in responses use
+  `Cache-Control: private, no-cache` and must be revalidated before reuse.
+  Guests still receive `Cache-Control: public, max-age=3600` (issue #100).
+
+<!-- /coderabbit-ai-generated:v1 -->
 - The visibility rule is now guarded statically and at the boundary
   (issue #101): `hygienecheck` fails when a controller or model queries topics
   without the visibility module (the importer, `Post::find` and unread-id

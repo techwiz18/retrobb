@@ -13,9 +13,8 @@ class SitemapController
         header('Content-Type: application/xml; charset=utf-8');
         $pdo = Db::pdo();
 
-        // Crawlers re-fetch sitemaps constantly; the content only changes when
-        // a topic or forum does. Cache for an hour and answer conditional GETs
-        // with 304 instead of rebuilding both result sets every hit.
+        // Cache guest responses for an hour and answer matching conditional
+        // GETs with 304 instead of rebuilding both result sets every hit.
         $lastMod = 0;
         try {
             $row = $pdo->query('SELECT MAX(last_post_at) m FROM topics WHERE deleted=0')->fetch();
@@ -37,8 +36,8 @@ class SitemapController
         $viewer = \RetroBB\Core\Auth::user();
         $scope = \RetroBB\Core\ForumAccess::visibleSql($viewer, 'id');
         $etag = 'sitemap-' . $lastMod . '-' . substr(md5((string) setting('board_url', '') . '|' . $scope), 0, 10);
-        // A shared cache must not keep a signed-in viewer's copy.
-        header('Cache-Control: ' . ($viewer ? 'private' : 'public') . ', max-age=3600');
+        // Recheck the viewer's scope before a private cache reuses the body.
+        header('Cache-Control: ' . ($viewer ? 'private, no-cache' : 'public, max-age=3600'));
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastMod) . ' GMT');
         header('ETag: "' . $etag . '"');
         $ifNone = (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '');
