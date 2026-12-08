@@ -325,6 +325,9 @@ $r->get('#^/viewtopic\.php$#', function () {
     if ($t > 0) {
         $topic = \RetroBB\Models\Topic::find($t);
         if ($topic) {
+            \RetroBB\Core\ForumAccess::requireView(
+                \RetroBB\Core\Auth::user(), (int) $topic['forum_id'], '/viewtopic.php'
+            );
             redirect(\RetroBB\Core\Slug::topicUrl($topic), 301);
         }
     }

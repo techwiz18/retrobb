@@ -403,7 +403,10 @@ finally:
 # already points at the topic must all treat that topic as invisible.
 rf = 'zzrf%d' % os.getpid()
 pname, cname = rf + ' parent', rf + ' child'
-pfor = cfor = tid = fpid = 0
+pfor = cfor = tid = fpid = vtid = vtid2 = gone_tid = 0
+wdetail = ''
+member_id = 0
+before_url = None
 
 
 def post_with_token(op, path, fields, token):
@@ -482,9 +485,212 @@ try:
             "VALUES (%d, 1, 'reply', %d, %d, NOW())" % (member_id, tid, fpid))
         alerts, _ = get(member, '/alerts')
         check('alert hides the title of a topic in a hidden forum', title not in alerts)
+
+    # --- #100: the bell badge equals the alerts list, and every listing is
+    # viewer-scoped --------------------------------------------------------
+    # board_url is unset on the test board and the sitemap omits locs without
+    # it; point it at the test board for the sitemap checks and restore it.
+    before_url = sql("SELECT `value` FROM settings WHERE `key`='board_url'")
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','%s') "
+        "ON DUPLICATE KEY UPDATE `value`='%s'" % (base, base))
+    # Two visible topics in the parent forum: one carries a visible-topic
+    # alert, the other is the merge picker's positive control.
+    vtitle1, vtitle2 = rf + ' visible topic', rf + ' merge target'
+    post(super_s, '/new-topic/%d' % pfor, '/new-topic/%d' % pfor,
+         {'title': vtitle1, 'body': 'visible body ' + rf})
+    vtid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % vtitle1) or 0)
+    post(super_s, '/new-topic/%d' % pfor, '/new-topic/%d' % pfor,
+         {'title': vtitle2, 'body': 'visible body ' + rf})
+    vtid2 = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % vtitle2) or 0)
+    check('badge fixture topics created', vtid > 0 and vtid2 > 0, (vtid, vtid2))
+
+    # An all-unread alert set the suite fully controls: mark the member's
+    # existing alerts read, then insert four. The list may show only three —
+    # the hidden forum's alert is filtered — and the badge must agree.
+    gone_tid = int(sql("SELECT COALESCE(MAX(id), 0) + 1000 FROM topics") or 0)
+    wdetail = rf + ' badge warning'
+    sql("UPDATE notifications SET read_at=NOW() WHERE user_id=%d" % member_id)
+    for aid, atyp, adet in ((tid, 'reply', ''), (0, 'warning', wdetail),
+                            (vtid, 'reply', ''), (gone_tid, 'mention', '')):
+        sql("INSERT INTO notifications (user_id, actor_id, type, topic_id, post_id, created_at, detail) "
+            "VALUES (%d, 1, '%s', %d, 0, NOW(), '%s')" % (member_id, atyp, aid, adet))
+    check('badge fixture stores four unread alerts',
+          sql("SELECT COUNT(*) FROM notifications WHERE user_id=%d AND read_at IS NULL" % member_id) == '4')
+
+    # The badge is read from a page other than /alerts: that page marks
+    # everything read after rendering.
+    idx, _ = get(member, '/')
+    badge = re.search(r'Alerts <span class="pill">(\d+)</span>', idx)
+    check('bell badge counts only the alerts the list will show',
+          badge is not None and badge.group(1) == '3', badge and badge.group(1))
+    al, _ = get(member, '/alerts')
+    arows = al.count('class="recent-row"')
+    check('alerts list shows exactly the badge\'s rows', arows == 3, arows)
+    check('alerts list keeps a topic-less warning', wdetail in al)
+    check('alerts list keeps an alert whose topic row is gone', 'a deleted topic' in al)
+    check('alerts list keeps a visible-topic alert', vtitle1 in al)
+    check('alerts list omits a hidden-forum alert', title not in al)
+
+    # --- #97 review: viewer-scoped validators and warning links -----------
+    # The sitemap body is per-viewer, so a cached copy from a viewer with more
+    # visibility must never be revalidated and replayed as 304.
+    hseg = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') + '.t%d' % tid
+
+    def sitemap_fetch(op, etag=None):
+        req = urllib.request.Request(base + '/sitemap.xml')
+        if etag is not None:
+            req.add_header('If-None-Match', etag)
+        try:
+            r = op.open(req)
+            return r.status, r.headers.get('ETag', ''), r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get('ETag', ''), e.read().decode()
+
+    _, staff_etag, staff_sm = sitemap_fetch(super_s)
+    _, member_etag, _ = sitemap_fetch(member)
+    check('sitemap ETag follows the viewer scope',
+          staff_etag != '' and staff_etag != member_etag, (staff_etag, member_etag))
+    check('staff sitemap carries the hidden topic (scopes really differ)', hseg in staff_sm)
+    mcode, _, mbody = sitemap_fetch(member, staff_etag)
+    check('stale sitemap ETag from a wider viewer is not answered 304', mcode == 200, mcode)
+    check('scope-mismatched sitemap body still omits the hidden topic', hseg not in mbody)
+
+    # A warning row keeps the account notice, but must not name a topic in a
+    # forum the viewer may not see. Positive control: the mod may view it now.
+    wreason = rf + ' hidden topic warning'
+    w_author_id = int(sql("SELECT id FROM users WHERE username='admin'") or 0)
+    w_mod_id = int(sql("SELECT id FROM users WHERE username='PixelMod'") or 0)
+    sql("INSERT INTO warnings (user_id, warned_by, reason, created_at, post_id, topic_id) "
+        "VALUES (%d, %d, '%s', NOW(), %d, %d)" % (w_author_id, w_mod_id, wreason, fpid, tid))
+    aw, _ = get(mod2, '/members/admin.u1')
+    check('warning link shows for a viewer who may view the forum',
+          w_author_id > 0 and wreason in aw and hseg in aw)
+
+    # --- #99: report queue and the legacy redirect ------------------------
+    reason = rf + ' queue reason'
+    sql("INSERT INTO reports (post_id, topic_id, reporter_id, reason, status, created_at) "
+        "VALUES (%d, %d, %d, '%s', 'open', NOW())" % (fpid, tid, member_id, reason))
+    rep_id = int(sql("SELECT id FROM reports WHERE post_id=%d AND reporter_id=%d AND reason='%s'"
+                     % (fpid, member_id, reason)) or 0)
+    admin_id = int(sql("SELECT id FROM users WHERE username='admin'") or 0)
+    warn_before = int(sql("SELECT COUNT(*) FROM warnings WHERE user_id=%d" % admin_id) or 0)
+
+    # A viewer who may view the forum still gets the report (no empty-queue fib).
+    q, _ = get(super_s, '/mod/reports')
+    check('queue shows a report the viewer may view', title in q and reason in q)
+
+    # Deny the moderator and administrator groups too: no staff bypass. Reply
+    # goes with it — the merge picker is reply-scoped, so a reply-allowed but
+    # view-blocked forum would still list there.
+    post(super_s, '/admin/forum/%d/permissions' % cfor,
+         '/admin/forum/%d/permissions' % cfor,
+         {'perm_guest_view': '0', 'perm_member_view': '0',
+          'perm_mod_view': '0', 'perm_admin_view': '0', 'perm_mod_reply': '0'})
+    check('staff groups are denied view on the fixture forum',
+          sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='mod'" % cfor) == '0'
+          and sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='admin'" % cfor) == '0')
+
+    def queue_shows_no_trace(op, who):
+        page, code = get(op, '/mod/reports')
+        check('%s queue omits a hidden report title' % who,
+              code == 200 and title not in page and reason not in page and ('/mod/report/%d/' % rep_id) not in page, code)
+        total = re.search(r'Mod queue — (\d+) open report', page)
+        badge = re.search(r'Mod queue \((\d+)\)', page)
+        rows = page.count('class="recent-row"')
+        total = int(total.group(1)) if total else -1
+        check('%s queue count matches the rows shown' % who,
+              total == min(rows, 25), (total, rows))
+        check('%s queue badge matches its count' % who,
+              (badge.group(1) if badge else '0') == str(total), (badge and badge.group(1), total))
+        dash, _ = get(op, '/mod')
+        dcount = re.search(r'Mod queue \((\d+) open\)', dash)
+        check('%s ModCP queue card matches the queue count' % who,
+              (dcount.group(1) if dcount else '0') == str(total), (dcount and dcount.group(1), total))
+
+    def locked_actions_refuse(op, who, token):
+        for path in ('/mod/report/%d/resolve' % rep_id, '/mod/report/%d/warn' % rep_id):
+            _, code = get(op, path)
+            check('%s %s is 404 for a hidden report' % (who, path.rsplit('/')[-1]), code == 404, code)
+        for path, fields in (
+            ('/mod/report/%d/handle' % rep_id, {'status': 'dismissed'}),
+            ('/mod/report/%d/delete-post' % rep_id, {}),
+            ('/mod/report/%d/warn-author' % rep_id, {'reason': rf + ' do not warn'}),
+        ):
+            _, code = post_with_token(op, path, fields, token)
+            check('%s %s is 404 for a hidden report' % (who, path.rsplit('/')[-1]), code == 404, code)
+        check('%s refused actions left the report open' % who,
+              sql("SELECT CONCAT(status,'-',IFNULL(handled_by,'x')) FROM reports WHERE id=%d" % rep_id) == 'open-x')
+        check('%s refused actions left the post visible' % who,
+              sql("SELECT deleted FROM posts WHERE id=%d" % fpid) == '0')
+        check('%s refused actions warned nobody' % who,
+              int(sql("SELECT COUNT(*) FROM warnings WHERE user_id=%d" % admin_id) or 0) == warn_before)
+
+    queue_shows_no_trace(mod2, 'moderator denied view')
+    locked_actions_refuse(mod2, 'moderator denied view', csrf(get(mod2, '/mod/reports')[0]))
+    queue_shows_no_trace(super_s, 'admin denied view')
+    locked_actions_refuse(super_s, 'admin denied view', csrf(get(super_s, '/mod/reports')[0]))
+
+    # S6 (#97 review): the warning reason survives, the topic link does not —
+    # for a moderator and for the warned author reading their own profile.
+    for who, op in (('moderator denied view', mod2), ('author denied view', super_s)):
+        prof2, _ = get(op, '/members/admin.u1')
+        row = next((b for b in prof2.split('class="recent-row"') if wreason in b), '')
+        check('%s keeps the warning reason' % who, wreason in prof2)
+        check('%s gets no hidden-topic slug or link on the warning' % who,
+              row != '' and hseg not in row and 'view reported post' not in row, row[:200])
+
+    # The merge picker is reply-scoped: a moderator denied view cannot merge
+    # into a topic in the hidden forum, and a title search cannot surface it.
+    mform, mcode = get(mod2, '/topic/%d/merge' % vtid)
+    check('merge picker keeps a topic the mod may reply in',
+          mcode == 200 and vtitle2 in mform, mcode)
+    check('merge picker omits a topic in a forum the mod may not view', title not in mform)
+    mq, _ = get(mod2, '/topic/%d/merge?q=%s' % (vtid, urllib.parse.quote('secret')))
+    check('merge picker search finds nothing in a hidden forum',
+          title not in mq and 'No other topics found' in mq)
+
+    # A signed-in viewer denied view gets the same sitemap omissions as a guest.
+    # The XML carries slugs, not titles.
+    vseg = re.sub(r'[^a-z0-9]+', '-', vtitle1.lower()).strip('-') + '.t%d' % vtid
+    smem, _ = get(member, '/sitemap.xml')
+    check('member sitemap omits a forum the viewer may not view',
+          cname not in smem and hseg not in smem and ('.f%d<' % cfor) not in smem)
+    check('member sitemap keeps a topic the viewer may view', vseg in smem)
+
+    # `/viewtopic.php?t=` must not redirect a hidden topic to a URL with its title.
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    def raw_get(op, path):
+        cj = next((h.cookiejar for h in op.handlers
+                   if isinstance(h, urllib.request.HTTPCookieProcessor)), None)
+        o = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPCookieProcessor(cj))
+        try:
+            r = o.open(base + path)
+            return r.status, r.headers.get('Location', '')
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get('Location', '')
+
+    code, loc = raw_get(mod2, '/viewtopic.php?t=%d' % tid)
+    check('legacy topic link 404s for a hidden topic', code == 404, code)
+    check('legacy topic link leaks no title in its redirect', title not in loc, loc)
+    vid = int(sql("SELECT id FROM topics WHERE deleted=0 AND forum_id NOT IN (%d,%d) ORDER BY id LIMIT 1"
+                  % (pfor, cfor)) or 0)
+    vcode, vloc = raw_get(mod2, '/viewtopic.php?t=%d' % vid)
+    check('legacy topic link still 301s a visible topic', vcode == 301 and '/topic/' in vloc,
+          (vcode, vloc))
 finally:
+    if before_url is not None:
+        if before_url == '':
+            sql("DELETE FROM settings WHERE `key`='board_url'")
+        else:
+            sql("UPDATE settings SET `value`='%s' WHERE `key`='board_url'" % before_url)
+    if member_id > 0:
+        sql("DELETE FROM notifications WHERE user_id=%d AND (topic_id IN (%d,%d,%d) OR detail='%s')"
+            % (member_id, tid, vtid, gone_tid, wdetail))
     if tid > 0:
-        sql("DELETE FROM notifications WHERE topic_id=%d AND user_id=%d" % (tid, member_id))
+        sql("DELETE FROM warnings WHERE topic_id=%d" % tid)
     if fpid > 0:
         sql("DELETE FROM post_reactions WHERE post_id=%d" % fpid)
         sql("DELETE FROM reports WHERE post_id=%d" % fpid)
@@ -492,5 +698,103 @@ finally:
     sql("DELETE FROM topics WHERE forum_id IN (%d,%d)" % (pfor, cfor))
     sql("DELETE FROM forums WHERE id=%d" % cfor)
     sql("DELETE FROM forums WHERE id=%d" % pfor)
+
+# --- empty visible set: a member who may view no forum (issue #101) --------
+# Deny the member group view on every forum, then prove search, alerts and
+# the profile render empty with a 200, the bell badge agrees (no pill for a
+# user whose alerts all point at topics), no response carries a PHP fatal,
+# and every permission is restored in `finally` so the suite stays
+# order-independent. Fixture ids are discovered, never hardcoded.
+def no_fatal(body):
+    return 'Fatal error' not in body and 'Uncaught' not in body
+
+
+emember = session()
+login(emember, 'dialup_dan', 'password123')
+e_member_id = int(sql("SELECT id FROM users WHERE username='dialup_dan'") or 0)
+# All-ASCII discovery: slugs are transliterated, while titles may carry bytes
+# the mysql client cannot decode to UTF-8. The rendered title is read back
+# from the profile HTML instead, so assertions compare exact page strings.
+e_seed = sql("SELECT CONCAT(id, '|', slug, '|', user_id) FROM topics WHERE deleted=0 ORDER BY id LIMIT 1")
+e_tid_s, _, e_rest = e_seed.partition('|')
+e_tid = int(e_tid_s or 0)
+e_slug, _, e_author_s = e_rest.partition('|')
+e_author_id = int(e_author_s or 0)
+e_author = sql("SELECT username FROM users WHERE id=%d" % e_author_id)
+e_seg = re.sub(r'[^a-z0-9]+', '-', e_author.lower()).strip('-') + '.u%d' % e_author_id
+e_term = next((w for w in e_slug.split('-') if len(w) >= 2), '')
+e_fpid = int(sql("SELECT id FROM posts WHERE topic_id=%d ORDER BY id LIMIT 1" % e_tid) or 0)
+e_perm_snapshot = sql("SELECT COALESCE(GROUP_CONCAT(CONCAT(forum_id, ':', COALESCE(can_view, -1), ',', COALESCE(can_reply, -1), ',', COALESCE(can_start, -1)) SEPARATOR ';'), '') FROM forum_permissions WHERE group_name='member'")
+e_forums = sql("SELECT COALESCE(GROUP_CONCAT(id SEPARATOR ','), '') FROM forums")
+e_notif_snapshot = sql("SELECT COALESCE(GROUP_CONCAT(CONCAT(id, ':', IFNULL(UNIX_TIMESTAMP(read_at), -1)) SEPARATOR ';'), '') FROM notifications WHERE user_id=%d" % e_member_id)
+check('empty-set fixtures discovered', e_member_id > 0 and e_tid > 0 and e_term != '' and e_fpid > 0,
+      (e_member_id, e_tid, e_term, e_fpid))
+e_pre_search, e_pre_code = get(emember, '/search?q=' + urllib.parse.quote(e_term))
+e_pre_prof, e_pre_pcode = get(emember, '/members/' + e_seg)
+import html as e_html
+e_m = re.search(r'\.t%d">([^<]*)</a>' % e_tid, e_pre_prof)
+e_title = e_html.unescape(e_m.group(1)) if e_m else ''
+check('sanity: member search finds the seed topic before denial',
+      e_pre_code == 200 and e_title != '' and e_title in e_pre_search, e_pre_code)
+check('sanity: author profile lists the seed topic before denial',
+      e_pre_pcode == 200 and e_title in e_pre_prof, e_pre_pcode)
+try:
+    sql("UPDATE notifications SET read_at=NOW() WHERE user_id=%d AND read_at IS NULL" % e_member_id)
+    for e_atype in ('reply', 'mention'):
+        sql("INSERT INTO notifications (user_id, actor_id, type, topic_id, post_id, created_at, detail) "
+            "VALUES (%d, 1, '%s', %d, %d, NOW(), 'zz101empty')" % (e_member_id, e_atype, e_tid, e_fpid))
+    e_fids = [f for f in e_forums.split(',') if f.strip().isdigit()]
+    if e_fids:
+        e_vals = ','.join("(%s,'member',0)" % f for f in e_fids)
+        sql("INSERT INTO forum_permissions (forum_id, group_name, can_view) VALUES %s "
+            "ON DUPLICATE KEY UPDATE can_view=0" % e_vals)
+    check('member group denied view on every forum',
+          sql("SELECT COUNT(*) FROM forums f LEFT JOIN forum_permissions p "
+              "ON p.forum_id=f.id AND p.group_name='member' "
+              "WHERE COALESCE(p.can_view, 1) != 0") == '0')
+
+    e_idx, e_idx_code = get(emember, '/')
+    check('empty set: board index renders 200 with no alert pill',
+          e_idx_code == 200 and 'Alerts <span class="pill">' not in e_idx and no_fatal(e_idx), e_idx_code)
+    e_search, e_search_code = get(emember, '/search?q=' + urllib.parse.quote(e_term))
+    check('empty set: search renders 200 with no topic title',
+          e_search_code == 200 and e_title not in e_search and no_fatal(e_search), e_search_code)
+    e_alerts, e_alerts_code = get(emember, '/alerts')
+    check('empty set: alerts render 200 with no alert topic title',
+          e_alerts_code == 200 and e_title not in e_alerts and e_alerts.count('class="recent-row"') == 0
+          and no_fatal(e_alerts), e_alerts_code)
+    e_prof, e_prof_code = get(emember, '/members/' + e_seg)
+    check('empty set: profile renders 200 with no recent-post title',
+          e_prof_code == 200 and e_title not in e_prof and no_fatal(e_prof), e_prof_code)
+    check('empty set: seed rows still exist to be hidden',
+          sql("SELECT COUNT(*) FROM topics WHERE deleted=0") != '0'
+          and sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d AND deleted=0" % e_tid) != '0')
+finally:
+    sql("DELETE FROM notifications WHERE user_id=%d AND detail='zz101empty'" % e_member_id)
+    for e_item in (e_notif_snapshot.split(';') if e_notif_snapshot else []):
+        e_nid, _, e_read = e_item.partition(':')
+        if e_nid.strip().isdigit():
+            if e_read.strip() == '-1':
+                sql("UPDATE notifications SET read_at=NULL WHERE id=%s" % e_nid.strip())
+            else:
+                sql("UPDATE notifications SET read_at=FROM_UNIXTIME(%s) WHERE id=%s"
+                    % (int(e_read.strip()), e_nid.strip()))
+    sql("DELETE FROM forum_permissions WHERE group_name='member'")
+    if e_perm_snapshot:
+        e_restore = []
+        for e_item in e_perm_snapshot.split(';'):
+            e_parts = e_item.split(':')
+            if len(e_parts) == 2 and e_parts[0].strip().isdigit():
+                e_vals3 = [(None if v == '-1' else int(v)) for v in e_parts[1].split(',')]
+                e_restore.append('(%s,\'member\',%s,%s,%s)' % (
+                    e_parts[0].strip(),
+                    'NULL' if e_vals3[0] is None else e_vals3[0],
+                    'NULL' if e_vals3[1] is None else e_vals3[1],
+                    'NULL' if e_vals3[2] is None else e_vals3[2]))
+        if e_restore:
+            sql("INSERT INTO forum_permissions (forum_id, group_name, can_view, can_reply, can_start) VALUES "
+                + ','.join(e_restore))
+    check('empty-set permissions restored',
+          sql("SELECT COALESCE(GROUP_CONCAT(CONCAT(forum_id, ':', COALESCE(can_view, -1), ',', COALESCE(can_reply, -1), ',', COALESCE(can_start, -1)) SEPARATOR ';'), '') FROM forum_permissions WHERE group_name='member'") == e_perm_snapshot)
 
 finish()

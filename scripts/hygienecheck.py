@@ -25,6 +25,42 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'scripts')
 MIGRATIONS = os.path.join(ROOT, 'migrations')
 
+# Viewer-visibility guard (issue #101, spec #97 decision 27): a controller or
+# model that queries topics must apply the visibility module, and no module
+# outside it may build a viewer forum-id list.
+#
+# Rule A scans controllers/**/*.php and models/*.php for topic-reading SQL.
+# The pattern needs the SQL verb beside the table name so tally arrays
+# ('topics' => 0), step names ('topics'), comments and variable names do not
+# false-positive; full-line comments are skipped for the same reason. A file
+# passes when it references ForumAccess anywhere (the predicate may live in
+# its model), or carries its named exemption. Known limit: file-level — a new
+# query added to a file that already applies the predicate elsewhere passes;
+# the HTTP suite covers the known surfaces.
+TOPIC_SQL = re.compile(r'\b(FROM|JOIN|UPDATE)\s+topics\b', re.I)
+# Rule B catches the old shape two ways: a call to the now-private
+# ForumAccess::forumIds() outside its module (qualified, so $forumIds
+# locals in bin/seed.php do not match), and a hand-rolled
+# "forum_id IN (...$var...)" where a PHP variable inside the parens marks a
+# viewer-built list rather than a stored-literal one. The forum
+# counter/recount queries are exempt. Known limit: same file-level limit as
+# rule A; the HTTP suite covers the known surfaces.
+HANDROLLED_FORUM_LIST = re.compile(r'forum_id\s+IN\s*\([^)]*\$', re.I)
+FORUMIDS_CALL = re.compile(r'ForumAccess::forumIds\s*\(')
+VISIBILITY_MODULE = 'core/ForumAccess.php'
+# Not viewer listings, each with the marker its comment must carry:
+# the importer copies every topic; Post::find is a single-row lookup the
+# controller guards; TopicRead derives unread forum ids (out of scope, #97).
+EXEMPT_TOPIC_QUERIES = {
+    'controllers/ImportController.php': 'hygiene-exempt(importer)',
+    'models/Post.php': 'hygiene-exempt(single-row)',
+    'models/TopicRead.php': 'hygiene-exempt(unread-ids)',
+}
+EXEMPT_HANDROLLED_LIST = {'models/Topic.php': 'hygiene-exempt(viewer-counters)'}
+# First-party PHP only: plugin queries are explicitly out of scope (spec #97),
+# and storage holds throwaway boards, not modules.
+SKIP_DIRS = {'plugins', 'storage', '.git', 'node_modules', 'vendor'}
+
 # Library + tooling live beside the suites; the skip list is the suites that
 # need their own board/zips and are invoked explicitly (see runtests.py).
 NOT_SUITES = {'_harness', '_webtest', 'runtests', 'doccheck'}
@@ -105,6 +141,39 @@ def migration_problems():
     return problems
 
 
+def controller_topic_lines(text):
+    """Line numbers with topic-reading SQL, skipping full-line comments."""
+    hits = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if s.startswith('//') or s.startswith('#') or s.startswith('*') or s.startswith('/*'):
+            continue
+        if TOPIC_SQL.search(line):
+            hits.append(lineno)
+    return hits
+
+
+def needs_forum_access(text):
+    """A controller body queries topics without touching the visibility module."""
+    return bool(controller_topic_lines(text)) and 'ForumAccess' not in text
+
+
+def builds_forum_list(text):
+    """A body builds a viewer forum-id list outside the visibility module."""
+    return bool(HANDROLLED_FORUM_LIST.search(text) or FORUMIDS_CALL.search(text))
+
+
+def first_party_php():
+    """Every first-party *.php path, repo-relative."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for name in sorted(filenames):
+            if name.endswith('.php'):
+                out.append(os.path.relpath(os.path.join(dirpath, name), ROOT))
+    return out
+
+
 def main():
     suites = suite_names()
     listed = registered()
@@ -139,6 +208,63 @@ def main():
     check('migrations follow docs/ops/migrations.md',
           not problems,
           '; '.join(problems) if problems else 'header, terminator, $ours, engine')
+
+    # --- viewer-visibility guard (issue #101) -----------------------------
+    scoped = sorted(p for p in first_party_php()
+                    if p.startswith('controllers/') or p.startswith('models/'))
+    unscoped = [p for p in scoped
+                if needs_forum_access(open(os.path.join(ROOT, p), encoding='utf-8').read())
+                and not (p in EXEMPT_TOPIC_QUERIES
+                         and EXEMPT_TOPIC_QUERIES[p] in open(os.path.join(ROOT, p), encoding='utf-8').read())]
+    check('every controller or model querying topics applies the visibility module',
+          not unscoped,
+          'unscoped: ' + ', '.join(unscoped) if unscoped else
+          '%d controllers/models, %d with topic SQL' % (
+              len(scoped),
+              sum(1 for p in scoped
+                  if controller_topic_lines(open(os.path.join(ROOT, p), encoding='utf-8').read()))))
+
+    handrolled = sorted(
+        p for p in first_party_php()
+        if p != VISIBILITY_MODULE
+        and builds_forum_list(open(os.path.join(ROOT, p), encoding='utf-8').read())
+        and not (p in EXEMPT_HANDROLLED_LIST
+                 and EXEMPT_HANDROLLED_LIST[p] in open(os.path.join(ROOT, p), encoding='utf-8').read()))
+    check('no module outside the visibility module builds a viewer forum-id list',
+          not handrolled,
+          'hand-rolled: ' + ', '.join(handrolled) if handrolled
+          else 'only ForumAccess::visibleSql builds viewer lists')
+
+    unmarked = [rel + ' lacks ' + marker
+                for rel, marker in list(EXEMPT_TOPIC_QUERIES.items()) + list(EXEMPT_HANDROLLED_LIST.items())
+                if marker not in open(os.path.join(ROOT, rel), encoding='utf-8').read()]
+    check('visibility exemptions stay named in a comment',
+          not unmarked,
+          '; '.join(unmarked) if unmarked else
+          '%d exemptions marked' % (len(EXEMPT_TOPIC_QUERIES) + len(EXEMPT_HANDROLLED_LIST)))
+
+    # Self-checks: the rules must be proven, not vacuous. Each rule gets an
+    # offending and a clean synthetic sample and must split them.
+    offending_ctrl = "<?php\n$st = $pdo->prepare('SELECT * FROM topics WHERE id=?');\n"
+    clean_ctrl = ("<?php\n// lists topics in scope\n"
+                  "$st = $pdo->prepare('SELECT * FROM topics WHERE id=? AND ' . ForumAccess::visibleSql($me));\n")
+    check('guard flags a controller or model topic query without the visibility module',
+          needs_forum_access(offending_ctrl) and not needs_forum_access(clean_ctrl),
+          'offending=%s clean=%s' % (needs_forum_access(offending_ctrl),
+                                     needs_forum_access(clean_ctrl)))
+    check('visibility guard scans models as well as controllers',
+          any(p.startswith('models/') for p in scoped)
+          and any(p.startswith('controllers/') for p in scoped),
+          '%d controllers/models scanned' % len(scoped))
+    offending_list = "<?php\n$q = $pdo->query(\"SELECT id FROM forums WHERE forum_id IN ($ids)\");\n"
+    clean_list = "<?php\n$q = $pdo->query('SELECT id FROM forums WHERE forum_id IN (1,2)');\n"
+    offending_call = "<?php\n$ids = ForumAccess::forumIds($user);\n"
+    check('guard flags a hand-rolled viewer forum-id list and a forumIds call',
+          builds_forum_list(offending_list) and builds_forum_list(offending_call)
+          and not builds_forum_list(clean_list),
+          'list=%s call=%s literal=%s' % (builds_forum_list(offending_list),
+                                          builds_forum_list(offending_call),
+                                          builds_forum_list(clean_list)))
 
     note('checked %d suites against runtests.py' % len(suites))
     finish()
