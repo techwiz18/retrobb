@@ -68,8 +68,11 @@ set -a
 . "${ROOT}/storage/test.env"
 set +a
 
-# The board is disposable. Stop it when the run ends unless the caller wants
-# it kept for interactive reruns: RETROBB_TEST_KEEP=1.
+# The board is disposable. Stop the container this shell started when the run
+# ends unless the caller wants it kept for interactive reruns:
+# RETROBB_TEST_KEEP=1. Deliberately not `testenv.sh --down`:
+# storage/test.env can be rewritten by a concurrent gate in the same checkout,
+# and the teardown must never drop another run's database.
 if [ "${RETROBB_TEST_KEEP:-}" != "1" ]; then
     trap 'docker rm -f "${RETROBB_TEST_NAME}" >/dev/null 2>&1 || true' EXIT
 fi

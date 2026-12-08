@@ -59,6 +59,8 @@ require_once $root . '/controllers/MfaController.php';
 require_once $root . '/controllers/Admin/StructureAdminController.php';
 require_once $root . '/controllers/Admin/UsersAdminController.php';
 require_once $root . '/controllers/Admin/PluginsAdminController.php';
+require_once $root . '/controllers/Admin/ThemeAdminController.php';
+require_once $root . '/controllers/Admin/SettingsAdminController.php';
 require_once $root . '/controllers/Admin/MaintenanceAdminController.php';
 require_once $root . '/controllers/ImportController.php';
 require_once $root . '/controllers/SitemapController.php';
@@ -240,22 +242,22 @@ $r->post('#^/members/(\d+)/ban$#', [\RetroBB\Controllers\ProfileController::clas
 $r->post('#^/members/unban/(\d+)$#', [\RetroBB\Controllers\ProfileController::class, 'unban']);
 $r->get('#^/admin$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'index']);
 $r->get('#^/admin/maintenance$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'maintenancePage']);
-$r->get('#^/admin/settings$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'settingsPage']);
-$r->get('#^/admin/theme$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'themePage']);
-$r->post('#^/admin/theme/save$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveTheme']);
-$r->post('#^/admin/theme/reset/(classic|midnight|silver)$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetSkin']);
-$r->post('#^/admin/theme/reset-all$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'resetAll']);
-$r->get('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'featuresPage']);
-$r->post('#^/admin/features$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveFeatures']);
+$r->get('#^/admin/settings$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'settingsPage']);
+$r->get('#^/admin/theme$#', [\RetroBB\Controllers\Admin\ThemeAdminController::class, 'themePage']);
+$r->post('#^/admin/theme/save$#', [\RetroBB\Controllers\Admin\ThemeAdminController::class, 'saveTheme']);
+$r->post('#^/admin/theme/reset/(classic|midnight|silver)$#', [\RetroBB\Controllers\Admin\ThemeAdminController::class, 'resetSkin']);
+$r->post('#^/admin/theme/reset-all$#', [\RetroBB\Controllers\Admin\ThemeAdminController::class, 'resetAll']);
+$r->get('#^/admin/features$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'featuresPage']);
+$r->post('#^/admin/features$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'saveFeatures']);
 $r->get('#^/admin/import$#', [\RetroBB\Controllers\ImportController::class, 'form']);
 $r->get('#^/admin/plugins$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginsPage']);
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginToggle']);
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)/uninstall$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginUninstall']);
 $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class, 'test']);
 $r->post('#^/admin/import/run$#', [\RetroBB\Controllers\ImportController::class, 'run']);
-$r->get('#^/admin/spam$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'spamPage']);
-$r->get('#^/admin/security$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'securityPage']);
-$r->post('#^/admin/security/app-key$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'generateAppKey']);
+$r->get('#^/admin/spam$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'spamPage']);
+$r->get('#^/admin/security$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'securityPage']);
+$r->post('#^/admin/security/app-key$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'generateAppKey']);
 $r->get('#^/admin/structure$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'structurePage']);
 $r->get('#^/admin/bans$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'bansPage']);
 $r->get('#^/admin/users$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'usersPage']);
@@ -267,7 +269,7 @@ $r->get('#^/admin/reports$#', [\RetroBB\Controllers\ReportController::class, 'qu
 // shared; queueReturn sends the mod back to whichever queue they came from).
 $r->get('#^/admin/report/(\d+)/resolve$#', [\RetroBB\Controllers\ReportController::class, 'resolveForm']);
 $r->get('#^/admin/report/(\d+)/warn$#', [\RetroBB\Controllers\ReportController::class, 'warnForm']);
-$r->post('#^/admin/settings$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'saveSettings']);
+$r->post('#^/admin/settings$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'saveSettings']);
 $r->post('#^/admin/add-forum$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'addForum']);
 $r->post('#^/admin/add-category$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'addCategory']);
 $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'setGroup']);
@@ -323,6 +325,9 @@ $r->get('#^/viewtopic\.php$#', function () {
     if ($t > 0) {
         $topic = \RetroBB\Models\Topic::find($t);
         if ($topic) {
+            \RetroBB\Core\ForumAccess::requireView(
+                \RetroBB\Core\Auth::user(), (int) $topic['forum_id'], '/viewtopic.php'
+            );
             redirect(\RetroBB\Core\Slug::topicUrl($topic), 301);
         }
     }

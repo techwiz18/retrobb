@@ -27,3 +27,11 @@ matrix from the path text and passed while the code rendered blank.)
 A static seam guard is the exception: it scans source text, so its assertion
 names the token it forbids. The scan is the subject, not a serialisation —
 say so in the test, beside the seam it guards.
+
+## Change surface
+
+Every signature change to a model or controller helper gets an `### Internal`
+changelog line, even when only in-repo callers use it. An out-of-tree caller
+cannot see the diff, so the changelog is its only notice. (Spec #97:
+`ForumAccess::forumIds()` became private and the listing models gained a
+required viewer.)

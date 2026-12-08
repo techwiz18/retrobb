@@ -46,12 +46,17 @@ except urllib.error.HTTPError as e:
     check('search deep page clamps cleanly', False, 'HTTP ' + str(e.code))
 
 # 4. Sitemap caching headers + conditional GET.
+with session().open(base + '/sitemap.xml') as guest_sitemap:
+    guest_cc = guest_sitemap.headers.get('Cache-Control', '')
+check('guest sitemap is publicly cacheable for one hour',
+      {part.strip() for part in guest_cc.split(',')} == {'public', 'max-age=3600'}, guest_cc)
 r = admin.open(base + '/sitemap.xml')
 cc = r.headers.get('Cache-Control', '')
 etag = r.headers.get('ETag', '')
 lm = r.headers.get('Last-Modified', '')
 body1 = r.read()
-check('sitemap has Cache-Control', 'max-age' in cc, cc)
+check('signed-in sitemap cache is private and requires revalidation',
+      {'private', 'no-cache'} <= {part.strip() for part in cc.split(',')}, cc)
 check('sitemap has ETag', bool(etag), etag)
 check('sitemap has Last-Modified', bool(lm), lm)
 # urllib raises HTTPError for 304 — that IS the conditional-GET success path.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 
 class Report
 {
@@ -35,10 +36,11 @@ class Report
     }
 
     /** @return array{reports: array, total: int} */
-    public static function openList(int $page = 1, int $perPage = 25): array
+    public static function openList(?array $viewer, int $page = 1, int $perPage = 25): array
     {
         $pdo = Db::pdo();
-        $total = (int) $pdo->query("SELECT COUNT(*) c FROM reports WHERE status='open'")->fetch()['c'];
+        $scope = ForumAccess::visibleSql($viewer, 't.forum_id');
+        $total = self::openCountScoped($viewer);
         $offset = max(0, ($page - 1) * $perPage);
         $st = $pdo->prepare(
             "SELECT r.*, ru.username AS reporter, ru.id AS reporter_id, pu.username AS post_author, pu.id AS author_id, t.title AS topic_title, t.slug AS topic_slug
@@ -47,7 +49,7 @@ class Report
              JOIN posts p ON p.id=r.post_id
              JOIN users pu ON pu.id=p.user_id
              JOIN topics t ON t.id=r.topic_id
-             WHERE r.status='open' ORDER BY r.id ASC LIMIT ? OFFSET ?"
+             WHERE r.status='open' AND $scope ORDER BY r.id ASC LIMIT ? OFFSET ?"
         );
         $st->bindValue(1, $perPage, \PDO::PARAM_INT);
         $st->bindValue(2, $offset, \PDO::PARAM_INT);
@@ -55,13 +57,31 @@ class Report
         return ['reports' => $st->fetchAll(), 'total' => $total];
     }
 
-    public static function openCount(): int
+    /** Open reports the viewer may see: the list total and the badge count
+        come from here so they cannot drift. */
+    private static function openCountScoped(?array $viewer): int
+    {
+        $scope = ForumAccess::visibleSql($viewer, 't.forum_id');
+        return (int) Db::pdo()->query(
+            "SELECT COUNT(*) c FROM reports r JOIN topics t ON t.id=r.topic_id WHERE r.status='open' AND $scope"
+        )->fetch()['c'];
+    }
+
+    public static function openCount(?array $viewer): int
     {
         try {
-            return (int) Db::pdo()->query("SELECT COUNT(*) c FROM reports WHERE status='open'")->fetch()['c'];
+            return self::openCountScoped($viewer);
         } catch (\Throwable) {
             return 0;
         }
+    }
+
+    /** The forum of a report's topic, or 0 when the report or topic is gone. */
+    public static function topicForumId(int $id): int
+    {
+        $st = Db::pdo()->prepare('SELECT t.forum_id FROM reports r JOIN topics t ON t.id=r.topic_id WHERE r.id=?');
+        $st->execute([$id]);
+        return (int) (($st->fetch() ?: [])['forum_id'] ?? 0);
     }
 
     public static function find(int $id): ?array

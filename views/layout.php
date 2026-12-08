@@ -32,7 +32,7 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
     <div class="userbox">
       <?php if ($user): ?>
         <?php $showAlerts = feature('alerts'); $showPms = feature('pms'); ?>
-        <?php $ac = $showAlerts ? \RetroBB\Models\Notification::unreadCount((int) $user['id']) : 0; ?>
+        <?php $ac = $showAlerts ? \RetroBB\Models\Notification::unreadCount((int) $user['id'], $user) : 0; ?>
         <?php $pc = $showPms ? \RetroBB\Models\Pm::unreadCount((int) $user['id']) : 0; ?>
         <span class="dropwrap"><?= username_html($user) ?> <button type="button" class="dropbtn" id="userdrop-btn" aria-haspopup="true" aria-expanded="false" title="Your account">▾<?php if ($ac + $pc > 0): ?> <span class="pill"><?= $ac + $pc ?></span><?php endif; ?></button><span class="dropmenu" id="userdrop-menu"><a href="<?= e(url('/settings/profile')) ?>">Edit profile</a><?php if ($showAlerts): ?><a href="<?= e(url('/alerts')) ?>">Alerts<?php if ($ac > 0): ?> <span class="pill"><?= $ac ?></span><?php endif; ?></a><?php endif; ?><?php if ($showPms): ?><a href="<?= e(url('/pm')) ?>">Messages<?php if ($pc > 0): ?> <span class="pill"><?= $pc ?></span><?php endif; ?></a><?php endif; ?></span></span>
         <?php if ($user['user_group'] === 'admin'): ?> <a class="pill" href="<?= e(url('/admin')) ?>">AdminCP</a><?php endif; ?>
@@ -46,7 +46,7 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
   </div>
   <nav class="navrow"><?php if ($homeNav !== ''): ?><a href="<?= e($homeNav) ?>">Home</a> · <?php endif; ?><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
     <?php if (\RetroBB\Core\Auth::isMod()): ?>
-      · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount(); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
+      · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount($user); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
     <?php endif; ?>
     <?php $allowedThemes = allowed_themes(); ?>
     <?php if (feature('skin_selector') || count($allowedThemes) > 1): ?>
