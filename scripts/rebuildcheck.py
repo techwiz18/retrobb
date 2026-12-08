@@ -9,7 +9,7 @@ ghosts, empty sources or prose.
 """
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, note, finish
+from _harness import check, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
