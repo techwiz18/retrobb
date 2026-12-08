@@ -1,8 +1,8 @@
 # RetroBB
 
 A self-hosted forum board. This glossary fixes the vocabulary for its
-authentication, proxy trust and plugin concepts so specs, code, tests and UI
-copy name the same concept the same way.
+authentication, forum permissions, proxy trust and plugin concepts so specs,
+code, tests and UI copy name the same concept the same way.
 
 ## Multi-factor authentication
 
@@ -69,6 +69,30 @@ _Avoid_: Team, crew
 An administrator holding the super tier, which grants board-wide powers such as
 settings, plugins and MFA resets.
 _Avoid_: Root, owner
+
+## Forums and permissions
+
+**Viewer**:
+The user a request acts as: the signed-in member, or a guest when signed out.
+_Avoid_: Current user, actor
+
+**Forum permission**:
+One group's allow, block or inherit setting for one action on one forum; an
+unset setting inherits up the forum tree.
+_Avoid_: ACL, forum rule
+
+**Forum visibility**:
+Whether the viewer may view a forum. A forum the viewer may not view is hidden
+from every listing and every URL.
+_Avoid_: Read access, forum access
+
+**Hidden forum**:
+A forum the current viewer may not view.
+_Avoid_: Private forum, restricted forum, staff forum
+
+**Visible topic**:
+A topic in a forum the viewer may view.
+_Avoid_: Readable topic, allowed topic
 
 ## Hosts and proxies
 

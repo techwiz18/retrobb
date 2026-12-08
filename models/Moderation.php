@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Modlog;
 
 class Moderation
@@ -40,13 +41,13 @@ class Moderation
         return true;
     }
 
-    /** @return array warnings newest first */
-    public static function warningsFor(int $userId): array
+    /** @return array warnings newest first; $viewer scopes the topic link. */
+    public static function warningsFor(?array $viewer, int $userId): array
     {
         $st = Db::pdo()->prepare(
             'SELECT w.*, u.username AS warned_by_name, t.slug AS topic_slug
              FROM warnings w JOIN users u ON u.id=w.warned_by
-             LEFT JOIN topics t ON t.id=w.topic_id
+             LEFT JOIN topics t ON t.id=w.topic_id AND ' . ForumAccess::visibleSql($viewer, 't.forum_id') . '
              WHERE w.user_id=? ORDER BY w.id DESC'
         );
         $st->execute([$userId]);

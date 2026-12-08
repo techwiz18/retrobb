@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\PostBody;
 use RetroBB\Core\Slug;
 
@@ -232,6 +233,8 @@ class Topic
         $pdo = Db::pdo();
         // A parent's cells are its whole subtree (issue #67), so a change in a
         // child recounts the child and every ancestor.
+        // hygiene-exempt(viewer-counters): recountForum tallies stored subtree
+        // totals, not a viewer's rows — counters keep their meaning (spec #97).
         foreach (array_merge([$forumId], Board::ancestorsOf($forumId)) as $id) {
             $in = implode(',', array_merge([$id], Board::descendantIds($id)));
             $tc = (int) $pdo->query("SELECT COUNT(*) c FROM topics WHERE forum_id IN ($in) AND deleted=0")->fetch()['c'];
@@ -269,19 +272,16 @@ class Topic
         return max(0, $secs - $since);
     }
 
-    /** Search topics by title for the merge picker, within $forumIds (the
-        forums where the actor may reply; [] finds nothing). */
-    public static function search(string $q, int $excludeId, array $forumIds, int $limit = 20): array
+    /** Search topics by title for the merge picker, within the viewer's
+        reply scope (the forums where the actor may reply; "0=1" finds none). */
+    public static function search(string $q, int $excludeId, ?array $viewer, int $limit = 20): array
     {
         $pdo = Db::pdo();
+        $visibleSql = ForumAccess::visibleSql($viewer, 't.forum_id', ForumAccess::REPLY);
         $q = trim(mb_substr($q, 0, 100));
-        if (!$forumIds) {
-            return [];
-        }
-        $in = implode(',', array_map('intval', $forumIds));
         if ($q === '') {
             $st = $pdo->prepare(
-                'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.deleted=0 AND t.forum_id IN (' . $in . ') ORDER BY t.last_post_at DESC LIMIT ?'
+                'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.deleted=0 AND ' . $visibleSql . ' ORDER BY t.last_post_at DESC LIMIT ?'
             );
             $st->bindValue(1, $excludeId, \PDO::PARAM_INT);
             $st->bindValue(2, $limit, \PDO::PARAM_INT);
@@ -289,7 +289,7 @@ class Topic
             return $st->fetchAll();
         }
         $st = $pdo->prepare(
-            'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.deleted=0 AND t.forum_id IN (' . $in . ') AND t.title LIKE ? ORDER BY t.last_post_at DESC LIMIT ?'
+            'SELECT t.id, t.title, t.slug, f.name AS forum_name FROM topics t JOIN forums f ON f.id=t.forum_id WHERE t.id != ? AND t.deleted=0 AND ' . $visibleSql . ' AND t.title LIKE ? ORDER BY t.last_post_at DESC LIMIT ?'
         );
         $st->bindValue(1, $excludeId, \PDO::PARAM_INT);
         $st->bindValue(2, \RetroBB\Models\Search::like($q), \PDO::PARAM_STR);

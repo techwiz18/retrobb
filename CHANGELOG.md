@@ -20,6 +20,18 @@
   a `.gitkeep` and its `.htaccess` stays tracked (issue #95).
 
 ### Fixed
+- The alert bell badge now counts exactly the alerts the alerts page shows:
+  both use one shared filter, so an alert with no topic (for example a
+  warning) and an alert whose topic row is gone keep appearing and count, and
+  alerts in forums the viewer may not view appear in neither (issue #100).
+- The moderation report queue no longer leaks a hidden forum: the list, its
+  count and the nav badge are filtered by the viewer's forum visibility, and
+  the resolve form, warn form, handle, delete-post and warn-author endpoints
+  return 404 for a report whose topic the viewer may not view — administrators
+  included, with no bypass. A guessed report id changes nothing (issue #99).
+- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
+  view instead of 301-redirecting to a URL that carries its title; visible
+  topics still redirect to their canonical URL (issue #99).
 - A resized transparent masthead logo keeps its alpha channel instead of
   gaining a black background (issue #95): the logo upload path moved onto the
   shared image module, which applies PNG/WebP alpha when downscaling. The
@@ -31,6 +43,42 @@
   a bare horizontal line, which encloses no area, so the filled path rendered
   nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
   fails if the SVG path is anything but filled rectangles.
+
+### Internal
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->
+
+- `ForumAccess::visibleSql()` (added with issue #99) is now the only way every
+  topic listing scopes itself: search, the forum page's topic list, the merge
+  picker, a profile's recent posts, the alerts list and its bell badge, and
+  both sitemap lists take a required viewer (`?array`, null = guest) and apply
+  the predicate inside their queries. The interim optional predicate/id-list
+  parameters whose null meant "unfiltered" are gone — `Search::query()`,
+  `Board::topics()`, `Notification::list()`, `Notification::unreadCount()`
+  and `Moderation::warningsFor()` changed signature, so out-of-tree callers
+  passing the old arguments will fail with an argument error. On upgrade,
+  review calls to `Topic::search($q, $excludeId, $viewer)`:
+  the third argument now takes the viewer instead of a forum-ID list.
+- The moderation queue now requires a viewer:
+  `Report::openList($viewer)` (optionally pass `$page` and `$perPage`) and
+  `Report::openCount($viewer)`. `ForumAccess::forumIds()` is now private;
+  external callers should scope their queries with the SQL predicate from
+  `ForumAccess::visibleSql($viewer)`. It defaults to the `forum_id` column and
+  the `ForumAccess::VIEW` action; pass the column and action as the optional
+  second and third arguments.
+- The sitemap is scoped to the current viewer. Signed-in responses use
+  `Cache-Control: private, no-cache` and must be revalidated before reuse.
+  Guests still receive `Cache-Control: public, max-age=3600` (issue #100).
+
+<!-- /coderabbit-ai-generated:v1 -->
+- The visibility rule is now guarded statically and at the boundary
+  (issue #101): `hygienecheck` fails when a controller or model queries topics
+  without the visibility module (the importer, `Post::find` and unread-id
+  derivation are exempt) or when a module outside it builds a viewer forum-id
+  list (the forum counter/recount queries are exempt), and the HTTP suite
+  proves a member who may view no forum gets empty search, alerts and profile
+  pages with a 200, a matching zero badge, and no server error.
 
 ## [0.7.0-beta.3] - 2026-11-30
 ### Added

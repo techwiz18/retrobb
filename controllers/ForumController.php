@@ -31,7 +31,7 @@ class ForumController
         }
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $perPage = \RetroBB\Core\Settings::int('topics_per_page');
-        $data = Board::topics($id, $page, $perPage);
+        $data = Board::topics($id, $me, $page, $perPage);
         $pages = (int) ceil($data['total'] / $perPage);
         $unread = $me ? \RetroBB\Models\TopicRead::unreadMap((int) $me['id'], array_map(fn($t) => (int) $t['id'], $data['topics'])) : [];
         page_users('forum', array_merge(
