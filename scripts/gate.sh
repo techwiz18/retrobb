@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build an isolated test board and run suites against those same values.
 #
-#   sh scripts/gate.sh <ns 0-99> [suite ...]
+#   sh scripts/gate.sh <ns 0-99|auto> [suite ...]
 #
 # The namespace derives the DB, board port and the install/bin ports
 # (see scripts/testenv.sh), so parallel worktrees cannot collide. The values
@@ -17,20 +17,42 @@ if [ ! -f "${ROOT}/bin/migrate.php" ]; then
     exit 2
 fi
 
-# auto: pick the lowest namespace no live/stale test board holds. testenv
-# already refuses a foreign container, but guessing a free ns by hand is the
-# step that used to collide.
+# auto: reserve the lowest free namespace across worktrees on this host.
 if [ "$NS" = auto ]; then
-    used="$(docker ps -a --format '{{.Names}}' | sed -n 's/^retrobb-test-\([0-9][0-9]*\)$/\1/p')"
+    if ! command -v flock >/dev/null 2>&1; then
+        echo "gate: auto namespaces require flock; install it or pass a namespace explicitly" >&2
+        exit 2
+    fi
+    lock_dir=/tmp/retrobb-gate-locks
+    (umask 077; mkdir -p "$lock_dir")
     for n in $(seq 0 99); do
-        case " ${used} " in *" ${n} "*) continue ;; esac
+        # Keep the lock file in place so all runs lock the same inode.
+        exec 9>>"$lock_dir/$n.lock"
+        if flock -n -E 2 9; then
+            :
+        else
+            lock_status=$?
+            exec 9>&-
+            [ "$lock_status" -eq 2 ] && continue
+            exit "$lock_status"
+        fi
+        # Refresh under the lock: the previous holder may have kept its board.
+        used="$(docker ps -a --format '{{.Names}}')"
+        if printf '%s\n' "$used" | grep -Fxq "retrobb-test-$n"; then
+            exec 9>&-
+            continue
+        fi
         busy=""
         if command -v ss >/dev/null 2>&1; then
             for p in $((8100 + n)) $((8200 + n)) $((8300 + n)); do
                 if ss -ltn 2>/dev/null | grep -q "[:.]${p} "; then busy=1; break; fi
             done
         fi
-        [ -n "$busy" ] && continue
+        if [ -n "$busy" ]; then
+            exec 9>&-
+            continue
+        fi
+        # The shell keeps fd 9 open through setup, suites and the EXIT trap.
         NS="$n"
         break
     done
