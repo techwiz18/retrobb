@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Settings.php';
+require_once __DIR__ . '/ProxyTrust.php';
 
 // Global helpers (no namespace for brevity in views).
 
@@ -149,219 +150,66 @@ function config_value(string $key, mixed $default = null): mixed
     return $cfg[$key] ?? $default;
 }
 
-/** Configured forwarded-header name (env wins over config.php). */
-function proxy_header_name(): string
-{
-    $name = getenv('RETROBB_PROXY_HEADER');
-    return trim((string) ($name === false ? config_value('trusted_proxy_header', '') : $name));
-}
-
-/** Configured proxy credential; empty disables credential mode. */
-function proxy_secret(): string
-{
-    $secret = getenv('RETROBB_PROXY_SECRET');
-    return trim((string) ($secret === false ? config_value('trusted_proxy_secret', '') : $secret));
-}
-
-/** Header carrying the proxy credential (must be set with proxy_secret()). */
-function proxy_secret_header_name(): string
-{
-    $name = getenv('RETROBB_PROXY_SECRET_HEADER');
-    return trim((string) ($name === false ? config_value('trusted_proxy_secret_header', '') : $name));
-}
-
-/** True when the credential header exactly matches the configured secret. A
- *  configured secret with no header name fails closed rather than downgrading
- *  to the IP allowlist. */
-function proxy_credential_valid(): bool
-{
-    $secret = proxy_secret();
-    $header = proxy_secret_header_name();
-    if ($secret === '' || $header === '') {
-        return false;
-    }
-    $value = trim((string) ($_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? ''));
-    return $value !== '' && hash_equals($secret, $value);
-}
-
-/** Explicit one-release escape hatch for a pre-#8 allowlist-less proxy. */
-function proxy_legacy_header_allowed(): bool
-{
-    $raw = getenv('RETROBB_TRUST_LEGACY_PROXY_HEADER');
-    return filter_var(
-        $raw === false ? config_value('trust_legacy_proxy_header', false) : $raw,
-        FILTER_VALIDATE_BOOLEAN
-    );
-}
-
-/** Whether this request is sent by a trusted proxy: a valid credential, or a
- *  direct peer inside a non-empty trusted_proxy_ips list. The legacy flag
- *  never enables forwarded-protocol trust, only the canonical-host exemption. */
-function proxy_request_trusted(): bool
-{
-    if (proxy_secret() !== '') {
-        return proxy_credential_valid();
-    }
-    $ranges = proxy_ranges();
-    if ($ranges === null || $ranges === []) {
-        return false;
-    }
-    return peer_is_trusted_proxy();
-}
-
 /**
- * Parsed trusted_proxy_ips ranges, once per request. A bare address is its
- * own /32 or /128. Null means the list is malformed: one bad entry must fail
- * the whole list closed, never be skipped — skipping is how a typo ends up
- * trusting everyone instead of nobody.
- *
- * @internal Use canonical_host_exempt() (or the dashboard's malformed check).
- * @return array<int, array{0: string, 1: int}>|null
+ * The one place proxy configuration, the request and the Board URL meet
+ * (spec #108). Resolved values go into core/ProxyTrust.php; nothing outside
+ * this accessor reads them for a trust decision. One instance per request, so
+ * the redirect check, the cookie flag and the dashboard cannot disagree. The
+ * CLI suites mutate $_SERVER between calls in one process, so a changed array
+ * rebuilds it — within a real request that cannot happen.
  */
-function proxy_ranges(): ?array
+function proxy_trust(): \RetroBB\Core\ProxyTrust
 {
-    static $done = false;
-    static $ranges = [];
-    if ($done) {
-        return $ranges;
+    static $config = null;
+    static $trust = null;
+    static $server = null;
+    if ($config === null) {
+        $env = static fn (string $name, string $key, mixed $default = '') =>
+            ($value = getenv($name)) === false ? config_value($key, $default) : $value;
+        $config = [
+            'header' => trim((string) $env('RETROBB_PROXY_HEADER', 'trusted_proxy_header')),
+            'secret' => trim((string) $env('RETROBB_PROXY_SECRET', 'trusted_proxy_secret')),
+            'secret_header' => trim((string) $env('RETROBB_PROXY_SECRET_HEADER', 'trusted_proxy_secret_header')),
+            'allowlist' => trim((string) $env('RETROBB_TRUSTED_PROXY_IPS', 'trusted_proxy_ips')),
+            'legacy_header' => filter_var(
+                $env('RETROBB_TRUST_LEGACY_PROXY_HEADER', 'trust_legacy_proxy_header', false),
+                FILTER_VALIDATE_BOOLEAN
+            ),
+        ];
     }
-    $done = true;
-    $raw = getenv('RETROBB_TRUSTED_PROXY_IPS');
-    $raw = trim((string) ($raw === false ? config_value('trusted_proxy_ips', '') : $raw));
-    if ($raw === '') {
-        return $ranges;
+    if ($trust === null || $server !== $_SERVER) {
+        $server = $_SERVER;
+        $trust = new \RetroBB\Core\ProxyTrust($config, $server, setting('board_url', ''));
     }
-    $ranges = [];
-    foreach (explode(',', $raw) as $entry) {
-        $entry = trim($entry);
-        $bits = null;
-        $addr = $entry;
-        if (str_contains($entry, '/')) {
-            [$addr, $bits] = explode('/', $entry, 2);
-        }
-        $bin = @inet_pton($addr);
-        $max = $bin === false ? -1 : strlen($bin) * 8;
-        // Canonical prefix only: no sign, no leading zeros, no oversized value.
-        if ($bin === false
-            || ($bits !== null && (!preg_match('/^(?:0|[1-9][0-9]*)$/', $bits) || (int) $bits > $max))) {
-            error_log('RetroBB: trusted_proxy_ips entry "' . $entry
-                . '" is not a valid IP address or CIDR range — no proxy is trusted.');
-            $ranges = null;
-            return null;
-        }
-        $ranges[] = [$bin, $bits === null ? $max : (int) $bits];
-    }
-    return $ranges;
-}
-
-/** Whether $ip (binary) falls inside the binary range started at $net. */
-function proxy_range_matches(string $net, string $ip, int $bits): bool
-{
-    if (strlen($net) !== strlen($ip)) {
-        return false;
-    }
-    if ($bits === 0) {
-        return true;
-    }
-    $bytes = intdiv($bits, 8);
-    if (substr($net, 0, $bytes) !== substr($ip, 0, $bytes)) {
-        return false;
-    }
-    $remainder = $bits % 8;
-    if ($remainder === 0) {
-        return true;
-    }
-    $mask = (0xFF << (8 - $remainder)) & 0xFF;
-    return (ord($net[$bytes]) & $mask) === (ord($ip[$bytes]) & $mask);
-}
-
-/** Whether the direct peer (REMOTE_ADDR) is inside trusted_proxy_ips. One
- *  walk for every consumer, so the canonical-host and HTTPS checks cannot
- *  disagree about who the proxy is. A malformed list trusts nobody. */
-function peer_is_trusted_proxy(): bool
-{
-    $ranges = proxy_ranges();
-    $peer = @inet_pton((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
-    if (!$ranges || $peer === false) {
-        return false;
-    }
-    foreach ($ranges as [$net, $bits]) {
-        if (proxy_range_matches($net, $peer, $bits)) {
-            return true;
-        }
-    }
-    return false;
+    return $trust;
 }
 
 /**
- * One request-level trust decision for the canonical-host 301 (issue #8):
- * the configured forwarded header's first value must be the board's
- * canonical host (or host:port when the Board URL names a port), and the
- * request must come from a trusted proxy — a valid credential, or a direct
- * peer in trusted_proxy_ips. An empty list trusts nobody unless the explicit
- * one-release legacy flag is on. Client IPs are deliberately not rewritten:
- * throttles, CAPTCHA and audit logs keep using REMOTE_ADDR.
+ * Whether this request is exempt from the canonical-host 301 (issue #8): the
+ * configured forwarded header's first value must be the board's canonical host
+ * (or host:port when the Board URL names a port), and the request must come
+ * from a trusted proxy. Client IPs are deliberately not rewritten: throttles,
+ * CAPTCHA and audit logs keep using REMOTE_ADDR. Policy lives in
+ * core/ProxyTrust.php (ADR 0002).
  */
 function canonical_host_exempt(): bool
 {
-    static $exempt = null;
-    if ($exempt !== null) {
-        return $exempt;
-    }
-    $exempt = false;
-    $header = proxy_header_name();
-    $key = 'HTTP_' . strtoupper(str_replace('-', '_', $header));
-    $value = $header !== '' ? trim((string) ($_SERVER[$key] ?? '')) : '';
-    if ($value === '') {
-        return false;
-    }
-    $board = setting('board_url', '');
-    $parts = ($board !== '' && preg_match('#^https?://#i', $board)) ? parse_url($board) : null;
-    $expected = strtolower((string) ($parts['host'] ?? ''));
-    $port = isset($parts['port']) ? (int) $parts['port'] : 0;
-    $first = trim(explode(',', $value)[0]);
-    $match = $expected !== '' && strcasecmp($first, $expected) === 0;
-    // nginx commonly forwards $http_host (host:port); accept that form when
-    // the Board URL names the same port. The portless $host stays valid.
-    if (!$match && $expected !== '' && $port > 0) {
-        $match = strcasecmp($first, $expected . ':' . $port) === 0;
-    }
-    if (!$match) {
-        return false;
-    }
-    if (proxy_secret() !== '') {
-        return $exempt = proxy_credential_valid();
-    }
-    $ranges = proxy_ranges();
-    if ($ranges === null) {
-        return false; // malformed list: fail closed
-    }
-    if ($ranges === []) {
-        // Explicit, temporary: the silent default is "trust nobody".
-        return $exempt = proxy_legacy_header_allowed();
-    }
-    return $exempt = peer_is_trusted_proxy();
+    return proxy_trust()->hostExempt();
 }
 
 /**
- * Whether this request arrived over HTTPS. Direct HTTPS wins. A proxy may
- * only speak for the protocol when the request is genuinely from a trusted
- * proxy — a valid credential, or a direct peer in a non-empty
- * trusted_proxy_ips list. The forwarded protocol must be single-valued: a
- * proxy that appends instead of overwriting gives the visitor the first
- * word, and trusting `https, http` would let them force the Secure flag.
- * The temporary legacy header flag deliberately does not apply here.
+ * Whether this request arrived over HTTPS. Delegates to the ProxyTrust module,
+ * whose rules keep this behaviour: direct HTTPS wins; a proxy may only speak
+ * for the protocol when the request is genuinely from a trusted proxy — a
+ * valid credential, or a direct peer in a non-empty trusted_proxy_ips list.
+ * The forwarded protocol must be single-valued: a proxy that appends instead
+ * of overwriting gives the visitor the first word, and trusting `https, http`
+ * would let them force the Secure flag. The temporary legacy header flag
+ * deliberately does not apply here.
  */
 function request_is_https(): bool
 {
-    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
-        return true;
-    }
-    $proto = (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');
-    if ($proto === '' || str_contains($proto, ',') || strtolower(trim($proto)) !== 'https') {
-        return false;
-    }
-    return proxy_request_trusted();
+    return proxy_trust()->https();
 }
 
 /**
