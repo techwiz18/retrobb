@@ -71,6 +71,7 @@ SUITES = [
     'subpathcheck',
     'guardcheck',
     'cryptocheck',
+    'proxycheck',
     'mfatest',
     'qrcodcheck',
     'upgradetest',
