@@ -83,7 +83,8 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   pushing.
 - **Integrate ticket branches with `sh scripts/merge-ticket.sh <branch>`.** It
   refuses a dirty tree, a non-integration branch or a branch already contained
-  (a no-op merge reports nothing rather than a false SHA), merges `--no-ff`,
+  (a no-op merge prints an error to stderr and exits 2 rather than reporting
+  a merge SHA), merges `--no-ff`,
   asserts the old tip is still an ancestor (a merge only adds history), and
   prints the real new SHA. A merge report's SHA is untrusted until
   `git rev-parse` agrees.
