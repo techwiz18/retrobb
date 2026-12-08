@@ -72,15 +72,22 @@ class SettingsAdminController
     /** @return array Security-page variables, plus a generated key when a write failed. */
     private function securityVars(?string $pendingKey = null): array
     {
+        $overview = \RetroBB\Models\Mfa::enrollmentOverview(
+            (string) ($_GET['filter'] ?? 'all'),
+            \RetroBB\Core\Page::requestedPage()
+        );
+        // Page links carry the filter the model normalised to, so a bogus
+        // filter value cannot ride along into every pager anchor.
+        $_GET['filter'] = $overview['filter'];
+        $mfaPage = \RetroBB\Core\Page::fromRequest($overview['total'], 100);
+        $mfaPage->redirectIfOutOfRange();
         return [
             'settings' => $this->settingsRows(),
             'appKeyReady' => \RetroBB\Core\AppKey::configured(),
             'appKeyFingerprint' => \RetroBB\Core\AppKey::fingerprint(),
             'pendingKey' => $pendingKey,
-            'mfaOverview' => \RetroBB\Models\Mfa::enrollmentOverview(
-                (string) ($_GET['filter'] ?? 'all'),
-                (int) ($_GET['page'] ?? 1)
-            ),
+            'mfaOverview' => $overview,
+            'mfaPage' => $mfaPage,
             'pageTitle' => 'Security — AdminCP',
         ];
     }
