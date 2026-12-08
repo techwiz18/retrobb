@@ -59,11 +59,13 @@ class MaintenanceAdminController
     public function modlogPage(): void
     {
         Guard::requireAdmin();
-        $modpage = max(1, (int) ($_GET['modpage'] ?? 1));
-        $modlog = \RetroBB\Core\Modlog::latest($modpage, 50);
+        $perPage = 50;
+        $modlog = \RetroBB\Core\Modlog::latest(\RetroBB\Core\Page::requestedPage(), $perPage);
+        $page = \RetroBB\Core\Page::fromRequest($modlog['total'], $perPage);
+        $page->redirectIfOutOfRange();
         View::render('admin/modlog', [
             'modlog' => $modlog['entries'], 'modtotal' => $modlog['total'],
-            'modpage' => $modpage, 'modpages' => max(1, (int) ceil($modlog['total'] / 50)),
+            'page' => $page,
             'pageTitle' => 'Mod log — AdminCP',
         ]);
     }

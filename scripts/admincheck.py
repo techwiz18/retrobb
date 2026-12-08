@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, session, login, csrf, sql as db_sql
+from _webtest import BASE as base, session, login, csrf, get, sql as db_sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 op = session()
@@ -577,6 +577,93 @@ check('user tier writes live only in the users module',
 check('plugin lifecycle calls go through core Plugins',
       only_in('Plugins::', 'Admin\\PluginsAdminController') and 'Plugins::toggle' in plugins
       and 'Plugins::loadOne' in plugins)
+# --- admin lists adopt the page value (issue #116, ADR 0004) --------------
+# Page truth comes from the DB at test time (issue #9); fixtures are removed
+# in finally blocks so the suite stays order-independent. A no-redirect
+# opener shares the admin session's cookie jar so redirect targets are visible.
+class NoRedir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        return None
+
+red_jar = http.cookiejar.CookieJar()
+redop = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(red_jar))
+login(redop, 'admin', 'admin123')
+noredir = urllib.request.build_opener(NoRedir(),
+                                      urllib.request.HTTPCookieProcessor(red_jar))
+
+def redirect_target(op, path):
+    try:
+        op.open(base + path).read()
+        return None, ''
+    except urllib.error.HTTPError as e:
+        e.read()
+        return e.code, e.headers.get('Location', '')
+
+def on_last_page(loc, pages, tail):
+    target = urllib.parse.urlsplit(loc)
+    query = urllib.parse.parse_qs(target.query, keep_blank_values=True)
+    if not target.path.endswith(tail):
+        return False
+    if pages > 1:
+        return query.get('page') == [str(pages)]
+    return 'page' not in query
+
+MARK = 'zz116 admin paging probe'
+db_sql("DELETE FROM modlog WHERE action='%s'" % MARK)
+actor_id = db_sql("SELECT id FROM users WHERE username='admin' LIMIT 1")
+db_sql("INSERT INTO modlog (actor_id, action, target_type, target_id, detail, created_at) VALUES "
+       + ','.join("(%s,'%s','board',0,'probe %d',NOW())" % (actor_id, MARK, i) for i in range(120)))
+try:
+    total = int(db_sql("SELECT COUNT(*) FROM modlog") or 0)
+    pages = (total + 49) // 50
+    code, loc = redirect_target(noredir, '/admin/modlog?page=999')
+    check('modlog out-of-range page redirects 302 to the last page',
+          code == 302 and on_last_page(loc, pages, '/admin/modlog'), (code, loc, pages))
+    _, _, last_html = get(op, loc)
+    check('modlog last page renders rows', 'recent-row' in last_html)
+    check('modlog uses the shared pager markup', '<div class="pagination">Pages:' in last_html)
+    check('modlog pager links ?page=N', '?page=' in last_html)
+    check('modlog pager no longer links modpage', 'modpage=' not in last_html)
+    code, _, old_html = get(op, '/admin/modlog?modpage=3')
+    check('old ?modpage=3 renders page one with 200, no error',
+          code == 200 and '<b>1</b>' in old_html and 'modpage=' not in old_html,
+          (code, '<b>1</b>' in old_html, 'modpage=' in old_html))
+finally:
+    db_sql("DELETE FROM modlog WHERE action='%s'" % MARK)
+
+bans_total = int(db_sql("SELECT COUNT(*) FROM bans") or 0)
+bans_pages = max(1, (bans_total + 49) // 50)
+code, loc = redirect_target(noredir, '/admin/bans?page=999')
+check('admin ban list out-of-range page redirects 302 to the last page',
+      code == 302 and on_last_page(loc, bans_pages, '/admin/bans'), (code, loc, bans_pages))
+_, _, bans_html = get(op, loc)
+check('admin ban list last page still lists bans', 'recent-row' in bans_html or 'No bans on record.' in bans_html)
+
+dan_id = db_sql("SELECT id FROM users WHERE username='dialup_dan' LIMIT 1")
+db_sql("INSERT INTO mfa_credentials (user_id, factor_type, secret_ciphertext, created_at)"
+       " VALUES (%s, 'totp', 'zz116probe', NOW())" % dan_id)
+try:
+    enrolled = int(db_sql("SELECT COUNT(DISTINCT user_id) FROM mfa_credentials") or 0)
+    mfa_pages = (enrolled + 99) // 100
+    code, loc = redirect_target(noredir, '/admin/security?filter=enrolled&page=999')
+    check('filtered mfa out-of-range page redirects 302', code == 302, (code, loc))
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(loc).query)
+    check('mfa redirect keeps the enrollment filter', query.get('filter') == ['enrolled'], loc)
+    check('mfa redirect lands on that filter last page',
+          on_last_page(loc, mfa_pages, '/admin/security'), (loc, mfa_pages))
+    _, _, land = get(op, loc)
+    check('mfa landing keeps the filter tab active',
+          re.search(r'data-filter="enrolled"[^>]*class="on"', land) is not None)
+    expected_ids = db_sql("SELECT DISTINCT user_id FROM mfa_credentials ORDER BY user_id"
+                          " LIMIT 100 OFFSET %d" % ((mfa_pages - 1) * 100)).splitlines()
+    rows = re.findall(r'<tr data-user="(\d+)"([^>]*)>', land)
+    actual_ids = [user_id for user_id, _ in rows]
+    check('mfa filtered landing shows the last page of enrolled users',
+          actual_ids == expected_ids, (actual_ids, expected_ids))
+    check('mfa filtered landing marks every row enrolled',
+          bool(rows) and all(' data-enrolled="yes"' in attrs for _, attrs in rows))
+finally:
+    db_sql("DELETE FROM mfa_credentials WHERE secret_ciphertext='zz116probe'")
 check('settings controller uses the core Settings registry',
       only_in('Settings::forPage', 'Admin\\SettingsAdminController')
       and 'Settings::coerce' in settings)

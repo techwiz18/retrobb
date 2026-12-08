@@ -1,4 +1,4 @@
-<?php /** @var array $forum */ /** @var array $ancestors */ /** @var array $children */ /** @var array $unreadForums */ /** @var bool $canStart */ /** @var bool $canModerate */ /** @var array $topics */ /** @var array $unread */ /** @var int $page */ /** @var int $pages */ /** @var int $total */ ?>
+<?php /** @var array $forum */ /** @var array $ancestors */ /** @var array $children */ /** @var array $unreadForums */ /** @var bool $canStart */ /** @var bool $canModerate */ /** @var array $topics */ /** @var array $unread */ /** @var \RetroBB\Core\Page $page */ /** @var int $total */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php foreach ($ancestors as $a): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($a)) ?>"><?= e($a['name']) ?></a> &raquo; <?php endforeach; ?><?= e($forum['name']) ?></div>
 <div class="maintitle"><?= e($forum['name']) ?></div>
 <div class="subtitle"><?= e($forum['description']) ?></div>
@@ -10,7 +10,7 @@
   <?php else: ?>
     <span class="muted">New topics are closed in this forum.</span>
   <?php endif; ?>
-  <span class="muted"><?= $total ?> topics · page <?= $page ?>/<?= max(1, $pages) ?></span>
+  <span class="muted"><?= $total ?> topics · page <?= $page->page() ?>/<?= $page->pageCount() ?></span>
 </div>
 <?php if ($children): ?>
 <div class="maintitle">Sub-forums</div>
@@ -55,4 +55,4 @@
   </form>
   <?php endif; ?>
 </div>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>

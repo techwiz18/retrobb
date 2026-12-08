@@ -1,4 +1,4 @@
-<?php /** @var array $items */ /** @var int $total */ /** @var int $page */ /** @var int $pages */ ?>
+<?php /** @var array $items */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Alerts</div>
 <div class="maintitle">Alerts (<?= (int) $total ?>)</div>
 <?php if (!$items): ?>
@@ -16,5 +16,5 @@
   </span></div>
 <?php endforeach; ?>
 </div>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
 <?php endif; ?>

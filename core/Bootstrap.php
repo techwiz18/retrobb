@@ -59,6 +59,7 @@ final class Bootstrap
         'core/ImageStore.php',
         'core/Cbor.php',
         'core/WebAuthn.php',
+        'core/Page.php',
         'core/ProxyTrust.php',
         'models/User.php',
         'models/Board.php',

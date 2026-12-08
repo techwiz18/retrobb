@@ -166,3 +166,20 @@ The last-resort page an entry point renders when its own rendering cannot be
 trusted: the themed 500 view for the web, the `file:line` page for the
 installer, the uncaught-exception trace for the CLI.
 _Avoid_: Error template, 500 page (alone)
+## Lists and pages
+
+**Page**:
+One numbered slice of a listing, such as the second page of a forum's topics.
+_Avoid_: Slice, offset, chunk, screen
+
+**Page count**:
+The number of pages a listing has, never less than one.
+_Avoid_: Total pages, pages
+
+**Pager**:
+The control on a listing that links its pages.
+_Avoid_: Pagination bar, page numbers
+
+**Out-of-range page**:
+A requested page number greater than the page count.
+_Avoid_: Invalid page, overflow page

@@ -14,6 +14,11 @@ catch them (retro, ready-for-agent batch #1-#30):
   core/Bootstrap.php (issue #102);
 - a namespaced file referencing a built-in class without a leading backslash
   (`Throwable` resolving to `RetroBB\Core\Throwable`, issue #102).
+  misnumbered header, a missing final `;`, a table missing from migrate.php's
+  `$ours` whitelist, a non-InnoDB engine);
+- a controller or model that re-invents the page seam, or a view that emits its
+  own page links, instead of using core/Page.php and the shared pager
+  (ADR 0004, spec #109).
 
 Registered in runtests.py so the gate and CI run it.
 """
@@ -30,6 +35,76 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'scripts')
 MIGRATIONS = os.path.join(ROOT, 'migrations')
 
+# The one module that may read a page parameter or count pages, and the one
+# partial that may emit page links (ADR 0004). These are file-level source
+# rules: a list that funnels its page through another helper still passes, so
+# the HTTP suites cover the list families we know.
+PAGE_MODULE = os.path.join('core', 'Page.php')
+PAGER = os.path.join('views', 'partials', 'page-pager.php')
+PAGE_RULES = (
+    ('controllers', re.compile(
+        r"\$_(?:GET|REQUEST)\s*\[\s*['\"](?:mod)?page['\"]\s*\]"
+        r"|filter_input\s*\(\s*INPUT_GET\s*,\s*['\"](?:mod)?page['\"]"),
+     'parses a page parameter'),
+    ('models', re.compile(
+        r"\$_(?:GET|REQUEST)\s*\[\s*['\"](?:mod)?page['\"]\s*\]"
+        r"|filter_input\s*\(\s*INPUT_GET\s*,\s*['\"](?:mod)?page['\"]"),
+     'parses a page parameter'),
+    ('controllers', re.compile(
+        r"(?:ceil|round|intdiv)\s*\([^;\n]*\bper_?pages?\b"
+        r"|\$pages?\s*=[^;\n]*/\s*\$?[A-Za-z_]*per_?pages?\b", re.I),
+     'computes a page count'),
+    ('models', re.compile(
+        r"(?:ceil|round|intdiv)\s*\([^;\n]*\bper_?pages?\b"
+        r"|\$pages?\s*=[^;\n]*/\s*\$?[A-Za-z_]*per_?pages?\b", re.I),
+     'computes a page count'),
+    ('views', re.compile(
+        r"<a\b[^>]*\bhref=\"[^\"]*(?:[?&](?:amp;)?(?:mod)?page=|/page-\d+)"),
+     'emits page links'),
+)
+# Planted bad snippets must offend; the real allowed files must not. Pins the
+# matchers themselves so a rule that silently stops matching fails the gate.
+PAGE_CASES = [
+    ('page parameter read', 'controllers/Bad.php',
+     "$p = (int) ($_GET['page'] ?? 1);", True),
+    ('dead modpage read', 'controllers/Bad.php',
+     "$p = (int) ($_GET['modpage'] ?? 1);", True),
+    ('page count from a per-page size', 'models/Bad.php',
+     '$pages = (int) ceil($total / $perPage);', True),
+    ('view-built page link', 'views/bad.php',
+     '<a href="?page=<?= $i ?>"><?= $i ?></a>', True),
+    ('view-built pretty page link', 'views/bad.php',
+     '<a href="<?= e($base . \'/page-2\') ?>">2</a>', True),
+    ('a non-anchor helper call is not page-link emission', 'views/bad.php',
+     '<?php $next = $seam->urlFor(\'list\', [\'page\' => $i]); ?>', False),
+    ('the page module may parse and count', PAGE_MODULE, None, False),
+    ('the shared pager may emit links', PAGER, None, False),
+]
+
+
+def page_seam_hits(rel, text):
+    """Page-seam problems in one file; its path decides which rules apply."""
+    if rel in (PAGE_MODULE, PAGER):
+        return []
+    hits = []
+    for folder, pattern, what in PAGE_RULES:
+        if not rel.startswith(folder + os.sep):
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if pattern.search(line):
+                hits.append('%s:%d %s' % (rel, lineno, what))
+    return hits
+
+
+def page_seam_offenders():
+    offenders = []
+    for folder, _pattern, _what in PAGE_RULES:
+        for path in sorted(glob.glob(os.path.join(ROOT, folder, '**', '*.php'),
+                                     recursive=True)):
+            rel = os.path.relpath(path, ROOT)
+            with open(path, encoding='utf-8') as fh:
+                offenders.extend(page_seam_hits(rel, fh.read()))
+    return sorted(set(offenders))
 # Viewer-visibility guard (issue #101, spec #97 decision 27): a controller or
 # model that queries topics must apply the visibility module, and no module
 # outside it may build a viewer forum-id list.
@@ -278,6 +353,22 @@ def main():
     check('namespaced code prefixes built-in classes with a backslash',
           not bare,
           '; '.join(bare) if bare else 'built-ins resolved globally or imported')
+    offenders = page_seam_offenders()
+    check('the page seam is the only page arithmetic (ADR 0004)',
+          not offenders,
+          '; '.join(offenders[:5]) if offenders else
+          'no controller/model page parse, no view page link')
+
+    wrong = []
+    for label, rel, snippet, want in PAGE_CASES:
+        if snippet is None:
+            with open(os.path.join(ROOT, rel), encoding='utf-8') as fh:
+                snippet = fh.read()
+        if bool(page_seam_hits(rel, snippet)) != want:
+            wrong.append(label)
+    check('the page-seam rules bite (planted snippets + allowed files)',
+          not wrong,
+          'mismatched: ' + ', '.join(wrong) if wrong else '%d cases' % len(PAGE_CASES))
     # --- viewer-visibility guard (issue #101) -----------------------------
     scoped = sorted(p for p in first_party_php()
                     if p.startswith('controllers/') or p.startswith('models/'))

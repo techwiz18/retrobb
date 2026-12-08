@@ -1,4 +1,4 @@
-<?php /** @var array $users */ /** @var int $page */ /** @var int $pages */ ?>
+<?php /** @var array $users */ /** @var \RetroBB\Core\Page $page */ ?>
 <div class="maintitle">Members</div>
 <div class="recent-list">
 <?php foreach ($users as $u): ?>
@@ -6,4 +6,4 @@
 <?php endforeach; ?>
 <?php if (!$users): ?><div class="empty">No members yet.</div><?php endif; ?>
 </div>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>

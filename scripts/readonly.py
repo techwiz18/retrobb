@@ -21,9 +21,15 @@ for path in ['/', '/forum/general-chat.f2', '/topic/what-was-your-first-forum.t2
              '/login', '/register', '/members', '/sitemap.xml']:
     check('GET %s is 200' % path, status(path)[0] == 200, status(path)[0])
 
-# ?page=N is not the canonical route — it 301s to /page-N
-check('topic ?page=2 canonicalizes (301)', status('/topic/what-was-your-first-forum.t2?page=2')[0] == 301,
-      status('/topic/what-was-your-first-forum.t2?page=2'))
+# ?page=N is the canonical topic route; a page past the end 302s to the last
+# page, and the old /page-N form 301s to ?page=N (#114).
+check('topic ?page=9999 past the end redirects (302)',
+      status('/topic/what-was-your-first-forum.t2?page=9999')[0] == 302,
+      status('/topic/what-was-your-first-forum.t2?page=9999'))
+check('topic /page-2 redirects to ?page=2 (301)',
+      status('/topic/what-was-your-first-forum.t2/page-2') == (
+          301, '/topic/what-was-your-first-forum.t2?page=2'),
+      status('/topic/what-was-your-first-forum.t2/page-2'))
 check('logged-out /admin is 403', status('/admin')[0] == 403, status('/admin')[0])
 check('bad topic slug 301s to canonical', status('/topic/nope.t1')[0] == 301, status('/topic/nope.t1'))
 check('bad member id 404s', status('/members/nope.u999')[0] == 404)
