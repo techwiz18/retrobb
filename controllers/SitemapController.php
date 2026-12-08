@@ -13,9 +13,8 @@ class SitemapController
         header('Content-Type: application/xml; charset=utf-8');
         $pdo = Db::pdo();
 
-        // Crawlers re-fetch sitemaps constantly; the content only changes when
-        // a topic or forum does. Cache for an hour and answer conditional GETs
-        // with 304 instead of rebuilding both result sets every hit.
+        // Cache guest responses for an hour and answer matching conditional
+        // GETs with 304 instead of rebuilding both result sets every hit.
         $lastMod = 0;
         try {
             $row = $pdo->query('SELECT MAX(last_post_at) m FROM topics WHERE deleted=0')->fetch();
@@ -30,17 +29,22 @@ class SitemapController
         // Include board_url in the validator: changing it changes every loc, so
         // a cached sitemap from before (or from a Host-poisoned era) must not
         // be answered with a 304.
-        $etag = 'sitemap-' . $lastMod . '-' . substr(md5((string) setting('board_url', '')), 0, 10);
-        header('Cache-Control: public, max-age=3600');
+        // The body follows the current viewer's matrix, so the validator must
+        // too: hiding a forum changes no last_post_at, and two viewers with
+        // different scopes must never share an ETag (a 304 would replay the
+        // wider viewer's cached body).
+        $viewer = \RetroBB\Core\Auth::user();
+        $scope = \RetroBB\Core\ForumAccess::visibleSql($viewer, 'id');
+        $etag = 'sitemap-' . $lastMod . '-' . substr(md5((string) setting('board_url', '') . '|' . $scope), 0, 10);
+        // Recheck the viewer's scope before a private cache reuses the body.
+        header('Cache-Control: ' . ($viewer ? 'private, no-cache' : 'public, max-age=3600'));
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastMod) . ' GMT');
         header('ETag: "' . $etag . '"');
-        $ifMod = (string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '');
         $ifNone = (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '');
-        // If both validators arrive, ETag wins (RFC 9110) — so a changed
-        // board_url cannot be masked by a stale If-Modified-Since.
-        $notModified = $ifNone !== ''
-            ? trim($ifNone, '"') === $etag
-            : ($ifMod !== '' && (int) strtotime($ifMod) >= $lastMod);
+        // Only the ETag can answer 304: Last-Modified is scope-blind, so
+        // honouring If-Modified-Since alone could replay another viewer's
+        // cached body.
+        $notModified = $ifNone !== '' && trim($ifNone, '"') === $etag;
         if ($notModified) {
             http_response_code(304);
             return;
@@ -51,17 +55,16 @@ class SitemapController
         echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
         // Sitemap locs must be absolute. Without board_url there is no safe
         // origin (never the request Host — H1), so omit them instead.
-        // Crawlers see the guest matrix: a hidden forum and its topics stay out.
-        $visible = \RetroBB\Core\ForumAccess::forumIds(null, \RetroBB\Core\ForumAccess::VIEW);
-        $in = $visible ? implode(',', $visible) : '0';
-        $forums = $pdo->query("SELECT id, name FROM forums WHERE id IN ($in)")->fetchAll();
+        // The lists follow the current viewer's matrix: a hidden forum and its
+        // topics stay out of every viewer's sitemap.
+        $forums = $pdo->query("SELECT id, name FROM forums WHERE " . \RetroBB\Core\ForumAccess::visibleSql($viewer, 'id'))->fetchAll();
         foreach ($forums as $f) {
             $loc = canonical_absolute_url(rtrim(Slug::forumUrl($f), '/'));
             if ($loc !== '') {
                 echo '<url><loc>' . e($loc) . '</loc></url>' . "\n";
             }
         }
-        $topics = $pdo->query("SELECT id, title FROM topics WHERE forum_id IN ($in) AND deleted=0 ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
+        $topics = $pdo->query("SELECT id, title FROM topics WHERE " . \RetroBB\Core\ForumAccess::visibleSql($viewer, 'forum_id') . " AND deleted=0 ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
         foreach ($topics as $t) {
             $loc = canonical_absolute_url(rtrim(Slug::topicUrl($t), '/'));
             if ($loc !== '') {
