@@ -1,4 +1,4 @@
-<?php /** @var array $topic */ /** @var array|null $forum */ /** @var array $forumAncestors */ /** @var array $posts */ /** @var array $reactions */ /** @var array $postActions */ /** @var bool $canModerate */ /** @var bool $canReply */ /** @var int $page */ /** @var int $pages */ /** @var int $perPage */ ?>
+<?php /** @var array $topic */ /** @var array|null $forum */ /** @var array $forumAncestors */ /** @var array $posts */ /** @var array $reactions */ /** @var array $postActions */ /** @var bool $canModerate */ /** @var bool $canReply */ /** @var \RetroBB\Core\Page $page */ /** @var int $perPage */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php foreach ($forumAncestors as $a): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($a)) ?>"><?= e($a['name']) ?></a> &raquo; <?php endforeach; ?><?php if ($forum): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($forum)) ?>"><?= e($forum['name']) ?></a> &raquo;<?php endif; ?> <?= e($topic['title']) ?></div>
 <div class="maintitle"><?= e($topic['title']) ?></div>
 <div class="actionrow">
@@ -35,7 +35,7 @@
   <?php endif; ?>
   <?php $me = \RetroBB\Core\Auth::user(); ?>
   <div class="posthead">
-    <a class="postnum" href="#p<?= (int) $p['id'] ?>">#<?= (($page - 1) * $perPage) + $i + 1 ?></a>
+    <a class="postnum" href="#p<?= (int) $p['id'] ?>">#<?= (($page->page() - 1) * $perPage) + $i + 1 ?></a>
     <span class="postdate"><?= e($p['created_at']) ?> (<?= e(time_ago($p['created_at'])) ?>)</span>
     <?php if ($me): ?>
     <span class="postactions">
@@ -73,7 +73,7 @@
 </div>
 <?php \RetroBB\Core\Hooks::render_template_hook('postbit_after', ['post' => $p]); ?>
 <?php endforeach; ?>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages, 'base' => \RetroBB\Core\Slug::topicUrl($topic)]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
 
 <div id="reply" class="replybox">
 <?php if (\RetroBB\Core\Auth::check()): ?>
