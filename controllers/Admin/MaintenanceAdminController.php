@@ -46,11 +46,8 @@ class MaintenanceAdminController
             // A configured header needs a usable trust method: a secret +
             // its header, or a non-empty proxy list. The legacy flag is an
             // explicit one-release opt-in, so it suppresses the warning.
-            'proxyHeaderIgnored' => proxy_header_name() !== ''
-                && (proxy_secret() !== ''
-                    ? proxy_secret_header_name() === ''
-                    : (proxy_ranges() === null
-                        || (proxy_ranges() === [] && !proxy_legacy_header_allowed()))),
+            // Same predicate the board enforces (core/ProxyTrust.php).
+            'proxyHeaderIgnored' => proxy_trust()->misconfigured(),
             'pageTitle' => 'AdminCP — ' . board_name(),
         ]);
     }
