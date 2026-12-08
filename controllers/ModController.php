@@ -20,7 +20,7 @@ class ModController
     {
         Guard::requireModerator();
         View::render('mod/index', [
-            'openReports' => \RetroBB\Models\Report::openCount(),
+            'openReports' => \RetroBB\Models\Report::openCount(Auth::user()),
             'activeBans' => Moderation::activeBanCount(),
             'pageTitle' => 'ModCP',
         ]);

@@ -20,9 +20,7 @@ class SearchController
         } elseif ($terms) {
             // The model keeps its defensive deep-page clamp; the value below
             // enforces the same cap for the pager and the last-page redirect.
-            $data = Search::query($terms, Page::requestedPage(), 15, \RetroBB\Core\ForumAccess::forumIds(
-                \RetroBB\Core\Auth::user(), \RetroBB\Core\ForumAccess::VIEW
-            ));
+            $data = Search::query($terms, \RetroBB\Core\Auth::user(), Page::requestedPage(), 15);
         }
         $page = Page::fromRequest($data['total'], 15, Search::MAX_PAGE);
         $page->redirectIfOutOfRange();

@@ -16,8 +16,7 @@ class AlertController
         Guard::requireLogin('/alerts');
         Guard::requireFeature('alerts', '/alerts');
         $me = (int) Auth::user()['id'];
-        $data = Notification::list($me, Page::requestedPage(), 25,
-            \RetroBB\Core\ForumAccess::forumIds(Auth::user()));
+        $data = Notification::list($me, Auth::user(), Page::requestedPage(), 25);
         $page = Page::fromRequest($data['total'], 25);
         $page->redirectIfOutOfRange();
         // Visiting alerts clears the bell badge.

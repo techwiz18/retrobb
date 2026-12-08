@@ -30,7 +30,7 @@ class ForumController
             redirect($canonical, 301);
         }
         $perPage = \RetroBB\Core\Settings::int('topics_per_page');
-        $data = Board::topics($id, \RetroBB\Core\Page::requestedPage(), $perPage);
+        $data = Board::topics($id, $me, \RetroBB\Core\Page::requestedPage(), $perPage);
         $page = \RetroBB\Core\Page::fromRequest($data['total'], $perPage);
         $page->redirectIfOutOfRange();
         $unread = $me ? \RetroBB\Models\TopicRead::unreadMap((int) $me['id'], array_map(fn($t) => (int) $t['id'], $data['topics'])) : [];

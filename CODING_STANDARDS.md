@@ -23,3 +23,11 @@ area painted, text present, a field's value — not the exact serialisation of
 it. Locking a format is a last resort: say why in the test, and keep the
 assertion beside the emitter it mirrors. (Issue #87: a QR test rebuilt the
 matrix from the path text and passed while the code rendered blank.)
+
+## Change surface
+
+Every signature change to a model or controller helper gets an `### Internal`
+changelog line, even when only in-repo callers use it. An out-of-tree caller
+cannot see the diff, so the changelog is its only notice. (Spec #97:
+`ForumAccess::forumIds()` became private and the listing models gained a
+required viewer.)

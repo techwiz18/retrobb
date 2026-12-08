@@ -401,7 +401,7 @@ class TopicController
         View::render('topic/merge', [
             'topic' => $topic,
             'q' => $q,
-            'candidates' => Topic::search($q, $id, ForumAccess::forumIds($me, ForumAccess::REPLY)),
+            'candidates' => Topic::search($q, $id, $me),
             'pageTitle' => 'Merge topic — ' . board_name(),
         ]);
     }
