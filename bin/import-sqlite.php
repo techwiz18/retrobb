@@ -6,14 +6,10 @@ declare(strict_types=1);
 // preserving ids, then prints row counts for verification.
 //
 // CLI-only: this reads a local file and rewrites the board, so it must never
-// be reachable over the web.
-if (PHP_SAPI !== 'cli') {
-    http_response_code(404);
-    exit;
-}
-
+// be reachable over the web (Bootstrap::cli refuses that).
 $root = dirname(__DIR__);
-require_once $root . '/core/Db.php';
+require_once $root . '/core/Bootstrap.php';
+\RetroBB\Core\Bootstrap::cli($root);
 
 use RetroBB\Core\Db;
 

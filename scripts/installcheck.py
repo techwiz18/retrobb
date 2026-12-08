@@ -82,6 +82,11 @@ def start_fresh():
 moved_lock = None
 lock_at_start = False
 try:
+    # The wizard deletes install.php on success. Back it up before anything
+    # can run a wizard, so a crash part-way through still restores the file
+    # instead of poisoning the next suite (upgradetest expects it present).
+    if os.path.isfile(INSTALL):
+        shutil.copy2(INSTALL, INSTALL_BAK)
     # Recover a lock left behind by a killed previous run before moving it.
     bak = LOCK + '.installcheck-bak'
     if not os.path.isfile(LOCK) and os.path.isfile(bak):
@@ -285,13 +290,12 @@ try:
     # A clean board used to install every table and the owner, then die with
     # the generic "Installation error" page while seeding the welcome thread:
     # install.php never required core/PostBody.php, which Topic::create needs.
-    # The success path deletes install.php, so keep a copy to restore below.
+    # The success path deletes install.php; the early backup restores it.
     server_sql("DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
                "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
                % (WDB, WDB, WDB))
     write_cfg(WDB)
     start_fresh()
-    shutil.copy2(INSTALL, INSTALL_BAK)
     op3 = new_opener()
     csrf_re = re.compile(r'name="csrf" value="([^"]+)"')
     code, body, _ = req(op3, FRESH, '/install.php?step=database')

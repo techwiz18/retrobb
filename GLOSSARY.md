@@ -149,6 +149,23 @@ A plugin manifest written before manifest IDs, identified by its directory
 name until it is updated.
 _Avoid_: Old plugin, beta plugin
 
+## Startup
+
+**Entry point**:
+The first PHP file a run executes: the front controller for web requests,
+the installer wizard for setup, or a CLI script for maintenance.
+_Avoid_: Boot file, index
+
+**Mode**:
+The kind of run an entry point declares to the startup module: web,
+installer or CLI, deciding which hardening and fallback apply.
+_Avoid_: Context, environment
+
+**Fallback page**:
+The last-resort page an entry point renders when its own rendering cannot be
+trusted: the themed 500 view for the web, the `file:line` page for the
+installer, the uncaught-exception trace for the CLI.
+_Avoid_: Error template, 500 page (alone)
 ## Lists and pages
 
 **Page**:

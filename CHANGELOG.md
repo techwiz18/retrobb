@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 ### Changed
+- Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
+  owns the empty-404 refusal of a direct web request, so a new `bin/` script
+  cannot forget it and no script carries its own SAPI check or require list.
+
 - Every list now pages through one `?page=N` address and the one shared pager:
   a `/topic/…/page-N` link redirects 301 to the query form, and an
   out-of-range page redirects 302 to the last page without being cached instead

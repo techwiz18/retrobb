@@ -8,6 +8,12 @@ catch them (retro, ready-for-agent batch #1-#30):
 - a suite that hardcodes a shared-fixture id instead of discovering it
   (AGENTS.md "Test discipline"), which only fails on a drifted board;
 - a migration that breaks a mechanical rule in docs/ops/migrations.md (a
+  misnumbered header, a missing final `;`, a table missing from the migrator's
+  `$ours` whitelist, a non-InnoDB engine).
+- a core, model or controller file missing from the startup require graph in
+  core/Bootstrap.php (issue #102);
+- a namespaced file referencing a built-in class without a leading backslash
+  (`Throwable` resolving to `RetroBB\Core\Throwable`, issue #102).
   misnumbered header, a missing final `;`, a table missing from migrate.php's
   `$ours` whitelist, a non-InnoDB engine);
 - a controller or model that re-invents the page seam, or a view that emits its
@@ -23,6 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _php import mask_comments
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -165,17 +172,72 @@ def registered():
 
 
 def ours_tables():
-    """The charset-healing whitelist in bin/migrate.php."""
-    text = open(os.path.join(ROOT, 'bin', 'migrate.php'), encoding='utf-8').read()
+    """The charset-healing whitelist in core/Migrator.php."""
+    text = open(os.path.join(ROOT, 'core', 'Migrator.php'), encoding='utf-8').read()
     m = re.search(r"\$ours\s*=\s*\[(.*?)\];", text, re.S)
     return set(re.findall(r"'([a-z0-9_]+)'", m.group(1))) if m else set()
+
+
+def bootstrap_graph():
+    """The single ordered require graph in core/Bootstrap.php."""
+    text = open(os.path.join(ROOT, 'core', 'Bootstrap.php'), encoding='utf-8').read()
+    m = re.search(r"\bconst\s+FILES\s*=\s*\[(.*?)\]\s*;", mask_comments(text), re.S)
+    return {match[2] for match in re.finditer(r"""(['"])([^'"]+\.php)\1""", m[1])} if m else set()
+
+
+def graph_problems():
+    """Every core/model/controller file must be in the startup graph (issue #102)."""
+    graph = bootstrap_graph()
+    if not graph:
+        return ['core/Bootstrap.php: could not parse the FILES require graph']
+    problems = []
+    for sub in ('core', 'models', 'controllers'):
+        for path in sorted(glob.glob(os.path.join(ROOT, sub, '**', '*.php'), recursive=True)):
+            rel = os.path.relpath(path, ROOT)
+            if rel == os.path.join('core', 'Bootstrap.php'):
+                continue
+            if rel not in graph:
+                problems.append('%s: missing from the Bootstrap FILES require graph' % rel)
+    return problems
+
+
+GLOBAL_TYPES = ('Throwable', 'Exception', 'PDO', 'PDOException', 'Closure',
+                'stdClass', 'DateTime', 'DateTimeImmutable', 'JsonException')
+
+
+def bare_global_problems():
+    """Namespaced code must write \\Throwable or import it (issue #102).
+
+    A bare `Throwable` inside `namespace RetroBB\\Core` resolves to
+    `RetroBB\\Core\\Throwable`, so a catch or exception handler silently never
+    matches. Files in the global namespace (core/helpers.php) are exempt.
+    """
+    pattern = re.compile(r'(?<![\\\w$])(%s)\b' % '|'.join(GLOBAL_TYPES))
+    problems = []
+    for sub in ('core', 'models', 'controllers'):
+        for path in sorted(glob.glob(os.path.join(ROOT, sub, '**', '*.php'), recursive=True)):
+            text = open(path, encoding='utf-8').read()
+            if not re.search(r'^namespace\s', text, re.M):
+                continue
+            imported = set()
+            for m in re.finditer(r'^\s*use\s+(?!function\b|const\b)\\?([\w\\]+)(?:\s+as\s+(\w+))?\s*;',
+                                 text, re.M):
+                imported.add(m.group(2) or m.group(1).rsplit('\\', 1)[-1])
+            rel = os.path.relpath(path, ROOT)
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if line.lstrip().startswith(('//', '#', '*', '/*')):
+                    continue
+                for m in pattern.finditer(line):
+                    if m.group(1) not in imported:
+                        problems.append('%s:%d bare %s' % (rel, lineno, m.group(1)))
+    return problems
 
 
 def migration_problems():
     """Mechanical rules from docs/ops/migrations.md, per migrations/*.sql."""
     ours = ours_tables()
     if not ours:
-        return ['bin/migrate.php: could not parse the $ours whitelist']
+        return ['core/Migrator.php: could not parse the $ours whitelist']
     problems = []
     for path in sorted(glob.glob(os.path.join(MIGRATIONS, '*.sql'))):
         name = os.path.basename(path)
@@ -205,7 +267,7 @@ def migration_problems():
                 r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_]+)',
                 text, re.I):
             if table not in ours:
-                problems.append('%s: CREATE TABLE %s is not in bin/migrate.php $ours'
+                problems.append('%s: CREATE TABLE %s is not in core/Migrator.php $ours'
                                 % (name, table))
 
         for engine in re.findall(r'ENGINE\s*=\s*(\w+)', text, re.I):
@@ -282,6 +344,15 @@ def main():
           not problems,
           '; '.join(problems) if problems else 'header, terminator, $ours, engine')
 
+    missing = graph_problems()
+    check('every core/model/controller file is in the startup require graph',
+          not missing,
+          '; '.join(missing) if missing else '%d files in graph' % len(bootstrap_graph()))
+
+    bare = bare_global_problems()
+    check('namespaced code prefixes built-in classes with a backslash',
+          not bare,
+          '; '.join(bare) if bare else 'built-ins resolved globally or imported')
     offenders = page_seam_offenders()
     check('the page seam is the only page arithmetic (ADR 0004)',
           not offenders,
