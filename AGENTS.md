@@ -73,6 +73,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 - The test board runs with `opcache.enable=0` (`scripts/testenv.sh`), so config
   rewrites are visible on the next request. Do not add opcache revalidation
   sleeps; keep only waits that exercise real time.
+- CLI suites run `php -r` snippets that mutate `$_SERVER` between calls in one
+  process (`sessiontest` sets HTTPS on, then off, and expects both answers).
+  Anything caching request state must key on the array, or those suites fail.
 - The user tests concurrently in their browser — page-text counts race; assert
   on DB truth instead.
 - `require_once` is for class files ONLY. `config.php` returns a value, so it
@@ -88,9 +91,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `git branch --show-current` immediately before committing, not just before
   pushing.
 - **Integrate ticket branches with `sh scripts/merge-ticket.sh <branch>`.** It
-  refuses a dirty tree or a non-integration branch, merges `--no-ff`, asserts
-  the old tip is still an ancestor (a merge only adds history), and prints the
-  real new SHA. A merge report's SHA is untrusted until `git rev-parse` agrees.
+  refuses a dirty tree, a non-integration branch or a branch already contained
+  (a no-op merge prints an error to stderr and exits 2 rather than reporting
+  a merge SHA), merges `--no-ff`,
+  asserts the old tip is still an ancestor (a merge only adds history), and
+  prints the real new SHA. A merge report's SHA is untrusted until
+  `git rev-parse` agrees.
 - `avatartest`'s "valid upload ok: False" is normal in the dev container: it
   uploads 100×100 while the test DB caps at 90×90, and the image has no GD, so
   the code correctly rejects instead of resizing. Only treat it as a failure
