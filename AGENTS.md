@@ -56,6 +56,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   (survives reboots/recreates — verified 2026-10-10 after a wipe scare). Databases: `retrobb_live` (USER DATA,
   never drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
   staging for installer tests).
+- **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
 - `sh scripts/testenv.sh --down` tears down what `testenv`/`gate` left behind:
