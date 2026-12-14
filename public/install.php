@@ -614,7 +614,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
 <main><div class="installbox">
 <?php if ($step === 'done'): ?>
   <?= step_bar('done') ?>
-  <div class="maintitle">Welcome aboard! 🎉</div>
+  <div class="maintitle">Welcome aboard!</div>
   <div class="flash-ok">Your board is installed. Log in with the admin account you just created.</div>
   <?php if (($values['board_url'] ?? '') === ''): ?>
   <p class="muted">Board URL is empty — set it in AdminCP → Settings. Until then password-reset and verification emails cannot be sent, and canonical and sitemap links stay relative.</p>

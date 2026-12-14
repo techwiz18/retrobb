@@ -80,7 +80,7 @@
   <?php if (!$canReply): ?>
     <div class="locked">Replies are closed in this forum.</div>
   <?php elseif ((int) $topic['locked'] === 1 && !$canModerate): ?>
-    <div class="locked">🔒 This topic is locked.</div>
+    <div class="locked"><?= icon('lock') ?> This topic is locked.</div>
   <?php else: ?>
   <div class="maintitle">Post a reply</div>
   <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply">

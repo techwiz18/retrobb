@@ -9,6 +9,17 @@ require_once __DIR__ . '/ProxyTrust.php';
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
 const RETROBB_VERSION = '0.7.0-beta.3';
 
+/**
+ * Inline SVG icon from the layout sprite. Decorative by default; pass $label
+ * for a state icon so assistive tech still gets the meaning as text.
+ */
+function icon(string $name, string $label = ''): string
+{
+    $cls = in_array($name, ['folder', 'folder-new'], true) ? 'icon icon-folder' : 'icon';
+    return '<svg class="' . $cls . '" aria-hidden="true" focusable="false"><use href="#i-' . e($name) . '"/></svg>'
+        . ($label !== '' ? '<span class="icon-label">' . e($label) . '</span>' : '');
+}
+
 function e(?string $s): string
 {
     return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
