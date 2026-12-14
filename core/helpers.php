@@ -553,7 +553,7 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     // design-exempt(avatar-hue): the one computed colour; the hygiene guard proves its worst hue (3:1).
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
-    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,38%)">' . e($initial) . '</span>';
+    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;color:#fff;background:hsl(' . $hue . ',45%,38%)">' . e($initial) . '</span>';
 }
 
 /**

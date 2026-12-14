@@ -32,12 +32,11 @@ final class ThemePreview
             }
         }
         $label = ($caption !== '' ? $caption . ' ' : '') . ucfirst($mode);
-        $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $folder = '<svg class="tp-folder" viewBox="0 0 24 20" width="22" height="18" aria-hidden="true" focusable="false"><path d="M1.5 3.5h7l2 2.5h12v11.5h-21z"/></svg>';
         $row = static fn (string $cls, string $title, string $chip) => '<div class="tp-row ' . $cls . '">' . $folder
             . '<span class="tp-link">' . $title . '</span> <span class="tp-chip">' . $chip . '</span></div>';
-        return '<div class="theme-preview" role="group" aria-label="Preview: ' . $h($label) . '" style="' . $vars . '">'
-            . '<div class="tp-head"><b>RetroBB</b> <span>' . $h(ucfirst($mode)) . ' preview</span></div>'
+        return '<div class="theme-preview" role="group" aria-label="Preview: ' . e($label) . '" style="' . $vars . '">'
+            . '<div class="tp-head"><b>RetroBB</b> <span>' . e(ucfirst($mode)) . ' preview</span></div>'
             . '<div class="tp-body">'
             . '<div class="tp-cat">General</div>'
             . $row('', 'Welcome and rules', 'New')
@@ -53,8 +52,7 @@ final class ThemePreview
      */
     public static function skinCard(string $skin, string $label, string $description): string
     {
-        $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-        $out = '<div class="tp-card"><div class="tp-card-title"><b>' . $h($label) . '</b> <span>' . $h($description) . '</span></div><div class="tp-halves">';
+        $out = '<div class="tp-card"><div class="tp-card-title"><b>' . e($label) . '</b> <span>' . e($description) . '</span></div><div class="tp-halves">';
         foreach (Theme::MODES as $mode) {
             $out .= self::render($skin, $mode, Theme::shippedPalette($skin, $mode), $label);
         }

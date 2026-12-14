@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Changed
+- Design-integrity review fixes (#125): the installer's active step, the avatar initial and the midnight light muted text now meet their contrast floors in every skin and mode (`Muted text on page background` joins `Theme::CONTRAST_PAIRS`), the retro page frame and avatar no longer paint an opaque white inset shadow (the design guard now scans `box-shadow`), and the AdminCP dashboard cards no longer borrow the flame and lock state icons.
 - Design guard (issue #131, spec #125): the static hygiene suite now enforces
   the design contract with five rules, each proven on deliberately bad
   fixtures: no colour literal outside the token blocks (stylesheet, `<style>`
@@ -96,33 +97,6 @@
   ignored the way `public/avatars/*` already was, while the folder ships with
   a `.gitkeep` and its `.htaccess` stays tracked (issue #95).
 
-### Fixed
-- The alert bell badge now counts exactly the alerts the alerts page shows:
-  both use one shared filter, so an alert with no topic (for example a
-  warning) and an alert whose topic row is gone keep appearing and count, and
-  alerts in forums the viewer may not view appear in neither (issue #100).
-- The moderation report queue no longer leaks a hidden forum: the list, its
-  count and the nav badge are filtered by the viewer's forum visibility, and
-  the resolve form, warn form, handle, delete-post and warn-author endpoints
-  return 404 for a report whose topic the viewer may not view — administrators
-  included, with no bypass. A guessed report id changes nothing (issue #99).
-- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
-  view instead of 301-redirecting to a URL that carries its title; visible
-  topics still redirect to their canonical URL (issue #99).
-- A resized transparent masthead logo keeps its alpha channel instead of
-  gaining a black background (issue #95): the logo upload path moved onto the
-  shared image module, which applies PNG/WebP alpha when downscaling. The
-  theme suite now uploads an oversized transparent PNG through the real form
-  and asserts the stored file still carries an alpha channel, plus WebP
-  transparency.
-- The two-step verification enrollment page painted a blank white square
-  instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
-  a bare horizontal line, which encloses no area, so the filled path rendered
-  nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
-  fails if the SVG path is anything but filled rectangles.
-
-### Internal
-- New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->
@@ -157,6 +131,31 @@
   list (the forum counter/recount queries are exempt), and the HTTP suite
   proves a member who may view no forum gets empty search, alerts and profile
   pages with a 200, a matching zero badge, and no server error.
+
+### Fixed
+- The alert bell badge now counts exactly the alerts the alerts page shows:
+  both use one shared filter, so an alert with no topic (for example a
+  warning) and an alert whose topic row is gone keep appearing and count, and
+  alerts in forums the viewer may not view appear in neither (issue #100).
+- The moderation report queue no longer leaks a hidden forum: the list, its
+  count and the nav badge are filtered by the viewer's forum visibility, and
+  the resolve form, warn form, handle, delete-post and warn-author endpoints
+  return 404 for a report whose topic the viewer may not view — administrators
+  included, with no bypass. A guessed report id changes nothing (issue #99).
+- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
+  view instead of 301-redirecting to a URL that carries its title; visible
+  topics still redirect to their canonical URL (issue #99).
+- A resized transparent masthead logo keeps its alpha channel instead of
+  gaining a black background (issue #95): the logo upload path moved onto the
+  shared image module, which applies PNG/WebP alpha when downscaling. The
+  theme suite now uploads an oversized transparent PNG through the real form
+  and asserts the stored file still carries an alpha channel, plus WebP
+  transparency.
+- The two-step verification enrollment page painted a blank white square
+  instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
+  a bare horizontal line, which encloses no area, so the filled path rendered
+  nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
+  fails if the SVG path is anything but filled rectangles.
 
 ## [0.7.0-beta.3] - 2026-11-30
 ### Added

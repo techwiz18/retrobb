@@ -665,8 +665,8 @@ check('dark preview carries the dark palette, not the light one',
 check('no warning on a plain page load', 'theme-warning' not in page)
 
 # A saved colour appears in the preview; a valid save shows no warning.
-out, _ = post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'bg': '#d0dcec'}}}})
-check('valid save shows the saved colour in the preview', '--bg:#d0dcec' in preview_of(out), preview_of(out)[:120])
+out, _ = post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'bg': '#e6edf6'}}}})
+check('valid save shows the saved colour in the preview', '--bg:#e6edf6' in preview_of(out), preview_of(out)[:120])
 check('valid save shows no contrast warning', 'theme-warning' not in out)
 
 # A failing pair still saves, and the warning names it.
@@ -688,7 +688,7 @@ check('reset page shows no contrast warning', 'theme-warning' not in page)
 
 # Contrast helper and pair list, against the independent calculation.
 CPROBE = r"""<?php
-require_once '/app/core/Settings.php'; require_once '/app/core/Theme.php'; require_once '/app/core/ThemePreview.php';
+require_once '/app/core/helpers.php'; require_once '/app/core/Settings.php'; require_once '/app/core/Theme.php'; require_once '/app/core/ThemePreview.php';
 use RetroBB\Core\Theme; use RetroBB\Core\ThemePreview;
 $o = ['bw' => Theme::contrast('#000', '#ffffff'), 'ww' => Theme::contrast('#fff', '#FFFFFF'), 'grey' => Theme::contrast('#777777', '#fff'), 'rev' => Theme::contrast('#fff', '#777')];
 $o['shipped_fail'] = [];

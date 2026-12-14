@@ -45,6 +45,7 @@ final class Theme
         ['Link on panel', 'link', 'panel'],
         ['Link on row', 'link', 'row'],
         ['Muted text on row', 'muted', 'row'],
+        ['Muted text on page background', 'muted', 'bg'],
         ['Muted text on bar', 'muted', 'bar-bg'],
         ['Sub text on sub background', 'sub-text', 'sub-bg'],
         ['Input text on input background', 'input-text', 'input-bg'],
