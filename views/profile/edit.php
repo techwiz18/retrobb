@@ -1,6 +1,6 @@
 <?php /** @var array $edituser */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?= username_html($edituser) ?> &raquo; Edit profile</div>
-<div class="maintitle">Edit profile</div>
+<h1 class="maintitle">Edit profile</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <div class="admin-grid">
 <form method="post" class="form">
@@ -14,7 +14,7 @@
 <form method="post" class="form" enctype="multipart/form-data">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="avatar">
-  <div class="maintitle">Avatar</div><br>
+  <h2 class="maintitle">Avatar</h2><br>
   <div><?= avatar_html($edituser) ?></div><br>
   <label><input type="radio" name="avatar_kind" value="none" <?= ($edituser['avatar_kind'] ?? 'none') === 'none' ? 'checked' : '' ?>> No avatar</label><br>
   <?php if (feature('avatars_upload')): ?>
@@ -39,7 +39,7 @@
   <button class="btn" type="submit">Change password</button>
 </form>
 <div class="form narrow">
-  <div class="maintitle">Security</div>
+  <h2 class="maintitle">Security</h2>
   <p><a href="<?= e(url('/settings/security')) ?>">Authenticator apps and recovery codes</a></p>
 </div>
 </div>

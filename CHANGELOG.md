@@ -2,6 +2,58 @@
 
 ## [Unreleased]
 ### Changed
+- Post prose is capped at 34em so lines run about 75 characters instead of about 89 beside the avatar column (#127).
+- Design-integrity review fixes (#125): the installer's active step, the avatar initial and the midnight light muted text now meet their contrast floors in every skin and mode (`Muted text on page background` joins `Theme::CONTRAST_PAIRS`), the retro page frame and avatar no longer paint an opaque white inset shadow (the design guard now scans `box-shadow`), and the AdminCP dashboard cards no longer borrow the flame and lock state icons.
+- Design guard (issue #131, spec #125): the static hygiene suite now enforces
+  the design contract with five rules, each proven on deliberately bad
+  fixtures: no colour literal outside the token blocks (stylesheet, `<style>`
+  blocks, inline styles), the stylesheet's token set equals `Theme::TOKENS`
+  for every skin and mode, complete dark maps with matching auto maps, shipped
+  palettes meeting every contrast pair (plus the avatar initial at its worst
+  hue), and no decorative emoji in view chrome. The guard is file-level, not a
+  browser; limits are listed in `scripts/hygienecheck.py`. Leaks it found are
+  fixed: ban, plugin and installer status colours now use `.status-ok/-bad/-warn`
+  tokens, the installer's requirement ticks read OK/Missing, the sitemap
+  stylesheet uses the board stylesheet and tokens, and stray decorative
+  emoji (mention alert, empty report queue, super-admin star) are gone.
+  The theme suite adds the skin x theme render matrix.
+- Board chrome hierarchy (issue #127, spec #125): the masthead is a solid
+  `header-bg` surface with header-text tagline; the category band
+  (`title-a` to `cat`) is the only gradient bar. Each page now has one `h1`
+  and `h2` sections (page titles are plain headings with a rule, the empty
+  "Board Index" bar is gone; the board index heading is "Forums"). Type is
+  15px on a 1.55 line height on the 11/12/13/15/16/18px scale and the panel
+  is 880px wide. AdminCP/ModCP in the user box are neutral small buttons;
+  New/Pinned/Locked text badges render at every width. Class names and
+  breakpoints are unchanged.
+
+- Board accessibility (issue #128, spec #125): a skip link is the first
+  focusable element and targets `main#main`; the search field has a visually
+  hidden label (placeholder kept); one global `:focus-visible` ring uses the
+  link token; the skin/theme controls are 24px tall (44px on phones); generated
+  avatar initials are now 45% saturation / 38% lightness with white text, at or
+  above 3:1 for every hue. No JavaScript added.
+- Board chrome draws its own icons: one inline SVG sprite (folder, folder-new, topic, hot, lock, pin) replaces the system emoji on forum and topic rows, the Info Center, locked and warning notices and the AdminCP/ModCP card labels. Folders use the accent token; the rest follow the text colour. State icons carry a hidden text label. Reaction emoji and the picker are unchanged (#129).
+- The theme token contract is complete (issue #126, spec #125): thirteen tokens
+  (`header-bg`, `header-text`, `accent`, `accent-text`, `strong-text`,
+  `code-bg`, `code-text`, `success-*`, `danger-*`, `warn-*`) join the existing
+  twenty-two, every skin defines them in both modes, and the composer toolbar,
+  locked notice, flash messages, group badges, code block, pill and avatar text
+  now follow the active skin and mode instead of fixed colours. Every dark map
+  now defines the category value that used to fall back to the light one.
+  Existing override documents stay valid; the editor lists the new tokens.
+  `Theme::shippedPalette()` and `Theme::effectivePalette()` expose the palettes.
+- The AdminCP theme editor and the installer show the real palette (issue #130,
+  spec #125). One server-rendered preview strip (masthead, category band, two
+  forum rows with a folder, a link, a chip and a button) shows the selected skin
+  and mode with the board's current colours; token inputs are grouped as Header,
+  Surfaces, Text and links, Accent and chips, Bars and buttons, Inputs, Notices
+  and Code. After a save, a text/background pair below 4.5:1 shows a non-blocking
+  warning naming the pair; saving, validation and reset are unchanged. The
+  installer's three hand-drawn swatches are now three cards, each with a light
+  and a dark half using the shipped values, and midnight is described as navy
+  bars on a white body. The silver light muted colour is darkened to reach 4.5:1
+  on the bar background.
 - Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
   owns the empty-404 refusal of a direct web request, so a new `bin/` script
   cannot forget it and no script carries its own SAPI check or require list.
@@ -28,6 +80,12 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
+- `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
+  `shippedParseCount()`; `Theme::TOKENS` grows from 22 to 35 names (issue #126).
+- New `Theme::contrast($a, $b)`, `Theme::failingPairs($palette)`, `Theme::GROUPS`,
+  `Theme::CONTRAST_PAIRS`, and `core/ThemePreview.php` (`render($skin, $mode, ?$palette, $caption)`,
+  `skinCard($skin, $label, $description)`) (issue #130).
 - Avatar uploads now cross a shared image module (`core/ImageStore.php`,
   `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
   type allowlist, generated names, move-or-resize and deletion live in one
@@ -40,32 +98,6 @@
   ignored the way `public/avatars/*` already was, while the folder ships with
   a `.gitkeep` and its `.htaccess` stays tracked (issue #95).
 
-### Fixed
-- The alert bell badge now counts exactly the alerts the alerts page shows:
-  both use one shared filter, so an alert with no topic (for example a
-  warning) and an alert whose topic row is gone keep appearing and count, and
-  alerts in forums the viewer may not view appear in neither (issue #100).
-- The moderation report queue no longer leaks a hidden forum: the list, its
-  count and the nav badge are filtered by the viewer's forum visibility, and
-  the resolve form, warn form, handle, delete-post and warn-author endpoints
-  return 404 for a report whose topic the viewer may not view — administrators
-  included, with no bypass. A guessed report id changes nothing (issue #99).
-- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
-  view instead of 301-redirecting to a URL that carries its title; visible
-  topics still redirect to their canonical URL (issue #99).
-- A resized transparent masthead logo keeps its alpha channel instead of
-  gaining a black background (issue #95): the logo upload path moved onto the
-  shared image module, which applies PNG/WebP alpha when downscaling. The
-  theme suite now uploads an oversized transparent PNG through the real form
-  and asserts the stored file still carries an alpha channel, plus WebP
-  transparency.
-- The two-step verification enrollment page painted a blank white square
-  instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
-  a bare horizontal line, which encloses no area, so the filled path rendered
-  nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
-  fails if the SVG path is anything but filled rectangles.
-
-### Internal
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->
@@ -100,6 +132,31 @@
   list (the forum counter/recount queries are exempt), and the HTTP suite
   proves a member who may view no forum gets empty search, alerts and profile
   pages with a 200, a matching zero badge, and no server error.
+
+### Fixed
+- The alert bell badge now counts exactly the alerts the alerts page shows:
+  both use one shared filter, so an alert with no topic (for example a
+  warning) and an alert whose topic row is gone keep appearing and count, and
+  alerts in forums the viewer may not view appear in neither (issue #100).
+- The moderation report queue no longer leaks a hidden forum: the list, its
+  count and the nav badge are filtered by the viewer's forum visibility, and
+  the resolve form, warn form, handle, delete-post and warn-author endpoints
+  return 404 for a report whose topic the viewer may not view — administrators
+  included, with no bypass. A guessed report id changes nothing (issue #99).
+- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
+  view instead of 301-redirecting to a URL that carries its title; visible
+  topics still redirect to their canonical URL (issue #99).
+- A resized transparent masthead logo keeps its alpha channel instead of
+  gaining a black background (issue #95): the logo upload path moved onto the
+  shared image module, which applies PNG/WebP alpha when downscaling. The
+  theme suite now uploads an oversized transparent PNG through the real form
+  and asserts the stored file still carries an alpha channel, plus WebP
+  transparency.
+- The two-step verification enrollment page painted a blank white square
+  instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
+  a bare horizontal line, which encloses no area, so the filled path rendered
+  nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
+  fails if the SVG path is anything but filled rectangles.
 
 ## [0.7.0-beta.3] - 2026-11-30
 ### Added

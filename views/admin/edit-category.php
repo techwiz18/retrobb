@@ -1,5 +1,5 @@
 <?php /** @var array $cat */ /** @var string|null $error */ ?>
-<div class="maintitle">AdminCP — Edit category</div>
+<h1 class="maintitle">AdminCP — Edit category</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'structure']); ?>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" action="<?= e(url('/admin/category/' . (int) $cat['id'] . '/rename')) ?>" class="form" style="max-width:560px">

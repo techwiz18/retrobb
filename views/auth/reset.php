@@ -1,5 +1,5 @@
 <?php /** @var string $token */ /** @var string|null $error */ ?>
-<div class="maintitle">Set new password</div>
+<h1 class="maintitle">Set new password</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>

@@ -80,14 +80,10 @@ class SitemapController
         header('Content-Type: application/xslt+xml; charset=utf-8');
         $t = theme();
         $home = \e(\url('/'));
-        // Explicit dark follows the toggle; auto falls back to the OS media query in the XSL.
-        $dark = $t === 'dark';
-        $bg = $dark ? '#14161b' : '#dfe3ee';
-        $panel = $dark ? '#1f232b' : '#fff';
-        $text = $dark ? '#d7dbe2' : '#222';
-        $link = $dark ? '#8fb4ff' : '#1a3f7a';
-        $muted = $dark ? '#9aa1b0' : '#667';
-        $border = $dark ? '#3a4354' : '#7a96c2';
+        // The board's own stylesheet and body classes carry the palette (spec #125):
+        // no colour is written here, so skin, theme and overrides all apply.
+        $css = \e(\url('/assets/style-retro.css'));
+        $bodyClass = \e('skin-' . skin() . ' theme-' . $t);
         echo <<<XSL
 <?xml version="1.0" encoding="UTF-8"?>
 <xsl:stylesheet version="1.0"
@@ -98,22 +94,16 @@ class SitemapController
     <html>
       <head>
         <title>RetroBB Sitemap</title>
+        <link rel="stylesheet" href="{$css}"/>
         <style>
-          body{font-family:Verdana,Tahoma,Arial,sans-serif;background:$bg;color:$text;margin:0}
-          .wrap{max-width:800px;margin:16px auto;background:$panel;border:1px solid $border;padding:16px}
-          h1{background:linear-gradient(180deg,#7db3e8,#3A6EA5);color:#fff;padding:8px 12px;margin:0 0 12px;font-size:16px}
-          li{margin:4px 0} a{color:$link}
-          .note{color:$muted;font-size:12px}
-          @media (prefers-color-scheme: dark){
-            body{background:#14161b;color:#d7dbe2}
-            .wrap{background:#1f232b;border-color:#3a4354}
-            h1{background:linear-gradient(180deg,#3d6a99,#2b4a6e)}
-            a{color:#8fb4ff} .note{color:#9aa1b0}
-          }
+          body{margin:0}
+          .wrap{max-width:800px;margin:16px auto;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:16px}
+          li{margin:4px 0}
+          .note{color:var(--muted);font-size:12px}
         </style>
       </head>
-      <body><div class="wrap">
-        <h1>RetroBB Sitemap</h1>
+      <body class="{$bodyClass}"><div class="wrap">
+        <h1 class="maintitle">RetroBB Sitemap</h1>
         <p class="note">This XML sitemap is for search engines — <a href="{$home}">back to the board index</a>.</p>
         <ul>
           <xsl:for-each select="s:urlset/s:url">

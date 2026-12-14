@@ -23,6 +23,15 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
 <style>:root{--ava-post-col:<?= (int) $avaCol ?>px}</style>
 </head>
 <body class="<?= e($skinClass) ?>">
+<a class="skip-link" href="#main">Skip to content</a>
+<svg class="icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 5h7l2 2.5h11V20H2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+<symbol id="i-folder-new" viewBox="0 0 24 24"><path d="M2 5h7l2 2.5h11V20H2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M17 9.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="currentColor"/></symbol>
+<symbol id="i-topic" viewBox="0 0 24 24"><path d="M3 4h18v12H10l-5 4v-4H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+<symbol id="i-hot" viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 3-6 1 1 1 2 2 2 1-2 1-5 1-8z" fill="currentColor"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="10" width="16" height="11" rx="2" fill="currentColor"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 2h6v2l-1 1v5l3 4H7l3-4V5L9 4zM12 14v8" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+</defs></svg>
 <?php \RetroBB\Core\Hooks::render_template_hook('header', []); ?>
 <?php \RetroBB\Core\Hooks::do_action('header'); ?>
 <div class="page-wrap">
@@ -35,8 +44,8 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
         <?php $ac = $showAlerts ? \RetroBB\Models\Notification::unreadCount((int) $user['id'], $user) : 0; ?>
         <?php $pc = $showPms ? \RetroBB\Models\Pm::unreadCount((int) $user['id']) : 0; ?>
         <span class="dropwrap"><?= username_html($user) ?> <button type="button" class="dropbtn" id="userdrop-btn" aria-haspopup="true" aria-expanded="false" title="Your account">▾<?php if ($ac + $pc > 0): ?> <span class="pill"><?= $ac + $pc ?></span><?php endif; ?></button><span class="dropmenu" id="userdrop-menu"><a href="<?= e(url('/settings/profile')) ?>">Edit profile</a><?php if ($showAlerts): ?><a href="<?= e(url('/alerts')) ?>">Alerts<?php if ($ac > 0): ?> <span class="pill"><?= $ac ?></span><?php endif; ?></a><?php endif; ?><?php if ($showPms): ?><a href="<?= e(url('/pm')) ?>">Messages<?php if ($pc > 0): ?> <span class="pill"><?= $pc ?></span><?php endif; ?></a><?php endif; ?></span></span>
-        <?php if ($user['user_group'] === 'admin'): ?> <a class="pill" href="<?= e(url('/admin')) ?>">AdminCP</a><?php endif; ?>
-        <?php if (\RetroBB\Core\Auth::isMod()): ?> <a class="pill" href="<?= e(url('/mod')) ?>">ModCP</a><?php endif; ?>
+        <?php if ($user['user_group'] === 'admin'): ?> <a class="smallbtn" href="<?= e(url('/admin')) ?>">AdminCP</a><?php endif; ?>
+        <?php if (\RetroBB\Core\Auth::isMod()): ?> <a class="smallbtn" href="<?= e(url('/mod')) ?>">ModCP</a><?php endif; ?>
         <form method="post" action="<?= e(url('/logout')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="linkbtn" type="submit">Log out</button></form>
       <?php else: ?>
         <a href="<?= e(url('/login')) ?>">Log in</a> · <a href="<?= e(url('/register')) ?>"><b>Register</b></a>
@@ -69,10 +78,10 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
 
   <?php if (!empty($_SESSION['flash_error'])): ?><div class="flash-error"><?= e($_SESSION['flash_error']); unset($_SESSION['flash_error']); ?></div><?php endif; ?>
   <?php if (!empty($_SESSION['flash_ok'])): ?><div class="flash-ok"><?= e($_SESSION['flash_ok']); unset($_SESSION['flash_ok']); ?></div><?php endif; ?>
-  <?php if ($user && ($wc = \RetroBB\Models\Moderation::warningCount((int) $user['id'])) > 0): ?><div class="flash-error">⚠ You have <?= $wc ?> warning<?= $wc === 1 ? '' : 's' ?> on record. <a href="<?= e(\RetroBB\Core\Slug::memberUrl($user)) ?>">View your profile</a> for details.</div><?php endif; ?>
+  <?php if ($user && ($wc = \RetroBB\Models\Moderation::warningCount((int) $user['id'])) > 0): ?><div class="flash-error"><?= icon('hot') ?> You have <?= $wc ?> warning<?= $wc === 1 ? '' : 's' ?> on record. <a href="<?= e(\RetroBB\Core\Slug::memberUrl($user)) ?>">View your profile</a> for details.</div><?php endif; ?>
   <?php if (\RetroBB\Models\Mfa::enrollmentRequired($user)): ?><div class="flash-error"><?php if (\RetroBB\Models\Mfa::policy() === 'everyone'): ?>Two-step verification is required for every account. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep posting.<?php else: ?>Two-step verification is required for staff. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep your staff access.<?php endif; ?></div><?php endif; ?>
 
-  <main><?= $content ?></main>
+  <main id="main"><?= $content ?></main>
 
   <footer class="footer">
     <?php if (\RetroBB\Core\Hooks::apply_filters('show_default_footer', true)): ?>

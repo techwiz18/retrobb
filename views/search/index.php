@@ -1,13 +1,14 @@
 <?php /** @var string $q */ /** @var array $terms */ /** @var array $topics */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Search</div>
-<div class="maintitle">Search</div>
+<h1 class="maintitle">Search</h1>
 <form method="get" action="<?= e(url('/search')) ?>" class="form">
-  <input name="q" value="<?= e($q) ?>" maxlength="100" style="width:70%" placeholder="Two or more characters…">
+  <label class="visually-hidden" for="search-q">Search topics</label>
+  <input id="search-q" name="q" value="<?= e($q) ?>" maxlength="100" style="width:70%" placeholder="Two or more characters…">
   <button class="btn" type="submit">Search</button>
 </form>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($q !== '' && empty($error)): ?>
-<div class="maintitle"><?= (int) $total ?> result<?= (int) $total === 1 ? '' : 's' ?> for “<?= e($q) ?>”</div>
+<h2 class="maintitle"><?= (int) $total ?> result<?= (int) $total === 1 ? '' : 's' ?> for “<?= e($q) ?>”</h2>
 <?php if (!$topics): ?><p class="muted">Nothing matched. Try fewer or different words.</p><?php else: ?>
 <div class="recent-list">
 <?php foreach ($topics as $t): ?>

@@ -1,6 +1,6 @@
 <?php /** @var array $bans */ /** @var \RetroBB\Core\Page $page */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/mod/reports')) ?>">Mod queue</a> &raquo; Bans</div>
-<div class="maintitle">ModCP — Bans</div>
+<h1 class="maintitle">ModCP — Bans</h1>
 <?php \RetroBB\Core\View::partial('mod/_nav', ['active' => 'bans']); ?>
 <div class="recent-list">
 <?php $nowTs = time(); ?>
@@ -16,7 +16,7 @@ if (!empty($b['expires_at']) && !empty($b['created_at'])) {
 }
 ?>
 <div class="recent-row" style="align-items:flex-start"><span><b><?= username_html($b, false) ?></b>
-<?php if ($active): ?><b style="color:#a00">[ACTIVE]</b>
+<?php if ($active): ?><b class="status-bad">[ACTIVE]</b>
 <?php elseif ($expired): ?><span class="muted">[expired — <?= e($span) ?>]</span>
 <?php else: ?><span class="muted">[ended]</span><?php endif; ?><br>
 <small class="muted"><?= e($b['reason']) ?> · by <?= e($b['banned_by_name']) ?> · <?= $b['expires_at'] ? 'until ' . e($b['expires_at']) : 'permanent' ?></small></span>

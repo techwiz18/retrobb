@@ -9,6 +9,17 @@ require_once __DIR__ . '/ProxyTrust.php';
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
 const RETROBB_VERSION = '0.7.0-beta.3';
 
+/**
+ * Inline SVG icon from the layout sprite. Decorative by default; pass $label
+ * for a state icon so assistive tech still gets the meaning as text.
+ */
+function icon(string $name, string $label = ''): string
+{
+    $cls = in_array($name, ['folder', 'folder-new'], true) ? 'icon icon-folder' : 'icon';
+    return '<svg class="' . $cls . '" aria-hidden="true" focusable="false"><use href="#i-' . e($name) . '"/></svg>'
+        . ($label !== '' ? '<span class="icon-label">' . e($label) . '</span>' : '');
+}
+
 function e(?string $s): string
 {
     return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -540,8 +551,9 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $hue = abs(crc32($name)) % 360;
     $initial = mb_strtoupper(mb_substr($name, 0, 1));
     $lg = $size === 'profile' ? ' avatar-lg' : '';
+    // design-exempt(avatar-hue): the one computed colour; the hygiene guard proves its worst hue (3:1).
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
-    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,55%)">' . e($initial) . '</span>';
+    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;color:#fff;background:hsl(' . $hue . ',45%,38%)">' . e($initial) . '</span>';
 }
 
 /**

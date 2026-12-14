@@ -3,7 +3,7 @@
 /** @var bool $valid */
 /** @var bool $verified */
 ?>
-<div class="maintitle">Verify email</div>
+<h1 class="maintitle">Verify email</h1>
 <?php if ($valid): ?>
 <p>Confirm this address to finish activating your account. The link works once.</p>
 <form method="post" action="<?= e(url('/verify-email')) ?>" class="form narrow">

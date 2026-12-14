@@ -1,6 +1,6 @@
 <?php /** @var array $items */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ /** @var array $tabs */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/pm')) ?>">Messages</a> &raquo; Sent</div>
-<div class="maintitle">Sent (<?= (int) $total ?>)</div>
+<h1 class="maintitle">Sent (<?= (int) $total ?>)</h1>
 <?php \RetroBB\Core\View::partial('pm/_tabs', ['tabs' => $tabs, 'active' => 'sent']); ?>
 <?php if (!$items): ?>
 <p class="muted">Nothing sent yet.</p>

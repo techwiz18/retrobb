@@ -1,5 +1,5 @@
 <?php /** @var array $modlog */ /** @var int $modtotal */ /** @var \RetroBB\Core\Page $page */ ?>
-<div class="maintitle">AdminCP — Mod log (<?= $modtotal ?>)</div>
+<h1 class="maintitle">AdminCP — Mod log (<?= $modtotal ?>)</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'modlog']); ?>
 <div class="recent-list">
 <?php foreach ($modlog as $m): ?>

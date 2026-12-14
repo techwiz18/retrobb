@@ -1,5 +1,5 @@
 <?php /** @var array $errors */ ?>
-<div class="maintitle">Register</div>
+<h1 class="maintitle">Register</h1>
 <?php foreach ($errors as $er): ?><div class="flash-error"><?= e($er) ?></div><?php endforeach; ?>
 <form method="post" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>

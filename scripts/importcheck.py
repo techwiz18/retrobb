@@ -37,7 +37,7 @@ def rows():
 
 def why(html):
     """The stage title or error line, for a failing check's detail."""
-    head = re.search(r'<div class="maintitle">(.*?)</div>', html, re.S)
+    head = re.search(r'<h[12] class="maintitle">(.*?)</h[12]>', html, re.S)
     err = re.search(r'class="flash-error">(.*?)</div>', html, re.S)
     return (err.group(1) if err else (head.group(1) if head else 'no title')).strip()[:200]
 

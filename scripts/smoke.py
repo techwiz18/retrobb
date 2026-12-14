@@ -43,6 +43,9 @@ all_canonical(
     + links(home, r'href="(/forum/[^"#]+\.f\d+)"')
     + links(home, r'href="(/members/[^"#]+\.u\d+)"'),
     'board index links are canonical')
+check('board index starts with a skip link to main',
+      re.search(r'<body[^>]*>\s*<a class="skip-link" href="#main"', home) is not None
+      and re.search(r'<main\b[^>]*id="main"', home) is not None)
 fm = re.search(r'/forum/([a-z0-9\-]+)\.f(\d+)', home)
 fhtml = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
 tm = re.search(r'/topic/([a-z0-9\-]+)\.t(\d+)', fhtml)
