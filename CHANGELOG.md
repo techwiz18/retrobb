@@ -80,6 +80,7 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- The design guard's contrast rule now also checks every text/background pair it can derive from the stylesheet (a rule that sets one token as `color` and tokens as `background`, gradients on both stops), not only `Theme::CONTRAST_PAIRS`, so an unlisted pair can no longer slip through. Limits are listed in the suite comments (#136).
 - `CHANGELOG.md` now merges with git's `union` driver (`.gitattributes`), so parallel branches that each add a bullet to the same section keep both sides without a conflict. `hygienecheck` fails when the Unreleased or newest release section holds a duplicated bullet or a repeated `###` heading, with deliberately bad fixtures so the rule cannot go quiet (#135).
 - New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
 - `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
@@ -135,6 +136,7 @@
   pages with a 200, a matching zero badge, and no server error.
 
 ### Fixed
+- Dark Midnight and dark Silver (and their Auto maps) now meet 4.5:1 on pairs the old guard never listed: the button label on the lighter gradient stop (`btn-a`) in both skins, and body text on Silver's table-header shade (`head-b`, behind the member-group badge). The three affected colours were darkened slightly (#136).
 - The generated avatar initial now scales with its box instead of carrying an inline pixel size, so at 360px it fits the shrunken avatar rather than overflowing it; desktop proportion is unchanged (46% of the box). On phones the Skin and Theme switchers wrap as two whole groups, so "Auto" no longer sits alone on its own line (#142).
 - `scripts/testenv.sh` now rejects an unknown positional argument with a usage message and exit 2 instead of silently building the default board on :8081 (#138).
 - The alert bell badge now counts exactly the alerts the alerts page shows:
