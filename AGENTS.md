@@ -106,6 +106,11 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   uploads 100×100 while the test DB caps at 90×90, and the image has no GD, so
   the code correctly rejects instead of resizing. Only treat it as a failure
   if the caps are larger than the fixture.
+- **Clean up merged branches with `sh scripts/prune-merged.sh`** (dry run by
+  default; `--delete` removes branches that are ancestors of `origin/main` plus
+  their clean worktrees, `--remote` also the merged `origin/<branch>`). It skips
+  unmerged branches, dirty worktrees, `main`, `live` and the current branch.
+  Don't hand-delete with `-D`.
 - **Never leave a clone shallow** (`ls .git/shallow`; fix with
   `git fetch --unshallow`, never `--allow-unrelated-histories`). See
   `docs/ops/shallow-clone.md`.
