@@ -24,8 +24,6 @@ branch discipline. Obey it before acting. Judgement calls live in
   `git status` clean.
 - **The browser board** (`retrobb` :8080, mailpit :8025) needs that image and
   MySQL first, then `sh scripts/serve.sh` — not needed for tests.
-- **Ignore local `ticket/*` and `integration/*` branches.** They are stale
-  leftovers, not a map of current work.
 - **Work queue:** `gh issue list --state open` — the v1.0 milestone is the
   gate. Pick tickets labelled `ready-for-agent`; `gh issue view <n>` has the
   spec. Issue numbers are not listed here because they go stale.

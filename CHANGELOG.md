@@ -5,6 +5,7 @@
 - `scripts/prune-merged.sh` removes local branches (and their clean worktrees) already merged into `origin/main`; dry run by default, `--delete` to act, `--remote` for the matching `origin` branch. Covered by the `prunetest` suite (#140).
 
 ### Changed
+- `scripts/prune-merged.sh` accepts branch names to limit a run, and `--help`; `branchcheck.py --install-hook` also installs a pre-commit hook that refuses commits on `workspace`; `lint.sh` says so when ruff is missing instead of skipping silently; `hygienecheck.py` no longer prints an invalid-escape warning (agent-environment retro).
 - Post prose is capped at 34em so lines run about 75 characters instead of about 89 beside the avatar column (#127).
 - Design-integrity review fixes (#125): the installer's active step, the avatar initial and the midnight light muted text now meet their contrast floors in every skin and mode (`Muted text on page background` joins `Theme::CONTRAST_PAIRS`), the retro page frame and avatar no longer paint an opaque white inset shadow (the design guard now scans `box-shadow`), and the AdminCP dashboard cards no longer borrow the flame and lock state icons.
 - Design guard (issue #131, spec #125): the static hygiene suite now enforces
