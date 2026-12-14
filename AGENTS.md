@@ -13,7 +13,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `git merge --ff-only origin/main`. Do ticket work in a worktree cut from
   `origin/main`, never by checking a PR branch out in the main checkout: PR
   branches are deleted when their PR closes and strand the checkout on a dead
-  branch. Local `main` cannot be used here; another worktree holds it.
+  branch. A skill that says "commit to the current branch" still gets a
+  worktree: `workspace` stays commit-free. Local `main` cannot be used here;
+  another worktree holds it.
 - Always confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb)
   before any git operation.
 - The parent RandomProjects dir is a DIFFERENT repo. A past `git add -A` there
