@@ -533,6 +533,63 @@ post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
 check('new token override cleared by reset-all',
       '--warn-bg:' not in op.open(base + '/').read().decode())
 
+# --- Board accessibility semantics (issue #128, spec #125) -------------------
+def first_focusable(html):
+    body = html[html.index('<body'):]
+    m = re.search(r'<(a|button|input|select|textarea)\b[^>]*>', body)
+    return m.group(0) if m else ''
+
+def luminance(r, g, b):
+    def f(c):
+        c /= 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+
+def hsl_rgb(h, s, l):
+    import colorsys
+    r, g, b = colorsys.hls_to_rgb(h / 360, l, s)
+    return round(r * 255), round(g * 255), round(b * 255)
+
+a11y = session()
+a11y_home = a11y.open(base + '/').read().decode()
+a11y_fm = re.search(r'/forum/[a-z0-9\-]+\.f\d+', a11y_home)
+a11y_forum = a11y.open(base + a11y_fm.group(0)).read().decode()
+a11y_tm = re.search(r'/topic/[a-z0-9\-]+\.t\d+', a11y_forum)
+a11y_pages = {'/': a11y_home, a11y_fm.group(0): a11y_forum,
+              a11y_tm.group(0): a11y.open(base + a11y_tm.group(0)).read().decode(),
+              '/search': a11y.open(base + '/search').read().decode(),
+              '/login': a11y.open(base + '/login').read().decode()}
+for path, page in a11y_pages.items():
+    ff = first_focusable(page)
+    check('skip link is first focusable on %s' % path,
+          'class="skip-link"' in ff and 'href="#main"' in ff, ff[:80])
+    check('main carries the skip target id on %s' % path, re.search(r'<main\b[^>]*\bid="main"', page) is not None)
+sp = a11y_pages['/search']
+lm = re.search(r'<label\b[^>]*for="([^"]+)"[^>]*>(.*?)</label>', sp, re.S)
+check('search input has a label bound by id',
+      bool(lm) and re.search(r'<input\b[^>]*\bid="%s"' % re.escape(lm.group(1)), sp) is not None
+      and 'search' in lm.group(2).lower())
+check('search placeholder stays', 'placeholder="Two or more characters' in sp)
+css = op.open(base + '/assets/style-retro.css').read().decode()
+check('visually-hidden utility defined once', len(re.findall(r'^\.visually-hidden\s*\{', css, re.M)) == 1)
+check('global focus-visible ring uses link token with 2px offset',
+      re.search(r':focus-visible\s*\{[^}]*outline:\s*2px solid var\(--link\)[^}]*outline-offset:\s*2px', css) is not None)
+check('appearance controls are 24px tall on desktop',
+      re.search(r'\.skinswitch \.switchbtn\s*\{[^}]*min-height:\s*24px', css) is not None)
+check('appearance controls are thumb-sized on touch',
+      re.search(r'@media \(max-width:760px\)\s*\{.*?\.skinswitch \.switchbtn\s*\{[^}]*min-height:\s*44px', css, re.S) is not None)
+check('no script added by the skip link', '<script' not in a11y_home.split('<main')[0].split('<body')[1])
+
+# Avatar initials: read the shipped saturation/lightness from a rendered
+# avatar, then check every hue against white (large text, 3:1).
+a11y_av = re.findall(r'class="avatar[^"]*"[^>]*background:hsl\((\d+),(\d+)%,(\d+)%\)', ' '.join(a11y_pages.values()))
+check('rendered avatar initial present', bool(a11y_av))
+if a11y_av:
+    sat, lig = int(a11y_av[0][1]), int(a11y_av[0][2])
+    check('avatar initial is 45%% saturation / 38%% lightness', (sat, lig) == (45, 38), '%d/%d' % (sat, lig))
+    worst = min(1.05 / (luminance(*hsl_rgb(h, sat / 100, lig / 100)) + 0.05) for h in range(360))
+    check('worst-case avatar hue meets 3:1 against white', worst >= 3.0, '%.2f:1' % worst)
+
 # Manual viewport checklist (no layout engine here — a human confirms pixels):
 note('manual viewport checklist (360/480/760 CSS px, light + dark):')
 note('  1. no horizontal scrollbar on index, forum, topic, profile, search, pm')
