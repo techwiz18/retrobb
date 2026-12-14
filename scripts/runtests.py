@@ -108,6 +108,11 @@ def run_suite(name):
     return ok, secs, tail, out
 
 
+def failure_lines(out, limit=10):
+    """The failing assertions (`FAIL name — detail`), ignoring the FAILED summary."""
+    return [ln.strip() for ln in out.splitlines() if ln.startswith('FAIL ')][:limit]
+
+
 def main(argv):
     suites = [a for a in argv if a != '--up'] or SUITES
 
@@ -136,7 +141,8 @@ def main(argv):
         results.append((name, ok, secs))
         print('%-14s %-4s  %5.1fs' % (name, 'ok' if ok else 'FAIL', secs))
         if not ok:
-            for ln in tail:
+            # Failing assertions first; the output tail only when none (a crash).
+            for ln in failure_lines(out) or tail:
                 print('              | ' + ln)
             failure_dir.mkdir(parents=True, exist_ok=True)
             log = failure_dir / (name + '.log')

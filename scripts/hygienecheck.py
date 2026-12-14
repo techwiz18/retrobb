@@ -838,6 +838,17 @@ def main():
               bad.returncode == 2 and 'unknown suite' in bad.stderr,
               'exit %d' % bad.returncode)
 
+    # A failing suite must surface its FAIL assertions in the gate summary,
+    # not only the last output lines (issue: gate hid the failing check).
+    sys.path.insert(0, SCRIPTS)
+    import runtests
+    sample = 'PASS a\nFAIL users page — (None, 1)\nPASS b\nFAILED: users page\n'
+    got = runtests.failure_lines(sample)
+    check('runtests.failure_lines picks FAIL assertions, not the FAILED summary',
+          got == ['FAIL users page — (None, 1)'], got)
+    check('runtests.failure_lines is empty for a crash with no FAIL lines',
+          runtests.failure_lines('Traceback (most recent call last):\nboom\n') == [])
+
     # Shared-fixture ids (user/forum/sender). A `WHERE id=<n>` lookup is
     # allowed: testenv seeds canonical row ids, but the shared user/forum
     # fixtures drift between suites. Zero-initialised variables are not ids.

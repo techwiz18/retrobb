@@ -80,6 +80,7 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- `scripts/runtests.py` now prints a failing suite's `FAIL` assertions in the gate summary instead of only the last output lines, so the failing check no longer hides behind server-log noise; `hygienecheck` covers `failure_lines`.
 - `User::adminPage(int $page, int $perPage)` is new: one page of the AdminCP Users list, oldest first, with `email_verified`. `UsersAdminController::usersPage` no longer calls `User::all(50)` (#107).
 - The design guard's contrast rule now also checks every text/background pair it can derive from the stylesheet (a rule that sets one token as `color` and tokens as `background`, gradients on both stops), not only `Theme::CONTRAST_PAIRS`, so an unlisted pair can no longer slip through. Limits are listed in the suite comments (#136).
 - `CHANGELOG.md` now merges with git's `union` driver (`.gitattributes`), so parallel branches that each add a bullet to the same section keep both sides without a conflict. `hygienecheck` fails when the Unreleased or newest release section holds a duplicated bullet or a repeated `###` heading, with deliberately bad fixtures so the rule cannot go quiet (#135).
