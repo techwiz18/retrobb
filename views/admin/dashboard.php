@@ -11,16 +11,16 @@
 <?php if ($openReports > 0): ?><div class="flash-error"><a href="<?= e(url('/admin/reports')) ?>"><b><?= $openReports ?> open report<?= $openReports === 1 ? '' : 's' ?></b> in the mod queue</a></div><?php endif; ?>
 <div class="dash-grid">
   <?php $dashSuper = \RetroBB\Core\Auth::isSuper(); ?>
-  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/settings')) ?>"><b>⚙ Settings</b><small>Board name, tagline, flood, edit window</small></a>
-  <a class="dash-card" href="<?= e(url('/admin/features')) ?>"><b>✨ Features</b><small>Alerts, PMs, reactions, mentions, skins &amp; themes</small></a>
-  <a class="dash-card" href="<?= e(url('/admin/spam')) ?>"><b>🛡 Spam protection</b><small>Honeypot + CAPTCHA providers</small></a><?php endif; ?>
-  <a class="dash-card" href="<?= e(url('/admin/structure')) ?>"><b>🗂 Structure</b><small>Categories &amp; forums, ordering</small></a>
-  <a class="dash-card" href="<?= e(url('/admin/bans')) ?>"><b>⛔ Bans<?= $activeBans > 0 ? ' (' . $activeBans . ' active)' : '' ?></b><small>Ban list &amp; unban</small></a>
-  <a class="dash-card" href="<?= e(url('/admin/users')) ?>"><b>👥 Users (<?= (int) $stats['users'] ?>)</b><small>Groups &amp; roles</small></a>
-  <a class="dash-card" href="<?= e(url('/admin/modlog')) ?>"><b>📜 Mod log</b><small>Every moderation action</small></a>
-  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/import')) ?>"><b>📥 Import</b><small>From phpBB / SMF</small></a><?php endif; ?>
-  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/plugins')) ?>"><b>🧩 Plugins</b><small>Enable / disable extensions</small></a><?php endif; ?>
-  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/maintenance')) ?>"><b>🛠 Maintenance</b><small>Database updates, content rebuilds</small></a><?php endif; ?>
+  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/settings')) ?>"><b><?= icon('folder') ?> Settings</b><small>Board name, tagline, flood, edit window</small></a>
+  <a class="dash-card" href="<?= e(url('/admin/features')) ?>"><b><?= icon('hot') ?> Features</b><small>Alerts, PMs, reactions, mentions, skins &amp; themes</small></a>
+  <a class="dash-card" href="<?= e(url('/admin/spam')) ?>"><b><?= icon('lock') ?> Spam protection</b><small>Honeypot + CAPTCHA providers</small></a><?php endif; ?>
+  <a class="dash-card" href="<?= e(url('/admin/structure')) ?>"><b><?= icon('folder') ?> Structure</b><small>Categories &amp; forums, ordering</small></a>
+  <a class="dash-card" href="<?= e(url('/admin/bans')) ?>"><b><?= icon('lock') ?> Bans<?= $activeBans > 0 ? ' (' . $activeBans . ' active)' : '' ?></b><small>Ban list &amp; unban</small></a>
+  <a class="dash-card" href="<?= e(url('/admin/users')) ?>"><b><?= icon('topic') ?> Users (<?= (int) $stats['users'] ?>)</b><small>Groups &amp; roles</small></a>
+  <a class="dash-card" href="<?= e(url('/admin/modlog')) ?>"><b><?= icon('topic') ?> Mod log</b><small>Every moderation action</small></a>
+  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/import')) ?>"><b><?= icon('folder-new') ?> Import</b><small>From phpBB / SMF</small></a><?php endif; ?>
+  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/plugins')) ?>"><b><?= icon('pin') ?> Plugins</b><small>Enable / disable extensions</small></a><?php endif; ?>
+  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/maintenance')) ?>"><b><?= icon('pin') ?> Maintenance</b><small>Database updates, content rebuilds</small></a><?php endif; ?>
   <?php \RetroBB\Core\Hooks::render_template_hook('admin_dashboard', []); ?>
 </div>
 <div class="statsbar"><b><?= (int) $stats['topics'] ?></b> topics · <b><?= (int) $stats['posts'] ?></b> posts · <b><?= (int) $stats['users'] ?></b> members · newest: <b><?= e($stats['newest']) ?></b></div>

@@ -8,6 +8,7 @@
   link token; the skin/theme controls are 24px tall (44px on phones); generated
   avatar initials are now 45% saturation / 38% lightness with white text, at or
   above 3:1 for every hue. No JavaScript added.
+- Board chrome draws its own icons: one inline SVG sprite (folder, folder-new, topic, hot, lock, pin) replaces the system emoji on forum and topic rows, the Info Center, locked and warning notices and the AdminCP/ModCP card labels. Folders use the accent token; the rest follow the text colour. State icons carry a hidden text label. Reaction emoji and the picker are unchanged (#129).
 - The theme token contract is complete (issue #126, spec #125): thirteen tokens
   (`header-bg`, `header-text`, `accent`, `accent-text`, `strong-text`,
   `code-bg`, `code-text`, `success-*`, `danger-*`, `warn-*`) join the existing
@@ -43,6 +44,7 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
 - `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
   `shippedParseCount()`; `Theme::TOKENS` grows from 22 to 35 names (issue #126).
 - Avatar uploads now cross a shared image module (`core/ImageStore.php`,
@@ -83,6 +85,7 @@
   fails if the SVG path is anything but filled rectangles.
 
 ### Internal
+- New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->

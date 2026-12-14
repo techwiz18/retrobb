@@ -589,6 +589,55 @@ if a11y_av:
     check('avatar initial is 45%% saturation / 38%% lightness', (sat, lig) == (45, 38), '%d/%d' % (sat, lig))
     worst = min(1.05 / (luminance(*hsl_rgb(h, sat / 100, lig / 100)) + 0.05) for h in range(360))
     check('worst-case avatar hue meets 3:1 against white', worst >= 3.0, '%.2f:1' % worst)
+# --- SVG icon sprite (issue #129) -----------------------------------------
+CHROME_EMOJI = '\U0001F4C1\U0001F195\U0001F4AC\U0001F525\U0001F4CC\U0001F512\U0001F4CA\u2699\u2728\U0001F6E1\U0001F5C2\u26D4\U0001F465\U0001F4DC\U0001F4E5\U0001F9E9\U0001F6E0'
+def has_emoji(h):
+    return [c for c in CHROME_EMOJI if c in h]
+
+def fetch(o, path):
+    return o.open(base + path).read().decode()
+
+idx = fetch(adm, '/')
+fm = re.search(r'class="forum-name" href="([^"]+)"', idx)
+forum_html = fetch(adm, fm.group(1)) if fm else ''
+tm = re.search(r'class="topic-title" href="([^"]+)"', forum_html)
+topic_html = fetch(adm, tm.group(1)) if tm else ''
+dash = fetch(adm, '/admin')
+check('icon test found a forum and a topic', bool(fm) and bool(tm))
+SPRITE_RE = re.compile(r'<svg[^>]*class="icon-sprite"[^>]*>.*?</svg>', re.S)
+for label, page in [('index', idx), ('forum', forum_html), ('topic', topic_html), ('dashboard', dash)]:
+    sprites = SPRITE_RE.findall(page)
+    check('%s carries exactly one sprite' % label, len(sprites) == 1, len(sprites))
+    if sprites:
+        sp = sprites[0]
+        check('%s sprite is hidden from assistive tech' % label, 'aria-hidden="true"' in sp.split('>')[0])
+        check('%s sprite has the six symbols' % label,
+              all(('id="i-%s"' % n) in sp for n in ['folder', 'folder-new', 'topic', 'hot', 'lock', 'pin']))
+    check('%s has no chrome emoji' % label, not has_emoji(page), has_emoji(page))
+check('forum rows draw svg icons', re.search(r'class="forum-icon"[^>]*>\s*<svg', idx) is not None)
+check('forum row icon keeps a text equivalent',
+      re.search(r'class="forum-icon" title="(New|No new) posts"', idx) is not None)
+check('topic rows draw svg icons', re.search(r'class="topic-icon"[^>]*>\s*<svg', forum_html) is not None)
+check('topic row icon keeps a text equivalent',
+      re.search(r'class="topic-icon" title="(Locked|Pinned|Hot topic|Topic)">.*?class="icon-label">', forum_html, re.S) is not None)
+check('info center draws an svg icon', re.search(r'class="infocenter".*?<svg', idx, re.S) is not None)
+check('dashboard cards draw svg labels', len(re.findall(r'<b><svg', dash)) >= 4)
+m = re.search(r'\.icon-folder \{([^}]*)\}', css)
+check('folder icons use the accent token', m is not None and 'var(--accent)' in m.group(1))
+m = re.search(r'\.icon \{([^}]*)\}', css)
+check('other icons inherit the text colour', m is not None and 'currentColor' in m.group(1))
+# Static seam guard (the scan is the subject): the named emoji stay out of the
+# chrome sources; reaction emoji and the picker are deliberately not scanned.
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+leaks = []
+for rel in ['views/layout.php', 'views/home/index.php', 'views/forum/show.php', 'views/topic/show.php',
+            'views/partials/forum-rows.php', 'views/admin/dashboard.php', 'views/mod/index.php',
+            'views/alerts/index.php', 'views/profile/show.php', 'public/install.php']:
+    src = open(os.path.join(root, rel), encoding='utf-8').read()
+    found = has_emoji(src) + [c for c in '\u26A0\U0001F389' if c in src]
+    if found:
+        leaks.append((rel, found))
+check('chrome sources hold no decorative emoji', not leaks, leaks)
 
 # Manual viewport checklist (no layout engine here — a human confirms pixels):
 note('manual viewport checklist (360/480/760 CSS px, light + dark):')
