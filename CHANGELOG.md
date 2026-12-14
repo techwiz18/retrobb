@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 ### Changed
+- The theme token contract is complete (issue #126, spec #125): thirteen tokens
+  (`header-bg`, `header-text`, `accent`, `accent-text`, `strong-text`,
+  `code-bg`, `code-text`, `success-*`, `danger-*`, `warn-*`) join the existing
+  twenty-two, every skin defines them in both modes, and the composer toolbar,
+  locked notice, flash messages, group badges, code block, pill and avatar text
+  now follow the active skin and mode instead of fixed colours. Every dark map
+  now defines the category value that used to fall back to the light one.
+  Existing override documents stay valid; the editor lists the new tokens.
+  `Theme::shippedPalette()` and `Theme::effectivePalette()` expose the palettes.
 - Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
   owns the empty-404 refusal of a direct web request, so a new `bin/` script
   cannot forget it and no script carries its own SAPI check or require list.
@@ -28,6 +37,8 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
+  `shippedParseCount()`; `Theme::TOKENS` grows from 22 to 35 names (issue #126).
 - Avatar uploads now cross a shared image module (`core/ImageStore.php`,
   `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
   type allowlist, generated names, move-or-resize and deletion live in one

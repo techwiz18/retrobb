@@ -414,6 +414,125 @@ if check('test PM stored', bool(pmid), pmid[:40]):
           'class="postbody"' in adm.open(base + '/pm/%s' % pmid.split()[0]).read().decode())
     sql("DELETE FROM pms WHERE id=%s" % pmid.split()[0])
 
+# --- Token contract (issue #126, spec #125) --------------------------------
+# The theme module's token list is the contract; the stylesheet must define
+# exactly that list for every skin in both modes. The module is probed in the
+# image with the repo mounted read-only (no DB): tokens, shipped palettes,
+# the effective palette and the cache counter come back as one JSON document.
+PROBE = r"""<?php
+require_once '/app/core/Settings.php'; require_once '/app/core/Theme.php';
+use RetroBB\Core\Theme;
+$out = ['tokens' => Theme::TOKENS, 'skins' => Theme::skins()];
+$all = [];
+foreach (Theme::skins() as $sk) { foreach (Theme::MODES as $m) { $all[$sk][$m] = Theme::shippedPalette($sk, $m); } }
+Theme::shippedPalette('classic', 'light'); Theme::shippedPalette('silver', 'dark');
+$out['shipped'] = $all;
+$out['parses'] = Theme::shippedParseCount();
+$old = '{"classic":{"light":{"bg":"#112233"},"dark":{"link":"#abcdef"}}}';
+$out['old_doc_parses'] = Theme::parse($old) !== null;
+$doc = Theme::parse('{"classic":{"light":{"success-bg":"#123456"}}}');
+$out['new_token_parses'] = $doc !== null;
+$out['eff_light'] = Theme::effectivePalette('classic', 'light', $doc);
+$out['eff_dark'] = Theme::effectivePalette('classic', 'dark', $doc);
+$out['eff_none'] = Theme::effectivePalette('silver', 'light', []);
+$out['encoded'] = Theme::encode($doc);
+try { Theme::shippedPalette('nope', 'light'); $out['bad_skin'] = false; } catch (InvalidArgumentException $e) { $out['bad_skin'] = true; }
+try { Theme::effectivePalette('classic', 'sepia', []); $out['bad_mode'] = false; } catch (InvalidArgumentException $e) { $out['bad_mode'] = true; }
+echo json_encode($out);
+"""
+import json as _json
+pr = subprocess.run(['docker', 'run', '--rm', '-i', '-v', ROOT + ':/app:ro', 'retrobb-php', 'php', '-d', 'display_errors=1'],
+                    input=PROBE.encode(), capture_output=True)
+try:
+    probe_doc = _json.loads(pr.stdout.decode())
+except ValueError:
+    probe_doc = None
+check('theme module probe ran', probe_doc is not None, pr.stderr.decode()[:200] + pr.stdout.decode()[:200])
+if probe_doc is not None:
+    TOK = probe_doc['tokens']
+    NEW = ['header-bg', 'header-text', 'accent', 'accent-text', 'strong-text', 'code-bg', 'code-text',
+           'success-bg', 'success-text', 'danger-bg', 'danger-text', 'warn-bg', 'warn-text']
+    check('contract is the 22 existing tokens plus the 13 new ones',
+          len(TOK) == 35 and len(set(TOK)) == 35 and all(t in TOK for t in NEW))
+
+    css = op.open(base + '/assets/style-retro.css').read().decode()
+    # Independent parse (this suite's own, not the module's): token blocks by
+    # selector. The auto set is the same selectors inside the media query.
+    def decl_map(body):
+        return dict(re.findall(r'--([a-z0-9-]+):\s*([^;}]+?)\s*(?=;|\})', body))
+    media_m = re.search(r'@media \(prefers-color-scheme: dark\) \{(.*?)\n\}', css, re.S)
+    auto_css = media_m.group(1) if media_m else ''
+    plain_css = css.replace(media_m.group(0), '') if media_m else css
+    def block(src, sel):
+        m = re.search(r'(?m)^\s*' + re.escape(sel) + r' \{([^}]*)\}', src)
+        return decl_map(m.group(1)) if m else None
+    def sel_for(sk, mode, auto=False):
+        if mode == 'light':
+            return ':root' if sk == 'classic' else 'body.skin-' + sk
+        cls = '.theme-auto' if auto else '.theme-dark'
+        return 'body' + cls if sk == 'classic' else 'body.skin-' + sk + cls
+    for sk in probe_doc['skins']:
+        for mode in ('light', 'dark'):
+            b = block(plain_css, sel_for(sk, mode))
+            check('%s %s defines exactly the contract tokens' % (sk, mode),
+                  b is not None and sorted(b) == sorted(TOK),
+                  'missing %s extra %s' % (sorted(set(TOK) - set(b or {})), sorted(set(b or {}) - set(TOK))))
+        dark = block(plain_css, sel_for(sk, 'dark'))
+        auto = block(auto_css, sel_for(sk, 'dark', True))
+        check('%s auto block matches its dark block' % sk, dark is not None and dark == auto)
+        check('%s dark map defines its own category value' % sk,
+              dark is not None and 'cat' in dark and
+              dark['cat'] != (block(plain_css, sel_for(sk, 'light')) or {}).get('cat'))
+        # The module's shipped palette is the stylesheet's resolved values.
+        for mode in ('light', 'dark'):
+            want = block(plain_css, sel_for(sk, mode)) or {}
+            got = probe_doc['shipped'][sk][mode]
+            check('shipped palette %s %s matches the stylesheet' % (sk, mode),
+                  got == {t: want[t].lower() for t in TOK if t in want} and list(got) == TOK,
+                  [t for t in TOK if got.get(t) != (want.get(t) or '').lower()][:4])
+    shipped = probe_doc['shipped']
+    check('shipped palette values are known literals (classic light link, midnight dark cat)',
+          shipped['classic']['light']['link'] == '#1a3f7a' and shipped['midnight']['dark']['cat'] == '#274b85')
+    check('shipped palette is parsed once and cached', probe_doc['parses'] == 1, probe_doc['parses'])
+    check('unknown skin or mode is refused', probe_doc['bad_skin'] and probe_doc['bad_mode'])
+    check('effective palette applies the override to its own skin and mode only',
+          probe_doc['eff_light']['success-bg'] == '#123456'
+          and probe_doc['eff_dark']['success-bg'] == shipped['classic']['dark']['success-bg']
+          and probe_doc['eff_light']['bg'] == shipped['classic']['light']['bg'])
+    check('effective palette with no overrides is the shipped palette',
+          probe_doc['eff_none'] == shipped['silver']['light'])
+    check('an override document saved before the change still parses', probe_doc['old_doc_parses'])
+    check('an override of a newly added token parses and encodes',
+          probe_doc['new_token_parses'] and probe_doc['encoded'] == '{"classic":{"light":{"success-bg":"#123456"}}}')
+
+    # Static seam guard (the scan is the subject): no colour literal in a
+    # colour-bearing declaration outside the token blocks. Decorative shadows
+    # and translucent borders are exempt.
+    non_token = re.sub(r'(?m)^\s*(?::root|body[^{]*\.theme-(?:dark|auto)|body\.skin-\w+) \{ --bg:[^}]*\}', '', css)
+    COLOUR_PROPS = re.compile(r'(?:^|[;{\s])(color|background|background-color|background-image|fill|stroke|outline|outline-color|border-color)\s*:\s*([^;}]*)')
+    LITERAL = re.compile(r'#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:white|black|red|green|blue|yellow|gray|grey|silver|navy|orange)\b')
+    leaks = [(m.group(1), m.group(2)) for m in COLOUR_PROPS.finditer(non_token) if LITERAL.search(m.group(2))]
+    check('no colour literal outside the token blocks', not leaks, leaks[:3])
+    for sel, tok in [('.bbtoolbar button', 'btn-a'), ('.locked', 'warn-bg'), ('.flash-ok', 'success-bg'),
+                     ('.flash-error', 'danger-bg'), ('.bbcode-code', 'code-bg'), ('.pill', 'accent'),
+                     ('.group-admin', 'danger-text'), ('.group-mod', 'success-text')]:
+        m = re.search(re.escape(sel) + r' \{([^}]*)\}', css)
+        check('%s follows the skin through --%s' % (sel, tok), m is not None and 'var(--%s)' % tok in m.group(1))
+
+# A newly added token survives the HTTP save path, in light, dark and auto.
+post_theme(adm, {'skin': 'classic', 'mode': 'dark',
+                 'tok': {'classic': {'dark': {'warn-bg': '#123456', 'success-text': '#abcdef'}}}})
+home = op.open(base + '/').read().decode()
+check('new token override emitted for dark', 'body.theme-dark { --success-text:#abcdef;--warn-bg:#123456;' in home)
+check('new token override emitted for auto',
+      re.search(r'body\.theme-auto \{ --success-text:#abcdef;--warn-bg:#123456;', home) is not None)
+bad = post_theme(adm, {'skin': 'classic', 'mode': 'dark', 'tok': {'classic': {'dark': {'warn-bg': 'url(#x)'}}}})
+home = op.open(base + '/').read().decode()
+check('new token still rejects non-hex', '--warn-bg:url' not in home and '--warn-bg:#123456' in home)
+post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
+check('new token override cleared by reset-all',
+      '--warn-bg:' not in op.open(base + '/').read().decode())
+
 # Manual viewport checklist (no layout engine here — a human confirms pixels):
 note('manual viewport checklist (360/480/760 CSS px, light + dark):')
 note('  1. no horizontal scrollbar on index, forum, topic, profile, search, pm')
