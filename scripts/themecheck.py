@@ -354,6 +354,8 @@ check('emoji panel joins the flow on small phones', '.emoji-panel { position:sta
 # regression guards: a mobile edit cannot silently restyle desktop or dark mode
 check('desktop topic grid untouched above the breakpoint',
       '.topic-row { grid-template-columns:36px 1fr 70px 70px 160px' in css)
+check('post prose is capped at 34em (~75 characters at 15px); panel width alone measured ~89 in a browser (#127)',
+      re.search(r'\.postright p, \.postright li \{ max-width:34em', css) is not None)
 check('board panel is 880px so posts measure under 80 characters (#127)',
       re.search(r'\.page-wrap \{[^}]*max-width:880px', css) is not None)
 check('dark theme blocks intact', 'body.theme-dark {' in css
