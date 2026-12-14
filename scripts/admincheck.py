@@ -639,6 +639,32 @@ check('admin ban list out-of-range page redirects 302 to the last page',
 _, _, bans_html = get(op, loc)
 check('admin ban list last page still lists bans', 'recent-row' in bans_html or 'No bans on record.' in bans_html)
 
+# --- AdminCP Users list pages past 50 accounts (issue #107) ---------------
+users_total = int(db_sql("SELECT COUNT(*) FROM users") or 0)
+users_pages = max(1, (users_total + 49) // 50)
+code, loc = redirect_target(noredir, '/admin/users?page=999')
+check('admin users out-of-range page redirects 302 to the last page',
+      code == 302 and on_last_page(loc, users_pages, '/admin/users'), (code, loc, users_pages))
+PAGER_PREFIX = 'zz107u'
+try:
+    db_sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
+           "SELECT CONCAT('%s', n), CONCAT('%s', n, '@example.invalid'), 'x', 'member', NOW() "
+           "FROM (SELECT a.N + b.N * 10 AS n FROM "
+           "(SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a, "
+           "(SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b) t"
+           % (PAGER_PREFIX, PAGER_PREFIX))
+    total = int(db_sql("SELECT COUNT(*) FROM users") or 0)
+    last = (total + 49) // 50
+    _, _, p1 = get(op, '/admin/users')
+    _, _, plast = get(op, '/admin/users?page=%d' % last)
+    check('admin users page 1 shows a pager when over 50 accounts', 'page=2' in p1, total)
+    newest = db_sql("SELECT username FROM users ORDER BY id DESC LIMIT 1")
+    check('admin users last page reaches the newest account', newest in plast, newest)
+    check('admin users page 1 is capped at 50 rows', p1.count('class="recent-row"') == 50,
+          p1.count('class="recent-row"'))
+finally:
+    db_sql("DELETE FROM users WHERE username LIKE '%s%%'" % PAGER_PREFIX)
+
 dan_id = db_sql("SELECT id FROM users WHERE username='dialup_dan' LIMIT 1")
 db_sql("INSERT INTO mfa_credentials (user_id, factor_type, secret_ciphertext, created_at)"
        " VALUES (%s, 'totp', 'zz116probe', NOW())" % dan_id)

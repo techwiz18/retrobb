@@ -16,7 +16,13 @@ class UsersAdminController
     public function usersPage(): void
     {
         Guard::requireAdmin();
-        View::render('admin/users', ['users' => User::all(50), 'pageTitle' => 'Users — AdminCP']);
+        $page = \RetroBB\Core\Page::fromRequest(User::count(), 50);
+        $page->redirectIfOutOfRange();
+        View::render('admin/users', [
+            'users' => User::adminPage($page->page(), 50),
+            'page' => $page,
+            'pageTitle' => 'Users — AdminCP',
+        ]);
     }
 
     public function bansPage(): void

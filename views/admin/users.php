@@ -1,5 +1,5 @@
-<?php /** @var array $users */ ?>
-<h1 class="maintitle">AdminCP — Users (latest 50)</h1>
+<?php /** @var array $users */ /** @var \RetroBB\Core\Page $page */ ?>
+<h1 class="maintitle">AdminCP — Users</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'users']); ?>
 <?php $me = \RetroBB\Core\Auth::user(); $iAmSuper = \RetroBB\Core\Auth::isSuper(); ?>
 <div class="recent-list">
@@ -10,3 +10,4 @@
 <button class="smallbtn">Set</button></form><?php endif; ?></span></div>
 <?php endforeach; ?>
 </div>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
