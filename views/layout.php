@@ -64,12 +64,12 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
             // URL and pin a visitor's skin/theme. They use the sessionless
             // double-submit token (Csrf::anonField) because guests get no session.
             // The current value stays a label. ?>
-      <?php if (feature('skin_selector')): ?>Skin:
-        <?php $curSkin = skin(); foreach (skin_labels() as $sk => $label): ?><?php if ($sk === $curSkin): ?><b class="on"><?= e($label) ?></b><?php else: ?><form method="post" action="<?= e(url('/skin/' . $sk)) ?>" class="switchform"><?= \RetroBB\Core\Csrf::anonField() ?><button class="switchbtn" type="submit"><?= e($label) ?></button></form><?php endif; ?> <?php endforeach; ?>
+      <?php if (feature('skin_selector')): ?><span class="switchgroup">Skin:
+        <?php $curSkin = skin(); foreach (skin_labels() as $sk => $label): ?><?php if ($sk === $curSkin): ?><b class="on"><?= e($label) ?></b><?php else: ?><form method="post" action="<?= e(url('/skin/' . $sk)) ?>" class="switchform"><?= \RetroBB\Core\Csrf::anonField() ?><button class="switchbtn" type="submit"><?= e($label) ?></button></form><?php endif; ?> <?php endforeach; ?></span>
       <?php endif; ?>
       <?php if (feature('skin_selector') && count($allowedThemes) > 1): ?> · <?php endif; ?>
-      <?php if (count($allowedThemes) > 1): ?>Theme:
-        <?php $curTheme = theme(); foreach ($allowedThemes as $i => $tm): ?><?= $i > 0 ? ' ' : ' ' ?><?php if ($tm === $curTheme): ?><b class="on"><?= ucfirst($tm) ?></b><?php else: ?><form method="post" action="<?= e(url('/theme/' . $tm)) ?>" class="switchform"><?= \RetroBB\Core\Csrf::anonField() ?><button class="switchbtn" type="submit"><?= ucfirst($tm) ?></button></form><?php endif; ?><?php endforeach; ?>
+      <?php if (count($allowedThemes) > 1): ?><span class="switchgroup">Theme:
+        <?php $curTheme = theme(); foreach ($allowedThemes as $i => $tm): ?><?= $i > 0 ? ' ' : ' ' ?><?php if ($tm === $curTheme): ?><b class="on"><?= ucfirst($tm) ?></b><?php else: ?><form method="post" action="<?= e(url('/theme/' . $tm)) ?>" class="switchform"><?= \RetroBB\Core\Csrf::anonField() ?><button class="switchbtn" type="submit"><?= ucfirst($tm) ?></button></form><?php endif; ?><?php endforeach; ?></span>
       <?php endif; ?>
     </div>
     <?php endif; ?>
