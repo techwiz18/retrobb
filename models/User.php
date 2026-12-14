@@ -170,6 +170,30 @@ class User
         }
     }
 
+    /**
+     * One page of the AdminCP Users list (issue #107). Carries email_verified,
+     * which the public members page does not need. ORDER BY created_at, id keeps
+     * the oldest-first order the list always had, with id as a stable tiebreak.
+     */
+    public static function adminPage(int $page = 1, int $perPage = 50): array
+    {
+        $perPage = max(1, min(200, $perPage));
+        $offset = (max(1, $page) - 1) * $perPage;
+        $run = static function (string $cols) use ($perPage, $offset): array {
+            $st = Db::pdo()->prepare('SELECT ' . $cols . ' FROM users ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?');
+            $st->bindValue(1, $perPage, \PDO::PARAM_INT);
+            $st->bindValue(2, $offset, \PDO::PARAM_INT);
+            $st->execute();
+            return $st->fetchAll();
+        };
+        try {
+            return $run('id, username, user_group, is_super, email_verified, avatar_kind, avatar_url, avatar_file, posts_count, created_at');
+        } catch (\Throwable) {
+            // Pre-tier schema without is_super / email_verified.
+            return $run('id, username, user_group, posts_count, created_at');
+        }
+    }
+
     public static function setGroup(int $id, string $group): void
     {
         $group = in_array($group, ['admin', 'mod', 'member'], true) ? $group : 'member';
