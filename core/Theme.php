@@ -23,6 +23,42 @@ final class Theme
         'danger-text', 'warn-bg', 'warn-text',
     ];
     public const MODES = ['light', 'dark'];
+    /**
+     * Editor groups (issue #130): human label => the tokens it lists. Every
+     * token appears in exactly one group; the raw token name stays the input name.
+     */
+    public const GROUPS = [
+        'Header' => ['header-bg', 'header-text'],
+        'Surfaces' => ['bg', 'panel', 'border', 'row', 'row2', 'quote-bg'],
+        'Text and links' => ['text', 'muted', 'link', 'strong-text'],
+        'Accent and chips' => ['accent', 'accent-text'],
+        'Bars and buttons' => ['title-a', 'title-b', 'cat', 'bar-bg', 'sub-bg', 'sub-text', 'head-a', 'head-b', 'btn-a', 'btn-b', 'btn-text'],
+        'Inputs' => ['input-bg', 'input-text'],
+        'Notices' => ['success-bg', 'success-text', 'danger-bg', 'danger-text', 'warn-bg', 'warn-text'],
+        'Code' => ['code-bg', 'code-text'],
+    ];
+    /** Text/background pairs that must reach 4.5:1: [label, text token, background token]. */
+    public const CONTRAST_PAIRS = [
+        ['Text on panel', 'text', 'panel'],
+        ['Text on row', 'text', 'row'],
+        ['Text on page background', 'text', 'bg'],
+        ['Link on panel', 'link', 'panel'],
+        ['Link on row', 'link', 'row'],
+        ['Muted text on row', 'muted', 'row'],
+        ['Muted text on bar', 'muted', 'bar-bg'],
+        ['Sub text on sub background', 'sub-text', 'sub-bg'],
+        ['Input text on input background', 'input-text', 'input-bg'],
+        ['Button text on button', 'btn-text', 'btn-b'],
+        ['Header text on header', 'header-text', 'header-bg'],
+        ['Accent text on accent', 'accent-text', 'accent'],
+        ['Code text on code background', 'code-text', 'code-bg'],
+        ['Success text on success background', 'success-text', 'success-bg'],
+        ['Danger text on danger background', 'danger-text', 'danger-bg'],
+        ['Warning text on warning background', 'warn-text', 'warn-bg'],
+        ['Strong text on category top', 'strong-text', 'title-a'],
+        ['Strong text on category bottom', 'strong-text', 'cat'],
+    ];
+    public const CONTRAST_FLOOR = 4.5;
     /** Masthead logo caps; oversized uploads shrink when GD exists, else reject. */
     public const LOGO_MAX_W = 600;
     public const LOGO_MAX_H = 150;
@@ -189,6 +225,49 @@ final class Theme
             }
         }
         return $palette;
+    }
+
+    /** WCAG 2 contrast ratio (1.0 to 21.0) between two #rgb / #rrggbb colours; order-free. */
+    public static function contrast(string $a, string $b): float
+    {
+        $la = self::luminance($a);
+        $lb = self::luminance($b);
+        return (max($la, $lb) + 0.05) / (min($la, $lb) + 0.05);
+    }
+
+    /**
+     * The CONTRAST_PAIRS a palette fails (ratio under 4.5:1). A pair with a
+     * missing or non-hex token is skipped, not failed.
+     *
+     * @param array<string, string> $palette
+     * @return list<array{label: string, fg: string, bg: string, ratio: float}>
+     */
+    public static function failingPairs(array $palette): array
+    {
+        $out = [];
+        foreach (self::CONTRAST_PAIRS as [$label, $fg, $bg]) {
+            if (!isset($palette[$fg], $palette[$bg]) || !self::isColour($palette[$fg]) || !self::isColour($palette[$bg])) {
+                continue;
+            }
+            $ratio = self::contrast($palette[$fg], $palette[$bg]);
+            if ($ratio < self::CONTRAST_FLOOR) {
+                $out[] = ['label' => $label, 'fg' => $fg, 'bg' => $bg, 'ratio' => round($ratio, 2)];
+            }
+        }
+        return $out;
+    }
+
+    private static function luminance(string $hex): float
+    {
+        $h = ltrim($hex, '#');
+        if (strlen($h) === 3) {
+            $h = $h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2];
+        }
+        $rgb = array_map(static function (string $c): float {
+            $v = hexdec($c) / 255;
+            return $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
+        }, str_split($h, 2));
+        return 0.2126 * $rgb[0] + 0.7152 * $rgb[1] + 0.0722 * $rgb[2];
     }
 
     /** How many times this request parsed the stylesheet (1 once warmed; for the cache test). */

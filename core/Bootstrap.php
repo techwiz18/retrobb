@@ -24,6 +24,7 @@ final class Bootstrap
      */
     public const FILES = [
         'core/Theme.php',
+        'core/ThemePreview.php',
         'core/Settings.php',
         'core/helpers.php',
         'core/Db.php',
