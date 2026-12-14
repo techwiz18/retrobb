@@ -916,6 +916,15 @@ def main():
     check('the avatar initial is fixed white: no token colour on .avatar, inline ink present',
           av_rule is not None and not re.search(r'(?<![-\w])color\s*:', av_rule.group(1))
           and AVATAR_INK.search(read_rel(AVATAR_FILE)) is not None, '.avatar rule / helpers.php')
+    # The glyph is sized in CSS from its own box (#142): an inline px size beat the phone
+    # breakpoint and overflowed the 32px box at 360px.
+    ch_rule = re.search(r'\.avatar-ch\s*\{([^}]*)\}', css)
+    av_src = read_rel(AVATAR_FILE)
+    check('the avatar initial scales with its box: .avatar-ch in cqmin, no inline font-size',
+          ch_rule is not None and re.search(r'font-size\s*:\s*[\d.]+cqmin', ch_rule.group(1)) is not None
+          and re.search(r'container-type\s*:\s*size', av_rule.group(1) if av_rule else '') is not None
+          and 'font-size:' not in re.search(r'\$box\s*=.*?\n.*?class="avatar.*', av_src, re.S).group(0),
+          '.avatar-ch / container-type / helpers.php')
     step_on = re.search(r'\.step\.on\s*\{([^}]*)\}', read_rel('public/install.php'))
     covered = {(fg, bg) for _, fg, bg in pairs}
     step_bgs = set(re.findall(r'var\(--([a-z0-9-]+)\)', step_on.group(1))) - {'strong-text'} if step_on else set()
