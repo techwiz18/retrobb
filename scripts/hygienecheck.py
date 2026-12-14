@@ -23,6 +23,10 @@ catch them (retro, ready-for-agent batch #1-#30):
 - the design-integrity contract (spec #125, issue #131): five static rules
   over the shipped files; see "Design guard" below for each rule and its limits.
 
+- a CHANGELOG release section holding a duplicated bullet or a repeated `###`
+  heading (issue #135): the `merge=union` attribute lets parallel branches both
+  add lines, and a bad hand resolution is how duplicates got in.
+
 Registered in runtests.py so the gate and CI run it.
 """
 import glob
@@ -598,6 +602,65 @@ def design_chrome_files():
     return sorted(out) + ['public/install.php']
 
 
+CHANGELOG_PATH = 'CHANGELOG.md'
+
+
+def changelog_sections(text):
+    """[(heading, body)] for every `## ` section, in file order."""
+    parts = re.split(r'(?m)^## ', text)
+    return [(p.split('\n', 1)[0].strip(), p.split('\n', 1)[1] if '\n' in p else '') for p in parts[1:]]
+
+
+def changelog_section_problems(heading, body):
+    """Duplicates inside ONE release section: a repeated `###` heading, or the
+    same bullet (continuation lines included, whitespace collapsed) twice."""
+    problems = []
+    subs = re.findall(r'(?m)^### .*$', body)
+    for sub in sorted({x for x in subs if subs.count(x) > 1}):
+        problems.append('%s: repeated heading "%s"' % (heading, sub))
+    bullets = [' '.join(b.split()) for b in re.findall(r'(?m)^- .*(?:\n[ \t]+\S.*)*', body)]
+    for b in sorted({x for x in bullets if bullets.count(x) > 1}):
+        problems.append('%s: duplicated bullet "%s"' % (heading, b[:60]))
+    return problems
+
+
+def changelog_problems(text):
+    """Only the sections merges still touch are checked: the first
+    [Unreleased] and the newest release. Older sections are frozen history
+    (0.7.0-beta.1 predates the rule and repeats Added/Security)."""
+    secs = changelog_sections(text)
+    live = []
+    for i, (head, body) in enumerate(secs):
+        if head.startswith('[Unreleased]') and not any(h.startswith('[Unreleased]') for h, _ in secs[:i]):
+            live.append((head, body))
+    released = [(h, b) for h, b in secs if not h.startswith('[Unreleased]')]
+    if released:
+        live.append(released[0])
+    out = []
+    for head, body in live:
+        out += changelog_section_problems(head, body)
+    return out
+
+
+def changelog_fixtures():
+    """[(label, ok)]: a clean changelog passes; each deliberate violation fails."""
+    clean = '# C\n\n## [Unreleased]\n### Fixed\n- one\n  more\n- two\n### Internal\n- three\n\n## [1.0.0] - x\n### Fixed\n- one\n'
+    cases = [
+        ('a clean changelog passes (the same bullet in two sections is fine)', not changelog_problems(clean)),
+    ]
+    dup = clean.replace('- two\n', '- two\n- two\n')
+    cases.append(('a duplicated bullet in one section fails', changelog_problems(dup)))
+    wrapped = clean.replace('- three', '- one\n    more')
+    cases.append(('a duplicated multi-line bullet fails (whitespace collapsed)', changelog_problems(wrapped)))
+    cases.append(('a repeated ### Internal heading fails',
+                  changelog_problems(clean.replace('### Fixed\n- one\n  more', '### Internal\n- one\n  more', 1))))
+    cases.append(('the newest release section is checked too',
+                  changelog_problems(clean + '### Fixed\n- x\n')))
+    old = clean + '\n## [0.1.0] - x\n### Added\n- a\n### Added\n- a\n'
+    cases.append(('frozen older sections are not checked', not changelog_problems(old)))
+    return cases
+
+
 def read_rel(rel):
     with open(os.path.join(ROOT, rel), encoding='utf-8') as fh:
         return fh.read()
@@ -866,6 +929,14 @@ def main():
              if emoji_leaks(rel, read_rel(rel))]
     check('rule 5: no decorative emoji in view chrome (reactions and the picker exempt)',
           not leaks, '; '.join(leaks[:6]) if leaks else '%d templates' % len(chrome))
+
+    cl_fix = changelog_fixtures()
+    cl_wrong = [label for label, ok in cl_fix if not ok]
+    check('the changelog rule bites (clean and deliberately bad fixtures)',
+          not cl_wrong, 'mismatched: ' + ', '.join(cl_wrong) if cl_wrong else '%d fixtures' % len(cl_fix))
+    cl_problems = changelog_problems(read_rel(CHANGELOG_PATH))
+    check('CHANGELOG release sections hold no duplicated bullet or repeated ### heading',
+          not cl_problems, '; '.join(cl_problems[:4]) if cl_problems else 'Unreleased and newest release')
 
     note('checked %d suites against runtests.py' % len(suites))
     finish()
