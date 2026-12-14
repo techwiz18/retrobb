@@ -8,6 +8,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   here from inside RandomProjects on 2026-10-08). NEVER use the old nested path.
 - **Start from `origin/main`.** Fetch first and branch from `origin/main`; the
   workspace can open detached at `live` or on a stale local branch.
+- **The main checkout lives on the `workspace` branch** (a local branch cut from
+  `origin/main`, never given a PR, so nothing deletes it). Keep it current with
+  `git merge --ff-only origin/main`. Do ticket work in a worktree cut from
+  `origin/main`, never by checking a PR branch out in the main checkout: PR
+  branches are deleted when their PR closes and strand the checkout on a dead
+  branch. Local `main` cannot be used here; another worktree holds it.
 - Always confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb)
   before any git operation.
 - The parent RandomProjects dir is a DIFFERENT repo. A past `git add -A` there
@@ -56,6 +62,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   (survives reboots/recreates — verified 2026-10-10 after a wipe scare). Databases: `retrobb_live` (USER DATA,
   never drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
   staging for installer tests).
+- **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
 - `sh scripts/testenv.sh --down` tears down what `testenv`/`gate` left behind:
