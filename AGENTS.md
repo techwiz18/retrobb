@@ -166,6 +166,16 @@ with `sh scripts/package-release.sh <version>` from a clean tree.
 
 ## Agent skills
 
+### Skills
+
+The `mattpocock-skills` plugin is enabled in `.claude/settings.json` (user
+scope too). Invoke its skills via the Skill tool instead of improvising:
+`tdd` for features/fixes test-first, `diagnosing-bugs` for anything broken or
+slow, `code-review` before integrating, `domain-modeling` for `GLOSSARY.md` /
+ADR edits, `resolving-merge-conflicts` mid-merge. If a skill you expect isn't
+listed, load `ListSkills`/`SearchSkills` via ToolSearch before assuming it is
+missing.
+
 ### Issue tracker
 
 Issues live in this repo's GitHub Issues (`techwiz18/retrobb`). See `docs/agents/issue-tracker.md`.
