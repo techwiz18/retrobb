@@ -606,7 +606,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
 <title>Install RetroBB</title>
 <link rel="stylesheet" href="<?= e(url('/assets/style-retro.css')) ?>">
 <style>
-.steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--title-b),var(--title-a));color:var(--strong-text);font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}
+.steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--cat),var(--title-a));color:var(--strong-text);font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}
 </style>
 </head><body class="skin-classic theme-auto">
 <div class="page-wrap"><div class="topbar"><div class="logo"><a href="<?= e(url('/')) ?>"><svg class="floppy" viewBox="0 0 32 32" aria-hidden="true" style="width:22px;height:22px;vertical-align:-4px"><rect x="3" y="4" width="26" height="25" rx="2" fill="#3A6EA5"/><rect x="9" y="4" width="14" height="9" fill="#c9d2e4"/><rect x="19" y="4" width="4" height="9" fill="#232c40"/><rect x="6" y="17" width="20" height="9" rx="1" fill="#f4f6fb"/><rect x="9" y="20" width="14" height="2" fill="#98a5b3"/></svg> RetroBB</a> <span class="tagline">installation</span></div></div>

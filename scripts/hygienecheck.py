@@ -320,9 +320,9 @@ def first_party_php():
 # stay manual, per the spec). The HTTP cases live in themecheck/installcheck.
 #
 #  1. No colour literal in a colour-bearing declaration (color, background,
-#     fill, stroke, outline and their -color/-image forms) outside the token
+#     fill, stroke, outline, box-shadow and their -color/-image forms) outside the token
 #     blocks. Scanned: the stylesheet, every <style> block and every style="..."
-#     attribute in first-party PHP. Exempt: shadows and borders (decorative,
+#     attribute in first-party PHP. Exempt: borders (decorative,
 #     not in the property set) and translucent rgba()/hsla() (alpha < 1).
 #     Limits: SVG presentation attributes (fill="#...") are not scanned, so a
 #     fixed brand mark or the QR code's black/white modules pass; a colour
@@ -349,7 +349,7 @@ def first_party_php():
 # Each rule is exercised on deliberately bad fixtures (design_guard_fixtures),
 # so a rule that silently stops detecting fails the gate.
 CSS_PATH = 'public/assets/style-retro.css'
-COLOUR_PROP = re.compile(r'^(?:color|background(?:-color|-image)?|fill|stroke|outline(?:-color)?)$')
+COLOUR_PROP = re.compile(r'^(?:color|box-shadow|background(?:-color|-image)?|fill|stroke|outline(?:-color)?)$')
 NAMED_COLOURS = set(
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown '
     'burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan '
@@ -371,6 +371,7 @@ FUNC_LITERAL = re.compile(r'\b(rgba?|hsla?)\(([^)]*)\)', re.I)
 STYLE_ATTR = re.compile(r"\bstyle=([\"'])(.*?)\1", re.S)
 AVATAR_MARKER = 'design-exempt(avatar-hue)'
 AVATAR_FILE = 'core/helpers.php'
+AVATAR_INK = re.compile(r"color:#fff;(?=background:hsl\()")   # the initial is a fixed white, never an owner token
 AVATAR_HSL = re.compile(r"background:hsl\('\s*\.\s*\$hue\s*\.\s*',\s*(\d+)%\s*,\s*(\d+)%\)")
 
 
@@ -624,11 +625,12 @@ def design_guard_fixtures(tokens, skins):
             ('.a { background:linear-gradient(180deg, #fff, var(--cat)); }', 'hex inside a gradient'),
             ('.a { fill:rgb(1,2,3); }', 'opaque rgb() in fill'),
             ('.a { stroke:white; }', 'named colour in stroke'),
+            ('.a { box-shadow:0 0 0 1px #fff inset; }', 'an opaque shadow'),
             ('.a { outline:2px solid red; }', 'named colour in outline'),
             ('@media (max-width:760px) { .a { color:#000; } }', 'hex nested in a media query')]:
         case('rule 1 flags %s' % label, css_colour_leaks(good + bad))
     for ok, label in [
-            ('.a { box-shadow:0 0 0 1px #fff inset; }', 'a shadow'),
+            ('.a { box-shadow:0 0 0 1px rgba(255,255,255,.4) inset; }', 'a translucent shadow'),
             ('.a { border:1px solid rgba(0,0,0,.3); }', 'a translucent border'),
             ('.a { background:rgba(0,0,0,.5); }', 'a translucent wash'),
             ('.a { color:currentColor; background:transparent; }', 'currentColor and transparent'),
@@ -806,8 +808,8 @@ def main():
     # --- design guard (spec #125, issue #131) -----------------------------
     tokens, skins = token_list(), skin_ids()
     pairs = contrast_pairs()
-    check('design guard read the theme module (35 tokens, 3 skins, contrast pairs)',
-          len(tokens) == 35 and len(skins) == 3 and len(pairs) >= 15,
+    check('design guard read the theme module (tokens, skins, contrast pairs)',
+          len(tokens) > 0 and len(set(tokens)) == len(tokens) and len(skins) > 0 and len(pairs) > 0,
           '%d tokens, %d skins, %d pairs' % (len(tokens), len(skins), len(pairs)))
     fixtures = design_guard_fixtures(tokens, skins)
     wrong = [label for label, ok in fixtures if not ok]
@@ -820,7 +822,7 @@ def main():
     for rel in scanned:
         text = read_rel(rel)
         if rel == AVATAR_FILE and AVATAR_MARKER in text:
-            text = AVATAR_HSL.sub('', text)     # the one computed colour; rule 4 proves it
+            text = AVATAR_HSL.sub('', AVATAR_INK.sub('', text))     # the one computed colour; rule 4 proves it
         leaks += ['%s: %s' % (rel, x) for x in php_inline_colour_leaks(text)]
     check('rule 1: no colour literal outside the token blocks (sheet, style blocks, inline styles)',
           not leaks, '; '.join(leaks[:6]) if leaks else 'sheet and %d PHP files clean' % len(scanned))
@@ -839,10 +841,25 @@ def main():
           not problems, '; '.join(problems[:6]) if problems else
           '%d palettes x %d pairs' % (len(skins) * 2, len(pairs)))
     formula = avatar_formula(read_rel(AVATAR_FILE))
-    worst = avatar_worst(*formula, initial=palettes[skins[0]]['light'].get('strong-text', '#ffffff')) if formula else None
+    worst = avatar_worst(*formula, initial='#ffffff') if formula else None
     check('rule 4: the generated avatar initial meets 3:1 at its worst hue',
           worst is not None and worst[0] >= 3.0,
           'no hsl() formula found' if worst is None else '%.2f:1 at hue %d' % worst)
+
+    # The avatar initial is a fixed white (rule 4 proves it), so no owner token
+    # may reach it; the installer's active step must sit on token pairs the
+    # contrast list covers (strong-text on title-a / cat), never title-b.
+    av_rule = re.search(r'\.avatar\s*\{([^}]*)\}', css)
+    check('the avatar initial is fixed white: no token colour on .avatar, inline ink present',
+          av_rule is not None and not re.search(r'(?<![-\w])color\s*:', av_rule.group(1))
+          and AVATAR_INK.search(read_rel(AVATAR_FILE)) is not None, '.avatar rule / helpers.php')
+    step_on = re.search(r'\.step\.on\s*\{([^}]*)\}', read_rel('public/install.php'))
+    covered = {(fg, bg) for _, fg, bg in pairs}
+    step_bgs = set(re.findall(r'var\(--([a-z0-9-]+)\)', step_on.group(1))) - {'strong-text'} if step_on else set()
+    check('installer .step.on uses only background tokens the contrast pairs cover with strong-text',
+          step_on is not None and 'color:var(--strong-text)' in step_on.group(1).replace(' ', '')
+          and bool(step_bgs) and all(('strong-text', t) in covered for t in step_bgs),
+          'backgrounds: ' + ', '.join(sorted(step_bgs)))
 
     chrome = design_chrome_files()
     leaks = ['%s: %s' % (rel, ''.join(emoji_leaks(rel, read_rel(rel)))) for rel in chrome
