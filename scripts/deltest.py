@@ -266,8 +266,8 @@ def run():
         post(member, '/post/%d/delete' % lpid, {'csrf': csrf(get(member, '/')[2])})
         refused = False
     except urllib.error.HTTPError as e:
-        refused = e.code in (403, 419)
-    check('locked topic: member delete endpoint refuses', refused or post_flags(lpid)[0] == 0)
+        refused = e.code == 403
+    check('locked topic: member delete endpoint refuses with 403', refused)
     check('locked topic: the post is still visible', post_flags(lpid)[0] == 0, post_flags(lpid))
     sql("UPDATE topics SET locked=0 WHERE id=%d" % ltid)
     check('unlocked again shows the delete button',
