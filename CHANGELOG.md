@@ -80,6 +80,7 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- `CHANGELOG.md` now merges with git's `union` driver (`.gitattributes`), so parallel branches that each add a bullet to the same section keep both sides without a conflict. `hygienecheck` fails when the Unreleased or newest release section holds a duplicated bullet or a repeated `###` heading, with deliberately bad fixtures so the rule cannot go quiet (#135).
 - New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
 - `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
   `shippedParseCount()`; `Theme::TOKENS` grows from 22 to 35 names (issue #126).
@@ -135,6 +136,7 @@
 
 ### Fixed
 - The generated avatar initial now scales with its box instead of carrying an inline pixel size, so at 360px it fits the shrunken avatar rather than overflowing it; desktop proportion is unchanged (46% of the box). On phones the Skin and Theme switchers wrap as two whole groups, so "Auto" no longer sits alone on its own line (#142).
+- `scripts/testenv.sh` now rejects an unknown positional argument with a usage message and exit 2 instead of silently building the default board on :8081 (#138).
 - The alert bell badge now counts exactly the alerts the alerts page shows:
   both use one shared filter, so an alert with no topic (for example a
   warning) and an alert whose topic row is gone keep appearing and count, and

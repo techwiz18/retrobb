@@ -8,6 +8,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   here from inside RandomProjects on 2026-10-08). NEVER use the old nested path.
 - **Start from `origin/main`.** Fetch first and branch from `origin/main`; the
   workspace can open detached at `live` or on a stale local branch.
+- **The main checkout lives on the `workspace` branch** (a local branch cut from
+  `origin/main`, never given a PR, so nothing deletes it). Keep it current with
+  `git merge --ff-only origin/main`. Do ticket work in a worktree cut from
+  `origin/main`, never by checking a PR branch out in the main checkout: PR
+  branches are deleted when their PR closes and strand the checkout on a dead
+  branch. Local `main` cannot be used here; another worktree holds it.
 - Always confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb)
   before any git operation.
 - The parent RandomProjects dir is a DIFFERENT repo. A past `git add -A` there
@@ -27,20 +33,22 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `python3 scripts/smoke.py`, etc. Test suites accept `RETROBB_TEST_BASE` env.
 - **Run the regression suite deterministically** (issue #9). One namespace
   derives every name, so parallel worktrees cannot collide:
-  `sh scripts/gate.sh <ns 0-99> [suite…]` builds the throwaway board
+  `sh scripts/gate.sh <ns 0-99|auto> [suite…]` builds the throwaway board
   (`retrobb_<ns>`, `:81<ns>`, `retrobb-test-<ns>`) and runs the suites against
   the same values, which it writes to `storage/test.env` (exported, so
   `. storage/test.env` gives the matching env). `sh scripts/testenv.sh` alone
-  only rebuilds the board. Adding a migration? Read `docs/ops/migrations.md`
+  only rebuilds the board; it takes no namespace argument (only
+  `RETROBB_TEST_NS` or `--down`) and rejects anything else. Adding a migration? Read `docs/ops/migrations.md`
   first. HTTP suites: import `scripts/_webtest.py` (`session`, `get`, `post`,
   `csrf`, `login`, `sql`) instead of hand-rolling helpers.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.
 - No host PHP: lint and test in Docker via `sh scripts/lint.sh` and
-  `sh scripts/gate.sh <ns> [suite…]`. Gate namespaces are shared across
-  concurrent checkouts; pick one no other worktree or running
-  `retrobb-test-<ns>` container holds (a foreign container is refused, not
+  `sh scripts/gate.sh <ns|auto> [suite…]`. Gate namespaces are shared across
+  concurrent checkouts. **Use `auto` by default for concurrent work**: it
+  reserves the lowest free namespace and prints it. A hand-picked one must be
+  one no other worktree or running `retrobb-test-<ns>` container holds (a foreign container is refused, not
   adopted, and `storage/test.env` names only the latest run).
 - If file tools fail on paths, use the shell from the repo root instead.
 
@@ -54,6 +62,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   (survives reboots/recreates — verified 2026-10-10 after a wipe scare). Databases: `retrobb_live` (USER DATA,
   never drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
   staging for installer tests).
+- **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
 - `sh scripts/testenv.sh --down` tears down what `testenv`/`gate` left behind:
@@ -175,6 +184,16 @@ See `docs/ops/release.md` before zipping or publishing anything. Build only
 with `sh scripts/package-release.sh <version>` from a clean tree.
 
 ## Agent skills
+
+### Skills
+
+The `mattpocock-skills` plugin is enabled in `.claude/settings.json` (user
+scope too). Invoke its skills via the Skill tool instead of improvising:
+`tdd` for features/fixes test-first, `diagnosing-bugs` for anything broken or
+slow, `code-review` before integrating, `domain-modeling` for `GLOSSARY.md` /
+ADR edits, `resolving-merge-conflicts` mid-merge. If a skill you expect isn't
+listed, load `ListSkills`/`SearchSkills` via ToolSearch before assuming it is
+missing.
 
 ### Issue tracker
 

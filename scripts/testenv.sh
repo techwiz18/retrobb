@@ -19,6 +19,18 @@
 # on :8080. Idempotent: re-running drops and rebuilds retrobb_test.
 set -e
 ROOT="$(pwd)"
+# The namespace comes from RETROBB_TEST_NS (or `sh scripts/gate.sh <ns|auto>`),
+# never a positional argument. Silently dropping one built the default board
+# on :8081 when the caller meant a namespace.
+case "${1:-}" in
+    ''|--down) ;;
+    *)
+        echo "testenv: unknown argument '$1'" >&2
+        echo "usage: [RETROBB_TEST_NS=<0-99>] sh scripts/testenv.sh [--down]" >&2
+        echo "       (to run suites in a namespace: sh scripts/gate.sh <ns 0-99|auto> [suite…])" >&2
+        exit 2
+        ;;
+esac
 # One namespace derives an isolated board worth of names, so parallel
 # worktrees cannot collide and an agent cannot mix one run's DB with another's
 # port. NS is 0-99; explicit RETROBB_TEST_* variables still win.

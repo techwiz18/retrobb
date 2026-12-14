@@ -15,5 +15,8 @@
       "Bash(docker ps:*)",
       "Bash(docker logs:*)"
     ]
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@claude-plugins-official": true
   }
 }
