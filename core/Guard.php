@@ -30,8 +30,10 @@ namespace RetroBB\Core;
  * if one comes back.
  *
  * Return paths: every destination goes through localPath(), so a request
- * value can never become an off-site redirect. HTTP_REFERER is never
- * consulted — pass the local path you mean.
+ * value can never become an off-site redirect. HTTP_REFERER has exactly one
+ * reader, refererPath(), which returns only a validated local path (plus
+ * query); guardcheck fails on any other read. Prefer passing the local path
+ * you mean; use refererPath() only to return the caller to where they came from.
  */
 final class Guard
 {
@@ -230,6 +232,23 @@ final class Guard
             }
         }
         return '/';
+    }
+
+    /**
+     * The local path (and query) the request came from, or $fallback. The
+     * Referer header is client-controlled: only its path and query are kept,
+     * and the result goes through localPath(), so it can never be an
+     * off-site or `//host` redirect. This is the only place the header is read.
+     */
+    public static function refererPath(string $fallback = '/'): string
+    {
+        $ref = $_SERVER['HTTP_REFERER'] ?? '';
+        $parts = is_string($ref) && $ref !== '' ? parse_url($ref) : false;
+        if (!is_array($parts) || ($parts['path'] ?? '') === '') {
+            return self::localPath($fallback);
+        }
+        $query = ($parts['query'] ?? '') !== '' ? '?' . $parts['query'] : '';
+        return self::localPath($parts['path'] . $query, $fallback);
     }
 
     private static function isLocal(?string $path): bool

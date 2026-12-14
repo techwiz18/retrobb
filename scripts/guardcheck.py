@@ -10,6 +10,10 @@ Documented exception: the single 404 in Bootstrap::cli() enforces the CLI mode
 contract (issue #105). The check requires that call and scans for any other
 refusal status in Bootstrap as usual.
 
+The request's Referer header has one reader, Guard::refererPath() (issue #160):
+any other read of HTTP_REFERER under controllers, core, plugins or public is a
+violation, so no caller grows its own validation.
+
 Not in scope: bin/*.php carry no refusal at all — Bootstrap::cli owns it, so
 bincheck asserts the empty-404 behaviour instead — and public/install.php (a
 standalone installer with its own request handling).
@@ -73,6 +77,20 @@ for path in sources():
 
 check('Guard.php is the only refusal renderer', not violations,
       '\n  ' + '\n  '.join(violations) if violations else '')
+
+referer_reads = []
+referer_pattern = re.compile(r"HTTP_REFERER")
+for root in ROOTS + ['public']:
+    for path in sorted((ROOT / root).rglob('*.php')):
+        if path == SEAM:
+            continue
+        source = mask_comments(path.read_text(encoding='utf-8'))
+        for match in referer_pattern.finditer(source):
+            lineno = source.count('\n', 0, match.start()) + 1
+            referer_reads.append('%s:%d' % (path.relative_to(ROOT), lineno))
+check('Guard::refererPath() is the only HTTP_REFERER reader', not referer_reads,
+      '\n  ' + '\n  '.join(referer_reads) if referer_reads else '')
+check('Guard owns the referer read', 'HTTP_REFERER' in mask_comments(SEAM.read_text(encoding='utf-8')))
 
 # Guard must actually own each rendered shape, or the scan above proves nothing.
 seam = SEAM.read_text(encoding='utf-8')

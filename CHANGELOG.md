@@ -1,6 +1,9 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Changed
+- `Guard::refererPath()` is now the only reader of `HTTP_REFERER`: the report queue chrome/return path and the skin/theme switcher go through it, and `guardcheck` fails on any other read (#160).
+
 ### Added
 - `scripts/prune-merged.sh` removes local branches (and their clean worktrees) already merged into `origin/main`; dry run by default, `--delete` to act, `--remote` for the matching `origin` branch. Covered by the `prunetest` suite (#140).
 
