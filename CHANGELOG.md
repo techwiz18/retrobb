@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 ### Changed
+- Design guard (issue #131, spec #125): the static hygiene suite now enforces
+  the design contract with five rules, each proven on deliberately bad
+  fixtures: no colour literal outside the token blocks (stylesheet, `<style>`
+  blocks, inline styles), the stylesheet's token set equals `Theme::TOKENS`
+  for every skin and mode, complete dark maps with matching auto maps, shipped
+  palettes meeting every contrast pair (plus the avatar initial at its worst
+  hue), and no decorative emoji in view chrome. The guard is file-level, not a
+  browser; limits are listed in `scripts/hygienecheck.py`. Leaks it found are
+  fixed: ban, plugin and installer status colours now use `.status-ok/-bad/-warn`
+  tokens, the installer's requirement ticks read OK/Missing, the sitemap
+  stylesheet uses the board stylesheet and tokens, and stray decorative
+  emoji (mention alert, empty report queue, super-admin star) are gone.
+  The theme suite adds the skin x theme render matrix.
 - Board chrome hierarchy (issue #127, spec #125): the masthead is a solid
   `header-bg` surface with header-text tagline; the category band
   (`title-a` to `cat`) is the only gradient bar. Each page now has one `h1`

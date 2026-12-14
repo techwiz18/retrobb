@@ -843,6 +843,38 @@ for rel in ['views/layout.php', 'views/home/index.php', 'views/forum/show.php', 
         leaks.append((rel, found))
 check('chrome sources hold no decorative emoji', not leaks, leaks)
 
+# --- Design guard: HTTP matrix (issue #131, spec #125) ----------------------
+# The static rules live in hygienecheck.py; this is the rendered side. Cases
+# earlier tickets already cover (h1 counts, sprite, search label, preview and
+# warning) are not repeated; this adds the skin x theme matrix and the
+# landmark order on the members and AdminCP pages.
+def switch(skin, theme):
+    o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    t = re.search(r'name="anon_csrf" value="([^"]+)"', o.open(base + '/').read().decode()).group(1)
+    for kind, val in (('skin', skin), ('theme', theme)):
+        o.open(urllib.request.Request(base + '/%s/%s' % (kind, val),
+                                      data=urllib.parse.urlencode({'anon_csrf': t}).encode()))
+    return o.open(base + '/').read().decode()
+
+matrix_css = op.open(base + '/assets/style-retro.css').read().decode()
+for skin in ('classic', 'midnight', 'silver'):
+    for theme_name in ('light', 'dark', 'auto'):
+        page = switch(skin, theme_name)
+        bm = re.search(r'<body[^>]*class="([^"]*)"', page)
+        check('%s/%s: body class matches' % (skin, theme_name),
+              bool(bm) and ('skin-' + skin) in bm.group(1).split() and ('theme-' + theme_name) in bm.group(1).split(),
+              bm.group(1) if bm else 'no body class')
+    sel = ':root' if skin == 'classic' else 'body.skin-' + skin
+    check('%s: stylesheet carries its light and dark token blocks' % skin,
+          re.search(re.escape(sel) + r' \{ --bg:', matrix_css) is not None
+          and re.search(r'body(?:\.skin-%s)?\.theme-dark \{ --bg:' % skin, matrix_css) is not None)
+for path in ('/', '/members', '/admin'):
+    page = adm.open(base + path).read().decode()
+    skip, head = page.find('class="skip-link"'), page.find('class="topbar"')
+    check('%s: skip link comes before the header' % path, 0 <= skip < head, '%d vs %d' % (skip, head))
+    check('%s: heading levels never skip (h2 only under the single h1)' % path,
+          len(tags(page, 'h1')) == 1 and (page.find('<h2') == -1 or page.find('<h2') > page.find('<h1')))
+
 # Manual viewport checklist (no layout engine here — a human confirms pixels):
 note('manual viewport checklist (360/480/760 CSS px, light + dark):')
 note('  1. no horizontal scrollbar on index, forum, topic, profile, search, pm')

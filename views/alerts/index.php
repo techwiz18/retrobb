@@ -7,7 +7,7 @@
 <div class="recent-list">
 <?php foreach ($items as $n): ?>
   <div class="recent-row"><span>
-    <?php if ($n['type'] === 'mention'): ?>👋 <b><?= username_html(['user_id' => $n['actor_id'] ?? 0, 'username' => $n['actor_name'] ?? '?'], false) ?></b> mentioned you
+    <?php if ($n['type'] === 'mention'): ?><b><?= username_html(['user_id' => $n['actor_id'] ?? 0, 'username' => $n['actor_name'] ?? '?'], false) ?></b> mentioned you
     <?php elseif ($n['type'] === 'reply'): ?><?= icon('topic') ?> <b><?= username_html(['user_id' => $n['actor_id'] ?? 0, 'username' => $n['actor_name'] ?? '?'], false) ?></b> replied
     <?php elseif ($n['type'] === 'warning'): ?><?= icon('hot') ?> <b><?= username_html(['user_id' => $n['actor_id'] ?? 0, 'username' => $n['actor_name'] ?? '?'], false) ?></b> warned you<?php if (!empty($n['detail'])): ?>: <?= e($n['detail']) ?><?php endif; ?>
     <?php else: ?>👍 <b><?= username_html(['user_id' => $n['actor_id'] ?? 0, 'username' => $n['actor_name'] ?? '?'], false) ?></b> reacted to your post<?php endif; ?>

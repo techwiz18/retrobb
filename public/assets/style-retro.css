@@ -244,5 +244,8 @@ body.skin-silver.theme-dark { --bg:#101216; --panel:#1a1f29; --border:#6e7b91; -
 .tp-card-title { margin:0 0 4px; font-size:12px; }
 .tp-halves { display:flex; flex-wrap:wrap; gap:6px; }
 .tp-halves .theme-preview { flex:1 1 130px; min-width:0; }
+.status-ok { color:var(--success-text); }
+.status-bad { color:var(--danger-text); }
+.status-warn { color:var(--warn-text); }
 .theme-warning { background:var(--warn-bg); color:var(--warn-text); border:1px solid currentColor; padding:8px 10px; margin-top:10px; }
 .theme-warning ul { margin:4px 0 0 18px; padding:0; }
