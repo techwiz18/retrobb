@@ -11,6 +11,17 @@
   now defines the category value that used to fall back to the light one.
   Existing override documents stay valid; the editor lists the new tokens.
   `Theme::shippedPalette()` and `Theme::effectivePalette()` expose the palettes.
+- The AdminCP theme editor and the installer show the real palette (issue #130,
+  spec #125). One server-rendered preview strip (masthead, category band, two
+  forum rows with a folder, a link, a chip and a button) shows the selected skin
+  and mode with the board's current colours; token inputs are grouped as Header,
+  Surfaces, Text and links, Accent and chips, Bars and buttons, Inputs, Notices
+  and Code. After a save, a text/background pair below 4.5:1 shows a non-blocking
+  warning naming the pair; saving, validation and reset are unchanged. The
+  installer's three hand-drawn swatches are now three cards, each with a light
+  and a dark half using the shipped values, and midnight is described as navy
+  bars on a white body. The silver light muted colour is darkened to reach 4.5:1
+  on the bar background.
 - Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
   owns the empty-404 refusal of a direct web request, so a new `bin/` script
   cannot forget it and no script carries its own SAPI check or require list.
@@ -39,6 +50,9 @@
 ### Internal
 - `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
   `shippedParseCount()`; `Theme::TOKENS` grows from 22 to 35 names (issue #126).
+- New `Theme::contrast($a, $b)`, `Theme::failingPairs($palette)`, `Theme::GROUPS`,
+  `Theme::CONTRAST_PAIRS`, and `core/ThemePreview.php` (`render($skin, $mode, ?$palette, $caption)`,
+  `skinCard($skin, $label, $description)`) (issue #130).
 - Avatar uploads now cross a shared image module (`core/ImageStore.php`,
   `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
   type allowlist, generated names, move-or-resize and deletion live in one

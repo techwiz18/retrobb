@@ -319,6 +319,20 @@ try:
     check('wizard: board step prefills the detected origin over https',
           'value="https://wizard.example.test/"' in page, page[:160])
     code, page, _ = req(op3, FRESH, '/install.php?step=board')
+    # --- skin previews (issue #130): three cards, light + dark halves, shipped values
+    cards = re.findall(r'<div class="theme-preview"', page)
+    check('wizard: board step shows six previews (three skins, light and dark)', len(cards) == 6, str(len(cards)))
+    for hexv in ('#dfe6f0', '#141b2c', '#d8e0ec', '#05080f', '#e8ecf2', '#101216'):
+        check('wizard: board step carries the shipped %s' % hexv, '--bg:' + hexv in page)
+    check('wizard: skin copy is honest (blue bars/light body, navy bars/white body, grey bars/light body)',
+          'blue bars' in page and 'light body' in page and 'navy bars' in page and 'white body' in page
+          and 'grey bars' in page)
+    check('wizard: the old hand-drawn swatches and midnight copy are gone',
+          'dark chrome' not in page and 'swatches' not in page and 'linear-gradient(180deg,#3a3f4d' not in page
+          and 'blue title bars' not in page and 'grey chrome' not in page)
+    prev_html = ''.join(re.findall(r'<div class="theme-preview".*?</div>\s*</div>\s*</div>', page, re.S))
+    check('wizard: previews contain no emoji',
+          prev_html != '' and not re.search('[\u2600-\u27bf\U0001f000-\U0001faff\ufe0f]', prev_html))
     m = re.search(r'name="board_url" value="([^"]*)"', page)
     check('wizard: board step leaves Board URL empty for an IP/localhost host',
           m is not None and m.group(1) == '', m.group(1) if m else page[:160])

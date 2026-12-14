@@ -607,7 +607,6 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
 <link rel="stylesheet" href="<?= e(url('/assets/style-retro.css')) ?>">
 <style>
 .steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--title-b),var(--title-a));color:#fff;font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}.reqok{color:#080}.reqbad{color:#a00}
-.swatches{display:flex;gap:8px;margin:8px 0 12px}
 </style>
 </head><body class="skin-classic theme-auto">
 <div class="page-wrap"><div class="topbar"><div class="logo"><a href="<?= e(url('/')) ?>"><svg class="floppy" viewBox="0 0 32 32" aria-hidden="true" style="width:22px;height:22px;vertical-align:-4px"><rect x="3" y="4" width="26" height="25" rx="2" fill="#3A6EA5"/><rect x="9" y="4" width="14" height="9" fill="#c9d2e4"/><rect x="19" y="4" width="4" height="9" fill="#232c40"/><rect x="6" y="17" width="20" height="9" rx="1" fill="#f4f6fb"/><rect x="9" y="20" width="14" height="2" fill="#98a5b3"/></svg> RetroBB</a> <span class="tagline">installation</span></div></div>
@@ -677,10 +676,9 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
       <option value="<?= e($skId) ?>" <?= $values['default_skin'] === $skId ? 'selected' : '' ?>><?= e($skinLabels[$skId]) ?></option>
       <?php endforeach; ?>
     </select></label><br>
-    <div class="swatches">
-      <div style="flex:1;border:1px solid #888;border-radius:4px;overflow:hidden"><div style="background:linear-gradient(180deg,#5b8fd0,#3A6EA5);color:#fff;font-size:11px;padding:4px 6px"><b><?= e($skinLabels['classic']) ?></b></div><div style="background:#f4f6fb;color:#222;font-size:11px;padding:6px">blue title bars · light body</div></div>
-      <div style="flex:1;border:1px solid #888;border-radius:4px;overflow:hidden"><div style="background:linear-gradient(180deg,#3a3f4d,#23262e);color:#fff;font-size:11px;padding:4px 6px"><b><?= e($skinLabels['midnight']) ?></b></div><div style="background:#1c1e24;color:#ddd;font-size:11px;padding:6px">dark chrome · dark body</div></div>
-      <div style="flex:1;border:1px solid #888;border-radius:4px;overflow:hidden"><div style="background:linear-gradient(180deg,#e8e8e8,#b9b9b9);color:#222;font-size:11px;padding:4px 6px"><b><?= e($skinLabels['silver']) ?></b></div><div style="background:#f0f0f0;color:#222;font-size:11px;padding:6px">grey chrome · light body</div></div>
+    <?php $skinNotes = ['classic' => 'blue bars · light body', 'midnight' => 'navy bars · white body', 'silver' => 'grey bars · light body']; ?>
+    <div class="tp-cards" style="display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px">
+      <?php foreach (\RetroBB\Core\Theme::skins() as $skId): ?><?= \RetroBB\Core\ThemePreview::skinCard($skId, $skinLabels[$skId], $skinNotes[$skId] ?? '') ?><?php endforeach; ?>
     </div>
     <label>Default theme<br><select name="default_theme">
       <option value="auto" <?= $values['default_theme'] === 'auto' ? 'selected' : '' ?>>Auto (follows device)</option>

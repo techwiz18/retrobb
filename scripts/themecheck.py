@@ -533,6 +533,126 @@ post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
 check('new token override cleared by reset-all',
       '--warn-bg:' not in op.open(base + '/').read().decode())
 
+# --- Theme previews and contrast guard (issue #130, spec #125) --------------
+EMOJI_RE = re.compile('[☀-➿\U0001f000-\U0001faff️]')
+
+def wcag(fg, bg):
+    """Independent WCAG 2 contrast (this suite's own, not the module's)."""
+    def lum(h):
+        h = h.lstrip('#')
+        if len(h) == 3:
+            h = ''.join(c * 2 for c in h)
+        out = []
+        for i in (0, 2, 4):
+            c = int(h[i:i + 2], 16) / 255
+            out.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+    a, b = sorted((lum(fg), lum(bg)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+def preview_of(html):
+    m = re.search(r'<div class="theme-preview"[^>]*>.*?</div>\s*</div>\s*</div>', html, re.S)
+    return m.group(0) if m else ''
+
+def theme_get(skin, mode, extra=''):
+    return adm.open(base + '/admin/theme?skin=%s&mode=%s%s' % (skin, mode, extra)).read().decode()
+
+post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
+page = theme_get('classic', 'light')
+GROUPS = ['Header', 'Surfaces', 'Text and links', 'Accent and chips', 'Bars and buttons', 'Inputs', 'Notices', 'Code']
+heads = re.findall(r'<legend[^>]*>([^<]+)</legend>', page)
+check('editor groups tokens under the eight human labels in order', heads == GROUPS, str(heads))
+if probe_doc is not None:
+    names = re.findall(r'name="tok\[classic\]\[light\]\[([a-z0-9-]+)\]"', page)
+    check('every token keeps its raw input name, once', sorted(names) == sorted(probe_doc['tokens']), str(names))
+    fieldsets = re.findall(r'<fieldset.*?</fieldset>', page, re.S)
+    check('each token input sits inside a group', len(fieldsets) == 8 and
+          sum(len(re.findall(r'name="tok\[', f)) for f in fieldsets) == len(probe_doc['tokens']))
+check('preview shows above the save button',
+      0 <= page.find('class="theme-preview"') < page.find('Save theme'))
+prev = preview_of(page)
+check('preview renders the shipped classic light palette', '--bg:#dfe6f0' in prev and '--header-bg:#243a5e' in prev, prev[:200])
+check('preview has no emoji, script or handler',
+      EMOJI_RE.search(prev) is None and '<script' not in prev and re.search(r'\son[a-z]+=', prev) is None)
+check('preview stays within its own custom properties',
+      'style="--' in prev and 'prefers-color-scheme' not in prev)
+check('dark preview carries the dark palette, not the light one',
+      '--bg:#141b2c' in preview_of(theme_get('classic', 'dark')) and '--bg:#dfe6f0' not in preview_of(theme_get('classic', 'dark')))
+check('no warning on a plain page load', 'theme-warning' not in page)
+
+# A saved colour appears in the preview; a valid save shows no warning.
+out, _ = post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'bg': '#d0dcec'}}}})
+check('valid save shows the saved colour in the preview', '--bg:#d0dcec' in preview_of(out), preview_of(out)[:120])
+check('valid save shows no contrast warning', 'theme-warning' not in out)
+
+# A failing pair still saves, and the warning names it.
+out, code = post_theme(adm, {'skin': 'classic', 'mode': 'light',
+                             'tok': {'classic': {'light': {'text': '#f8f8f8', 'panel': '#ffffff'}}}})
+check('failing pair still saves', code == 200 and '--text:#f8f8f8' in preview_of(out))
+check('failing pair shows a warning naming the pair',
+      'theme-warning' in out and 'Text on panel' in out)
+check('warning does not name a passing pair', 'Link on panel' not in out)
+home = op.open(base + '/').read().decode()
+check('failing palette is live on the board', '--text:#f8f8f8' in home)
+
+# Reset restores the shipped palette in the preview.
+post_form(adm, '/admin/theme', '/admin/theme/reset/classic', {})
+page = theme_get('classic', 'light', '&reset=classic')
+check('reset returns the preview to shipped colours',
+      '--bg:#dfe6f0' in preview_of(page) and '--text:#f8f8f8' not in preview_of(page))
+check('reset page shows no contrast warning', 'theme-warning' not in page)
+
+# Contrast helper and pair list, against the independent calculation.
+CPROBE = r"""<?php
+require_once '/app/core/Settings.php'; require_once '/app/core/Theme.php'; require_once '/app/core/ThemePreview.php';
+use RetroBB\Core\Theme; use RetroBB\Core\ThemePreview;
+$o = ['bw' => Theme::contrast('#000', '#ffffff'), 'ww' => Theme::contrast('#fff', '#FFFFFF'), 'grey' => Theme::contrast('#777777', '#fff'), 'rev' => Theme::contrast('#fff', '#777')];
+$o['shipped_fail'] = [];
+foreach (Theme::skins() as $sk) { foreach (Theme::MODES as $m) { $f = Theme::failingPairs(Theme::shippedPalette($sk, $m)); if ($f) { $o['shipped_fail'][$sk . '/' . $m] = $f; } } }
+$p = Theme::shippedPalette('classic', 'light'); $p['text'] = '#f8f8f8'; $p['panel'] = '#ffffff';
+$o['bad'] = Theme::failingPairs($p);
+$h = ThemePreview::render('classic', 'light', array_merge($p, ['bg' => 'url(javascript:1)', 'link' => '#12']));
+$o['hostile_has_url'] = strpos($h, 'url(') !== false || strpos($h, '#12;') !== false;
+$o['hostile_keeps_rest'] = strpos($h, '--text:#f8f8f8') !== false;
+$card = ThemePreview::skinCard('midnight', 'Midnight', 'navy bars · white body');
+$o['card'] = [substr_count($card, 'class="theme-preview"'), strpos($card, 'navy bars') !== false];
+echo json_encode($o);
+"""
+cp = subprocess.run(['docker', 'run', '--rm', '-i', '-v', ROOT + ':/app:ro', 'retrobb-php', 'php', '-d', 'display_errors=1'],
+                    input=CPROBE.encode(), capture_output=True)
+try:
+    cdoc = _json.loads(cp.stdout.decode())
+except ValueError:
+    cdoc = None
+check('contrast probe ran', cdoc is not None, cp.stderr.decode()[:200] + cp.stdout.decode()[:300])
+if cdoc is not None:
+    check('contrast: black on white is 21:1', abs(cdoc['bw'] - 21) < 0.01)
+    check('contrast: white on white is 1:1 and case-insensitive', abs(cdoc['ww'] - 1) < 0.001)
+    check('contrast: #777 on white matches the independent calculation', abs(cdoc['grey'] - wcag('#777777', '#ffffff')) < 0.01)
+    check('contrast is symmetric', abs(cdoc['grey'] - cdoc['rev']) < 0.01)
+    check('every shipped palette passes the pair list', not cdoc['shipped_fail'], str(cdoc['shipped_fail']))
+    names = [b['label'] for b in cdoc['bad']]
+    check('failing pairs name text on panel and carry a ratio below 4.5',
+          'Text on panel' in names and all(b['ratio'] < 4.5 for b in cdoc['bad']), str(cdoc['bad']))
+    check('failing pair ratio matches the independent calculation',
+          any(abs(b['ratio'] - wcag('#f8f8f8', '#ffffff')) < 0.05 for b in cdoc['bad'] if b['label'] == 'Text on panel'))
+    check('preview drops non-hex values and keeps the rest', not cdoc['hostile_has_url'] and cdoc['hostile_keeps_rest'])
+    check('skin card has a light and a dark half and its description', cdoc['card'] == [2, True], str(cdoc['card']))
+    if probe_doc is not None:
+        # Every pair the module reports as passing must really pass.
+        for sk in probe_doc['skins']:
+            for m in ('light', 'dark'):
+                pal = probe_doc['shipped'][sk][m]
+                low = [(a, b) for a, b in [('text', 'panel'), ('text', 'row'), ('text', 'bg'), ('link', 'panel'),
+                       ('link', 'row'), ('muted', 'row'), ('muted', 'bar-bg'), ('sub-text', 'sub-bg'),
+                       ('input-text', 'input-bg'), ('btn-text', 'btn-b'), ('header-text', 'header-bg'),
+                       ('accent-text', 'accent'), ('code-text', 'code-bg'), ('strong-text', 'title-a'),
+                       ('strong-text', 'cat')] if wcag(pal[a], pal[b]) < 4.5]
+                check('independent check: %s %s pairs >= 4.5:1' % (sk, m), low == [], str(low))
+
+post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
+post_theme(adm, {'skin': 'classic', 'mode': 'light', 'board_tagline': prior_tagline})
+
 # Manual viewport checklist (no layout engine here — a human confirms pixels):
 note('manual viewport checklist (360/480/760 CSS px, light + dark):')
 note('  1. no horizontal scrollbar on index, forum, topic, profile, search, pm')
