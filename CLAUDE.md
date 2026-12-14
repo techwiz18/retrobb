@@ -2,6 +2,8 @@
 
 @AGENTS.md
 
+Working a ticket? Follow `docs/agents/ticket-worker.md` (worktree script and worker rules).
+
 `AGENTS.md` above is the source of truth: layout, commands, test discipline,
 branch discipline. Obey it before acting. Judgement calls live in
 `CODING_STANDARDS.md`, domain terms in `GLOSSARY.md`.
