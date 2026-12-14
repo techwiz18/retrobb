@@ -25,6 +25,7 @@ Registered in runtests.py so the gate and CI run it.
 import glob
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -323,6 +324,15 @@ def main():
     check('every SUITES entry has a script',
           not missing,
           'no script: ' + ', '.join(missing) if missing else '%d entries' % len(listed))
+
+    # The suite name is interpolated into paths, so it must be a known name.
+    # Pre-approved tooling may pass a wildcard argument list here.
+    bad = subprocess.run(
+        [sys.executable, os.path.join(SCRIPTS, 'runtests.py'), '../hygienecheck'],
+        cwd=ROOT, capture_output=True, text=True)
+    check('runtests.py rejects a suite name outside SUITES',
+          bad.returncode == 2 and 'unknown suite' in (bad.stdout + bad.stderr),
+          'exit %d' % bad.returncode)
 
     # Shared-fixture ids (user/forum/sender). A `WHERE id=<n>` lookup is
     # allowed: testenv seeds canonical row ids, but the shared user/forum

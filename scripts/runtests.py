@@ -120,6 +120,14 @@ def main(argv):
     if not suites:
         suites = SUITES
 
+    # The name builds both a script path and a failure-log path, so a typo or
+    # ../../x must not reach run_suite.
+    unknown = [n for n in suites if n not in SUITES]
+    if unknown:
+        print('runtests: unknown suite(s): %s' % ', '.join(unknown), file=sys.stderr)
+        print('runtests: known suites: %s' % ' '.join(SUITES), file=sys.stderr)
+        return 2
+
     print('runtests: %s  (db %s)' % (BASE, DB))
     print('-' * 60)
     results = []
