@@ -84,7 +84,7 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
-- `Moderation::postActionError()` now takes the topic's lock as a required `bool $topicLocked` (third argument, before `$firstPostId`/`$postCount`) instead of reading `$post['locked']` with a `?? 0` default, so a caller that omits it fails loudly rather than reading as unlocked; `TopicController::show()` no longer patches the row (#162).
+- `Moderation::postActionError()` now takes a required `bool $topicLocked` (third argument) instead of reading `$post['locked'] ?? 0`, so a caller that forgets the lock can no longer read as unlocked; `TopicController::show()` no longer patches `locked` onto post rows (#162).
 - `scripts/runtests.py` now prints a failing suite's `FAIL` assertions in the gate summary instead of only the last output lines, so the failing check no longer hides behind server-log noise; `hygienecheck` covers `failure_lines`.
 - `User::adminPage(int $page, int $perPage)` is new: one page of the AdminCP Users list, oldest first, with `email_verified`. `UsersAdminController::usersPage` no longer calls `User::all(50)` (#107).
 - The design guard's contrast rule now also checks every text/background pair it can derive from the stylesheet (a rule that sets one token as `color` and tokens as `background`, gradients on both stops), not only `Theme::CONTRAST_PAIRS`, so an unlisted pair can no longer slip through. Limits are listed in the suite comments (#136).

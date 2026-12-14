@@ -131,7 +131,7 @@ class Moderation
     /** Shared post edit/delete policy (#34): the topic page buttons and the
         endpoints consume the same rule. Null = allowed, else the refusal
         message the endpoint flashes. $topicLocked is required, never read off
-        $post, so a caller cannot omit it and read as "unlocked";
+        $post, so a caller cannot forget it and read as "unlocked";
         $firstPostId/$postCount let a listing pass the values it already has
         instead of re-querying per post. */
     public static function postActionError(array $post, string $action, bool $topicLocked, ?int $firstPostId = null, ?int $postCount = null): ?string

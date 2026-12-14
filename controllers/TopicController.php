@@ -82,13 +82,13 @@ class TopicController
         // One policy decides the buttons and the endpoints (#34); the view
         // only reads these booleans.
         $firstPostId = Topic::firstPostId($id);
+        $topicLocked = (int) $topic['locked'] === 1;
         $postActions = [];
-        $locked = (int) $topic['locked'] === 1;
         if ($me) {
             foreach ($data['posts'] as $p) {
                 $postActions[(int) $p['id']] = [
-                    'edit' => Moderation::postActionError($p, 'edit', $locked, $firstPostId, (int) $data['total']) === null,
-                    'delete' => Moderation::postActionError($p, 'delete', $locked, $firstPostId, (int) $data['total']) === null,
+                    'edit' => Moderation::postActionError($p, 'edit', $topicLocked, $firstPostId, (int) $data['total']) === null,
+                    'delete' => Moderation::postActionError($p, 'delete', $topicLocked, $firstPostId, (int) $data['total']) === null,
                 ];
             }
         }
