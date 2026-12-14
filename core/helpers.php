@@ -270,24 +270,36 @@ function update_check(): array
         return [$cached, version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=')];
     }
     $latest = null;
+    // /releases/latest skips pre-releases, and before 1.0 every RetroBB
+    // release is one; take the newest published entry from the list instead.
+    $pick = static function (array $list): ?array {
+        foreach ($list as $rel) {
+            if (empty($rel['draft']) && !empty($rel['tag_name'])) {
+                return $rel;
+            }
+        }
+        return null;
+    };
     $ctx = stream_context_create(['http' => ['timeout' => 5, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
     foreach (['file_get_contents', 'curl'] as $method) {
         try {
             if ($method === 'file_get_contents' && ini_get('allow_url_fopen')) {
-                $json = @file_get_contents('https://api.github.com/techwiz18/retrobb/releases/latest', false, $ctx);
+                $json = @file_get_contents('https://api.github.com/techwiz18/retrobb/releases?per_page=10', false, $ctx);
                 $data = $json ? json_decode($json, true) : null;
-                if (is_array($data) && !empty($data['tag_name'])) {
-                    $latest = (string) $data['tag_name'];
+                $rel = is_array($data) ? $pick($data) : null;
+                if ($rel !== null) {
+                    $latest = (string) $rel['tag_name'];
                     break;
                 }
             } elseif ($method === 'curl' && function_exists('curl_init')) {
-                $ch = curl_init('https://api.github.com/techwiz18/retrobb/releases/latest');
+                $ch = curl_init('https://api.github.com/techwiz18/retrobb/releases?per_page=10');
                 curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
                 $json = curl_exec($ch);
                 curl_close($ch);
                 $data = $json ? json_decode($json, true) : null;
-                if (is_array($data) && !empty($data['tag_name'])) {
-                    $latest = (string) $data['tag_name'];
+                $rel = is_array($data) ? $pick($data) : null;
+                if ($rel !== null) {
+                    $latest = (string) $rel['tag_name'];
                     break;
                 }
             }

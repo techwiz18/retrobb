@@ -6,6 +6,25 @@ Read this before zipping or publishing anything.
   `.git/`, local `config.php`, and mail logs (16 MB leak vs ~150 KB clean).
   A stray root `*.zip` is the tell; delete it, don't commit it (`dist/` is
   gitignored for a reason).
+
+## Choosing the version
+
+See `docs/adr/0006-versioning.md` and issue #32.
+
+- Until 1.0: `0.MINOR.0-beta.N`. A MINOR is a feature set; `N` is fixes within
+  that same set and resets when the MINOR bumps. Never reuse a shipped MINOR for
+  a new feature set.
+- 1.0: `1.0.0-rc.1`, then `1.0.0`.
+- After 1.0: `MAJOR.MINOR.PATCH`. MINOR = features + additive migrations,
+  PATCH = fixes only, MAJOR = the only release that may break plugin hooks or
+  the schema, or need an upgrade runbook. `-rc.N` only on a major.
+- `RETROBB_VERSION` is the single pin; `doccheck` keeps the README and
+  CHANGELOG honest against it.
+- `--prerelease` on the GitHub release only while `RETROBB_VERSION` carries a
+  suffix. A stable version publishes as a normal release.
+
+## Packaging rules
+
 - ONLY build with `sh scripts/package-release.sh <version>` from a clean tree
   (it refuses dirty worktrees unless passed `--worktree`). It allowlists
   `public core controllers models views migrations plugins bin
@@ -13,7 +32,7 @@ Read this before zipping or publishing anything.
   `plugins/hub-shell`, `plugins/hello-world`, and `storage/*`, writes to
   `/tmp/opencode/retrobb-<ver>.zip`, and fails on MISSING front door or LEAK
   (`config.php`, hub-shell, hello-world).
-- Order: bump `RETROBB_VERSION` in `core/helpers.php:7` on `main`, commit,
+- Order: bump `RETROBB_VERSION` in `core/helpers.php` on `main`, commit,
   push `main`, merge to `live`, push `live`, tag `v<version>`, push tag, then
   run the script. GitHub pre-release = that tag, not a hand zip.
 - Publish the pre-release with `gh` (tag + zip already exist — this only

@@ -7,3 +7,4 @@ One line per ADR, newest last.
 - [0003](0003-forum-visibility-applies-to-every-viewer.md) — forum visibility is decided per viewer; staff get no bypass and hidden content 404s.
 - [0004](0004-one-page-address-for-every-list.md) — every list pages through `?page=`, and a page past the end redirects to the last page.
 - [0005](0005-explicit-startup-graph.md) — one explicit startup graph, and web code never includes a CLI script.
+- [0006](0006-versioning.md) — versions are `0.MINOR.0-beta.N` until 1.0, then plain `MAJOR.MINOR.PATCH`; `RETROBB_VERSION` is the single source of truth.
