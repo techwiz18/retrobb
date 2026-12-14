@@ -1,5 +1,5 @@
 <?php /** @var array $settings */ ?>
-<div class="maintitle">AdminCP — Settings</div>
+<h1 class="maintitle">AdminCP — Settings</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'settings']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Settings saved.</div><?php endif; ?>
 <?php $map = []; foreach ($settings as $s) $map[$s['key']] = $s['value']; ?>

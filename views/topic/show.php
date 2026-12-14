@@ -1,6 +1,6 @@
 <?php /** @var array $topic */ /** @var array|null $forum */ /** @var array $forumAncestors */ /** @var array $posts */ /** @var array $reactions */ /** @var array $postActions */ /** @var bool $canModerate */ /** @var bool $canReply */ /** @var \RetroBB\Core\Page $page */ /** @var int $perPage */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php foreach ($forumAncestors as $a): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($a)) ?>"><?= e($a['name']) ?></a> &raquo; <?php endforeach; ?><?php if ($forum): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($forum)) ?>"><?= e($forum['name']) ?></a> &raquo;<?php endif; ?> <?= e($topic['title']) ?></div>
-<div class="maintitle"><?= e($topic['title']) ?></div>
+<h1 class="maintitle"><?= e($topic['title']) ?></h1>
 <div class="actionrow">
   <span class="muted">by <?= username_html(['user_id' => $topic['user_id'], 'username' => $topic['author']]) ?> · <?= (int) $topic['views'] ?> views</span>
 </div>
@@ -82,7 +82,7 @@
   <?php elseif ((int) $topic['locked'] === 1 && !$canModerate): ?>
     <div class="locked">🔒 This topic is locked.</div>
   <?php else: ?>
-  <div class="maintitle">Post a reply</div>
+  <h2 class="maintitle">Post a reply</h2>
   <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply">
     <?= \RetroBB\Core\Csrf::field() ?>
     <div class="bbtoolbar">

@@ -1,6 +1,6 @@
 <?php /** @var array $forum */ /** @var array $ancestors */ /** @var array $children */ /** @var array $unreadForums */ /** @var bool $canStart */ /** @var bool $canModerate */ /** @var array $topics */ /** @var array $unread */ /** @var \RetroBB\Core\Page $page */ /** @var int $total */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php foreach ($ancestors as $a): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($a)) ?>"><?= e($a['name']) ?></a> &raquo; <?php endforeach; ?><?= e($forum['name']) ?></div>
-<div class="maintitle"><?= e($forum['name']) ?></div>
+<h1 class="maintitle"><?= e($forum['name']) ?></h1>
 <div class="subtitle"><?= e($forum['description']) ?></div>
 <div class="actionrow">
   <?php if (\RetroBB\Core\Auth::check() && $canStart): ?>
@@ -13,7 +13,7 @@
   <span class="muted"><?= $total ?> topics · page <?= $page->page() ?>/<?= $page->pageCount() ?></span>
 </div>
 <?php if ($children): ?>
-<div class="maintitle">Sub-forums</div>
+<h2 class="maintitle">Sub-forums</h2>
 <div class="forum-list">
   <?php \RetroBB\Core\View::partial('partials/forum-rows', ['forums' => $children, 'unreadForums' => $unreadForums]); ?>
 </div>

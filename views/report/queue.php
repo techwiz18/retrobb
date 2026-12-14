@@ -1,6 +1,6 @@
 <?php /** @var array $reports */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ /** @var bool|null $admin */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Mod queue</div>
-<div class="maintitle">Mod queue — <?= $total ?> open report<?= $total === 1 ? '' : 's' ?></div>
+<h1 class="maintitle">Mod queue — <?= $total ?> open report<?= $total === 1 ? '' : 's' ?></h1>
 <?php \RetroBB\Core\View::partial(!empty($admin) ? 'admin/_nav' : 'mod/_nav', ['active' => 'queue']); ?>
 <?php $pfx = !empty($admin) ? '/admin' : '/mod'; ?>
 <div class="recent-list">

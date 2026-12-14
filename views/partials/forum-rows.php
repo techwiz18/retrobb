@@ -4,7 +4,7 @@
 <div class="forum-row<?= ($f['depth'] ?? 1) > 1 ? ' forum-child' : '' ?>">
   <div class="forum-icon" title="<?= $hasNew ? 'New posts' : 'No new posts' ?>"><?= $hasNew ? '🆕' : '📁' ?></div>
   <div class="forum-main">
-    <a class="forum-name" href="<?= e(\RetroBB\Core\Slug::forumUrl($f)) ?>"><?= e($f['name']) ?></a>
+    <a class="forum-name" href="<?= e(\RetroBB\Core\Slug::forumUrl($f)) ?>"><?= e($f['name']) ?></a><?php if ($hasNew): ?> <span class="pill topic-flag">New</span><?php endif; ?>
     <div class="forum-desc"><?= e($f['description']) ?></div>
   </div>
   <div class="forum-stats"><b><?= (int) $f['posts_count'] ?></b> posts<br><b><?= (int) $f['topics_count'] ?></b> topics</div>

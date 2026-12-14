@@ -1,5 +1,5 @@
 <?php /** @var array $forum */ /** @var array $overrides */ ?>
-<div class="maintitle">AdminCP — Forum permissions: <?= e($forum['name']) ?></div>
+<h1 class="maintitle">AdminCP — Forum permissions: <?= e($forum['name']) ?></h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'structure']); ?>
 <p class="muted">One row per group. “Inherit” follows the parent forum (or the built-in group setting at top level); a forum made staff-only is a blocked guest and member view.</p>
 <form method="post" action="<?= e(url('/admin/forum/' . (int) $forum['id'] . '/permissions')) ?>" class="form">

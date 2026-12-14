@@ -1,5 +1,5 @@
 <?php /** @var array $forum */ /** @var array $cats */ /** @var array $parents */ /** @var string|null $error */ ?>
-<div class="maintitle">AdminCP — Edit forum</div>
+<h1 class="maintitle">AdminCP — Edit forum</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'structure']); ?>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" action="<?= e(url('/admin/forum/' . (int) $forum['id'] . '/rename')) ?>" class="form" style="max-width:560px">

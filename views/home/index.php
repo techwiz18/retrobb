@@ -1,13 +1,13 @@
 <?php /** @var array $cats */ /** @var array $stats */ /** @var array $unreadForums */ ?>
-<div class="maintitle">Board Index</div>
+<h1 class="maintitle">Forums</h1>
 <?php foreach ($cats as $cat): ?>
-<div class="cat-row"><?= e($cat['title']) ?></div>
+<h2 class="cat-row"><?= e($cat['title']) ?></h2>
 <div class="forum-list">
   <?php \RetroBB\Core\View::partial('partials/forum-rows', ['forums' => $cat['forums'], 'unreadForums' => $unreadForums]); ?>
 </div>
 <?php endforeach; ?>
 
-<div class="maintitle">Info Center</div>
+<h2 class="maintitle">Info Center</h2>
 <div class="infocenter">
   <div class="recent-row"><span>📊 <b><?= (int) $stats['posts'] ?></b> posts in <b><?= (int) $stats['topics'] ?></b> topics by <b><?= (int) $stats['users'] ?></b> members. Newest member: <?= username_html(['user_id' => $stats['newest_id'] ?? 0, 'username' => $stats['newest']]) ?></span></div>
 </div>

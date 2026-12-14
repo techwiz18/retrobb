@@ -1,6 +1,6 @@
 <?php /** @var array $credentials */ /** @var array $passkeys */ /** @var bool $hasAny */ /** @var bool $passkeysAvailable */ /** @var string[] $codes */ /** @var bool $keyReady */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/settings/profile')) ?>">Edit profile</a> &raquo; Security</div>
-<div class="maintitle">Security</div>
+<h1 class="maintitle">Security</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($codes !== []): ?>
 <div class="flash-ok">Save these recovery codes now — each works once and they will not be shown again.</div>
@@ -10,7 +10,7 @@
   <button class="btn" type="button" onclick="var t=document.getElementById('recovery-codes');t.select();document.execCommand('copy');">Copy recovery codes</button>
 </form>
 <?php endif; ?>
-<div class="maintitle">Passkeys</div>
+<h2 class="maintitle">Passkeys</h2>
 <?php if (!$passkeysAvailable): ?>
 <div class="empty">Passkeys need HTTPS or localhost. Your authenticator app keeps working; set a secure board URL to use passkeys.</div>
 <?php else: ?>
@@ -31,7 +31,7 @@
   <?php endif; ?>
   <p><a class="btn" href="<?= e(url('/settings/security/passkey/new')) ?>">Add passkey</a></p>
 <?php endif; ?>
-<div class="maintitle">Authenticator apps</div>
+<h2 class="maintitle">Authenticator apps</h2>
 <?php if ($credentials === []): ?>
 <div class="empty">No authenticator app is enrolled.</div>
 <?php else: ?>
@@ -50,7 +50,7 @@
 <?php if ($hasAny): ?>
 <form method="post" action="<?= e(url('/settings/security/regenerate')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
-  <div class="maintitle">Recovery codes</div><br>
+  <h2 class="maintitle">Recovery codes</h2><br>
   <small class="muted">Your current unused codes stop working the moment new ones are generated.</small><br><br>
   <button class="btn" type="submit">Generate new recovery codes</button>
 </form>
@@ -58,7 +58,7 @@
 <?php if ($keyReady): ?>
 <form method="post" action="<?= e(url('/settings/security/enroll')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
-  <div class="maintitle">Add authenticator app</div><br>
+  <h2 class="maintitle">Add authenticator app</h2><br>
   <label>Label (so you can tell your devices apart)<br><input type="text" name="label" maxlength="64" placeholder="Authenticator app"></label><br><br>
   <button class="btn" type="submit">Add authenticator app</button>
 </form>

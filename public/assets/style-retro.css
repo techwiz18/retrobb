@@ -5,26 +5,29 @@
 body.skin-midnight { --bg:#d8e0ec; --panel:#fff; --border:#2f4a75; --title-a:#2b456e; --title-b:#4a6ea0; --cat:#33465f; --row:#fff; --row2:#eef2f8; --link:#1a3f7a; --muted:#5a6577; --text:#1e2430; --bar-bg:#e8edf5; --sub-bg:#f2f5fa; --sub-text:#445068; --head-a:#e8edf5; --head-b:#d5deee; --quote-bg:#fff; --input-bg:#fff; --input-text:#1e2430; --btn-a:#ffffff; --btn-b:#cfd9e8; --btn-text:#1a3f7a; --header-bg:#0e1626; --header-text:#ffe9a8; --accent:#ffe9a8; --accent-text:#333333; --strong-text:#ffffff; --code-bg:#1e1e1e; --code-text:#d7ffcf; --success-bg:#ddffdd; --success-text:#006600; --danger-bg:#ffdddd; --danger-text:#770000; --warn-bg:#ffffee; --warn-text:#4d4400; }
 body.skin-silver { --bg:#e8ecf2; --panel:#f7f8fb; --border:#8b98ad; --title-a:#5b667c; --title-b:#697383; --cat:#5c6a7a; --row:#f7f8fb; --row2:#edf0f5; --link:#2c4a75; --muted:#67727f; --text:#232a36; --bar-bg:#eef1f6; --sub-bg:#f2f4f8; --sub-text:#4c565f; --head-a:#eef1f6; --head-b:#d9dfe9; --quote-bg:#f7f8fb; --input-bg:#fff; --input-text:#232a36; --btn-a:#ffffff; --btn-b:#d3d9e3; --btn-text:#2c4a75; --header-bg:#243a5e; --header-text:#ffe9a8; --accent:#ffe3a3; --accent-text:#333333; --strong-text:#ffffff; --code-bg:#1e1e1e; --code-text:#d7ffcf; --success-bg:#ddffdd; --success-text:#006600; --danger-bg:#ffdddd; --danger-text:#770000; --warn-bg:#ffffee; --warn-text:#4d4400; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); font:13px/1.5 Verdana, Tahoma, Arial, sans-serif; color:var(--text); }
+body { margin:0; background:var(--bg); font:15px/1.55 Verdana, Tahoma, Arial, sans-serif; color:var(--text); }
 a { color:var(--link); }
-.page-wrap { max-width:1000px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px #fff inset, 0 4px 18px rgba(0,0,0,.25); }
-.topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; background-color:var(--header-bg); background-image:linear-gradient(180deg, var(--title-b), var(--title-a)); color:var(--strong-text); flex-wrap:wrap; }
+.page-wrap { max-width:880px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px #fff inset, 0 4px 18px rgba(0,0,0,.25); }
+.topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; background:var(--header-bg); color:var(--header-text); flex-wrap:wrap; }
 .topbar a { color:var(--header-text); text-decoration:none; }
-.logo a { font-size:20px; font-weight:bold; letter-spacing:.5px; }
+.logo a { font-size:18px; font-weight:bold; letter-spacing:.5px; }
 .floppy { width:22px; height:22px; vertical-align:-4px; }
-.tagline { font-size:11px; color:var(--header-text); opacity:.8; margin-left:8px; }
+.tagline { font-size:12px; color:var(--header-text); margin-left:8px; }
 .userbox { font-size:12px; }
 .pill { background:var(--accent); color:var(--accent-text) !important; padding:1px 8px; border-radius:10px; font-size:11px; }
 .linkbtn { background:none; border:0; color:var(--link); cursor:pointer; text-decoration:underline; font-size:12px; }
+/* Staff links are navigation, not status: a neutral outlined button on the masthead. */
+.topbar a.smallbtn { background:transparent; color:var(--header-text); border-color:currentColor; }
 .topbar .linkbtn { color:var(--header-text); }
 .navrow { padding:6px 12px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12px; }
 .skinswitch { float:right; }
 .skinswitch .switchform { display:inline; margin:0; }
 .skinswitch .switchbtn { background:none; border:0; padding:0; font:inherit; color:var(--link); cursor:pointer; text-decoration:underline; }
 main { padding:12px; }
-.maintitle { background:linear-gradient(180deg, var(--title-b), var(--title-a)); color:var(--strong-text); font-weight:bold; padding:7px 10px; border:1px solid var(--border); border-radius:3px 3px 0 0; text-shadow:0 1px 0 rgba(0,0,0,.4); margin:12px 0 0; }
+.maintitle { color:var(--text); font-weight:bold; font-size:16px; line-height:1.3; padding:4px 0 6px; border-bottom:1px solid var(--border); margin:16px 0 8px; }
+h1.maintitle { font-size:18px; border-bottom-width:2px; margin-top:8px; }
 .subtitle { padding:6px 10px; border:1px solid var(--border); border-top:0; background:var(--sub-bg); color:var(--sub-text); }
-.cat-row { background:linear-gradient(180deg, var(--title-b), var(--cat)); color:var(--strong-text); font-weight:bold; padding:6px 10px; margin-top:14px; border:1px solid var(--border); font-size:12px; letter-spacing:.5px; text-transform:uppercase; }
+.cat-row { background:linear-gradient(180deg, var(--title-a), var(--cat)); color:var(--strong-text); font-weight:bold; font-size:13px; line-height:1.55; padding:6px 10px; margin:14px 0 0; border:1px solid var(--border); letter-spacing:.5px; text-transform:uppercase; }
 .forum-list, .topic-list { border:1px solid var(--border); border-top:0; }
 .forum-row, .topic-row { display:grid; grid-template-columns:44px 1fr 110px 230px; gap:8px; padding:8px 10px; background:var(--row); border-bottom:1px solid var(--border); align-items:center; }
 .topic-row { grid-template-columns:36px 1fr 70px 70px 160px; }
@@ -33,13 +36,13 @@ main { padding:12px; }
    title-bearing blocks need breakable words. */
 .topic-row > div, .forum-row > div, .recent-row > *, .actionrow > *, .postbody > div { min-width:0; }
 .topic-list a, .forum-list a, .maintitle, .breadcrumb, .subtitle, .recent-row { overflow-wrap:anywhere; }
-.topic-icon { font-size:17px; text-align:center; }
-/* Pinned/Locked ride the existing pill style as text badges; the phone block
-   reveals them because the icon cell that carries the glyphs is hidden. */
-.topic-flag { display:none; }
+.topic-icon { font-size:16px; text-align:center; }
+/* Pinned/Locked/New ride the pill style as text badges on every viewport; the
+   icon is decoration, so state never depends on the breakpoint. */
+.topic-flag { margin-left:6px; }
 .forum-row:nth-child(even), .topic-row:nth-child(even) { background:var(--row2); }
-.topic-head { display:grid; grid-template-columns:36px 1fr 70px 70px 160px; gap:8px; padding:6px 10px; background:linear-gradient(180deg, var(--head-a), var(--head-b)); font-size:11px; font-weight:bold; border-bottom:1px solid var(--border); }
-.forum-name { font-weight:bold; font-size:13px; }
+.topic-head { display:grid; grid-template-columns:36px 1fr 70px 70px 160px; gap:8px; padding:6px 10px; background:var(--head-b); font-size:11px; font-weight:bold; border-bottom:1px solid var(--border); }
+.forum-name { font-weight:bold; font-size:15px; }
 .forum-desc, .muted, small { color:var(--muted); }
 .forum-icon { font-size:20px; }
 .breadcrumb { font-size:12px; margin:4px 0 0; }
@@ -56,7 +59,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .smallbtn.danger { color:var(--danger-text); border-color:currentColor; }
 .postbit { border:1px solid var(--border); margin-top:10px; scroll-margin-top:10px; box-shadow:1px 1px 0 rgba(0,0,0,.08); }
 .postbit:target { outline:2px solid var(--title-b); }
-.posthead { display:flex; align-items:center; gap:8px; background:linear-gradient(180deg, var(--head-a), var(--head-b)); padding:5px 10px; font-size:12px; border-bottom:1px solid var(--border); }
+.posthead { display:flex; align-items:center; gap:8px; background:var(--head-b); padding:5px 10px; font-size:12px; border-bottom:1px solid var(--border); }
 .postnum { font-weight:bold; text-decoration:none; }
 .postdate { color:var(--muted); font-size:11px; }
 .postactions { margin-left:auto; display:flex; gap:6px; align-items:center; }
@@ -70,11 +73,11 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .profile-card { display:flex; gap:20px; align-items:center; margin-top:12px; padding:22px; border:1px solid var(--border); background:linear-gradient(180deg, var(--panel), var(--row)); box-shadow:1px 1px 0 rgba(0,0,0,.08); }
 .avatar-lg { width:76px; font-size:38px; border-radius:8px; flex:none; }
 .avatarimg.avatar-lg { width:76px; font-size:38px; }
-.profile-name { font-size:22px; font-weight:bold; margin-bottom:6px; overflow-wrap:anywhere; }
+.profile-name { font-size:18px; font-weight:bold; margin:0 0 6px; overflow-wrap:anywhere; }
 .profile-bio { margin-top:10px; padding:10px 12px; background:var(--sub-bg); border:1px solid var(--border); border-radius:3px; max-width:560px; overflow-wrap:anywhere; }
 .profile-stats { display:flex; gap:36px; margin-top:14px; flex-wrap:wrap; }
-.stat .num { display:block; font-size:17px; font-weight:bold; }
-.stat .lbl { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
+.stat .num { display:block; font-size:18px; font-weight:bold; }
+.stat .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
 .recent-list { border:1px solid var(--border); border-top:0; margin-bottom:16px; }
 .infocenter { border:1px solid var(--border); border-top:0; margin-bottom:16px; }
 .forum-stats { text-align:center; }
@@ -100,7 +103,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
    read as multiple blank lines). */
 .postright blockquote + p { margin-top:2px; }
 .bbcode-code { background:var(--code-bg); color:var(--code-text); padding:8px 10px; overflow:auto; }
-.replybox textarea, .form textarea, .form input[type=text], .form input[type=email], .form input[type=password], .form input[type=number], .form select { font:13px Verdana,Arial,sans-serif; padding:8px; border:1px solid var(--border); border-radius:3px; background:var(--input-bg); color:var(--input-text); }
+.replybox textarea, .form textarea, .form input[type=text], .form input[type=email], .form input[type=password], .form input[type=number], .form select { font:15px Verdana,Arial,sans-serif; padding:8px; border:1px solid var(--border); border-radius:3px; background:var(--input-bg); color:var(--input-text); }
 .replybox textarea { width:100%; }
 .form.narrow { max-width:420px; }
 .form.narrow input { width:100%; }
@@ -121,17 +124,17 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .flash-error { background:var(--danger-bg); border:1px solid currentColor; color:var(--danger-text); padding:8px 10px; margin-top:10px; }
 .flash-ok { background:var(--success-bg); border:1px solid currentColor; color:var(--success-text); padding:8px 10px; margin-top:10px; }
 .locked { padding:10px; background:var(--warn-bg); border:1px solid currentColor; color:var(--warn-text); }
-.group { font-size:10px; padding:1px 6px; border-radius:8px; background:var(--head-b); color:var(--text); }
+.group { font-size:11px; padding:1px 6px; border-radius:8px; background:var(--head-b); color:var(--text); }
 .group-admin { background:var(--danger-text); color:var(--danger-bg); } .group-mod { background:var(--success-text); color:var(--success-bg); }
 .pagination { padding:8px 0; } .pagination a, .pagination b { border:1px solid var(--border); padding:2px 8px; margin-right:4px; background:var(--input-bg); text-decoration:none; }
 .admin-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
 .adminnav { display:flex; gap:4px; flex-wrap:wrap; padding:8px 2px; font-size:12px; }
 .adminnav a { border:1px solid var(--border); background:var(--bar-bg); padding:3px 10px; border-radius:3px; text-decoration:none; }
-.adminnav a.on { background:linear-gradient(180deg, var(--title-b), var(--title-a)); color:var(--strong-text); font-weight:bold; }
+.adminnav a.on { background:var(--title-a); color:var(--strong-text); font-weight:bold; }
 .dash-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-top:12px; }
 .dash-card { display:block; border:1px solid var(--border); background:var(--row); padding:14px; text-decoration:none; border-radius:3px; }
 .dash-card:hover { filter:brightness(1.04); }
-.dash-card b { display:block; font-size:14px; margin-bottom:4px; }
+.dash-card b { display:block; font-size:15px; margin-bottom:4px; }
 .dash-card small { color:var(--muted); }
 .empty { padding:16px; text-align:center; color:var(--muted); }
 .skinswitch .on { font-weight:bold; text-decoration:none; }
@@ -155,7 +158,6 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .topic-row .topic-title { display:block; }
   .topic-row > div:nth-child(2) br { display:none; }
   .topic-row > .c, .topic-row > .r { display:inline; }
-  .topic-flag { display:inline; }
   .posthead, .postfoot { flex-wrap:wrap; row-gap:4px; }
   .postactions { flex-wrap:wrap; }
   .recent-row { flex-wrap:wrap; }
@@ -171,7 +173,6 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .actionrow { font-size:12px; }
   .profile-card { padding:16px; gap:14px; }
   .avatar-lg { width:56px; height:56px; font-size:28px; }
-  .profile-name { font-size:18px; }
   .profile-stats { gap:20px; margin-top:10px; }
   .recent-row { padding:10px 12px; }
   .admin-grid { grid-template-columns:1fr; }
@@ -181,7 +182,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .form label.remember-label { display:inline-flex; align-items:center; gap:8px; min-height:44px; min-width:44px; }
   .form input.remember { width:24px; height:24px; }
   .skinswitch { float:none; display:block; margin-top:4px; }
-  .topbar { padding:10px 12px; } .logo a { font-size:17px; }
+  .topbar { padding:10px 12px; } .logo a { font-size:16px; }
   .page-wrap { margin:0; border:0; }
 }
 /* Small phones (~360-480px, mobile issue #1): let packed flex rows wrap

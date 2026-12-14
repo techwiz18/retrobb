@@ -1,5 +1,5 @@
 <?php /** @var array $doc */ /** @var array $labels */ /** @var string $tagline */ /** @var string $logo */ ?>
-<div class="maintitle">AdminCP — Theme</div>
+<h1 class="maintitle">AdminCP — Theme</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'theme']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Theme saved.</div><?php endif; ?>
 <?php if (isset($_GET['reset'])): ?><div class="flash-ok">Reset — shipped values are back.</div><?php endif; ?>

@@ -1,6 +1,6 @@
 <?php /** @var string $secret */ /** @var string $otpauth */ /** @var string|null $qr */ /** @var string $label */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/settings/security')) ?>">Security</a> &raquo; Add authenticator app</div>
-<div class="maintitle">Add authenticator app</div>
+<h1 class="maintitle">Add authenticator app</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($qr !== null): ?>
 <p>Point your authenticator app&rsquo;s camera at this code to add the account:</p>

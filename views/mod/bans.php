@@ -1,6 +1,6 @@
 <?php /** @var array $bans */ /** @var \RetroBB\Core\Page $page */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/mod/reports')) ?>">Mod queue</a> &raquo; Bans</div>
-<div class="maintitle">ModCP — Bans</div>
+<h1 class="maintitle">ModCP — Bans</h1>
 <?php \RetroBB\Core\View::partial('mod/_nav', ['active' => 'bans']); ?>
 <div class="recent-list">
 <?php $nowTs = time(); ?>

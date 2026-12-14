@@ -1,5 +1,5 @@
 <?php /** @var array $stats */ /** @var int $openReports */ /** @var int $activeBans */ /** @var bool $installPresent */ /** @var bool $installDisabledPresent */ /** @var array $update */ /** @var bool $canonicalUnset */ /** @var bool $proxyHeaderIgnored */ /** @var bool $appKeyMissing */ ?>
-<div class="maintitle">AdminCP — Dashboard</div>
+<h1 class="maintitle">AdminCP — Dashboard</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'dashboard']); ?>
 <?php [$latest, $upToDate] = $update + [null, null]; ?>
 <div class="statsbar">Running <b>RetroBB <?= e(RETROBB_VERSION) ?></b><?php if ($latest !== null): ?> · latest release: <b><?= e($latest) ?></b><?php if ($upToDate === true): ?> (up to date)<?php elseif ($upToDate === false): ?> — <a href="https://github.com/techwiz18/retrobb/releases"><b>update available</b></a><?php endif; ?><?php else: ?> · <span class="muted">could not check for updates</span><?php endif; ?></div>
