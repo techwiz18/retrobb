@@ -9,4 +9,6 @@ fi
 # The Python suites are code too; CI installs ruff before this runs.
 if command -v ruff >/dev/null 2>&1; then
     ruff check --select F scripts
+else
+    echo "lint: ruff not installed - Python F rules NOT checked (CI will); python3 -m pip install ruff" >&2
 fi

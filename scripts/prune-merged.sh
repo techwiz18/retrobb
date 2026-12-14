@@ -5,6 +5,7 @@
 #   sh scripts/prune-merged.sh                 # dry run: list, delete nothing
 #   sh scripts/prune-merged.sh --delete        # delete merged branches + clean worktrees
 #   sh scripts/prune-merged.sh --delete --remote   # also delete origin/<branch> when merged
+#   sh scripts/prune-merged.sh [--delete] <branch>…   # only these branches
 #
 # `git branch -d` compares against the checked-out branch, not main, so it
 # refuses branches that are merged. This checks ancestry against origin/main
@@ -17,11 +18,14 @@
 set -e
 DELETE=0
 REMOTE=0
+ONLY=""
 for a in "$@"; do
     case "$a" in
+        --help|-h) sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
         --delete) DELETE=1 ;;
         --remote) REMOTE=1 ;;
-        *) echo "usage: sh scripts/prune-merged.sh [--delete] [--remote]" >&2; exit 2 ;;
+        -*) echo "usage: sh scripts/prune-merged.sh [--delete] [--remote] [<branch>…]" >&2; exit 2 ;;
+        *) ONLY="$ONLY $a" ;;
     esac
 done
 if [ "$REMOTE" = 1 ] && [ "$DELETE" = 0 ]; then
@@ -50,11 +54,18 @@ WT="$(git worktree list --porcelain | awk '
 LOCKED="$(git worktree list --porcelain | awk '
     /^worktree /{p=substr($0,10)} /^locked/{print p}')"
 
+for b in $ONLY; do
+    git rev-parse --verify --quiet "refs/heads/$b" >/dev/null || {
+        echo "prune-merged: no such local branch: $b" >&2; exit 2
+    }
+done
 n_del=0
 n_skip=0
 skip() { echo "  skip   $1: $2"; n_skip=$((n_skip + 1)); }
 
 for br in $(git for-each-ref --format='%(refname:short)' refs/heads/); do
+    # With branch names given, every other branch is out of scope, not skipped.
+    if [ -n "$ONLY" ] && ! printf '%s\n' $ONLY | grep -qxF "$br"; then continue; fi
     case "$br" in
         main|live) skip "$br" "protected"; continue ;;
     esac

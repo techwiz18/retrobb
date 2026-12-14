@@ -106,11 +106,8 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   uploads 100×100 while the test DB caps at 90×90, and the image has no GD, so
   the code correctly rejects instead of resizing. Only treat it as a failure
   if the caps are larger than the fixture.
-- **Clean up merged branches with `sh scripts/prune-merged.sh`** (dry run by
-  default; `--delete` removes branches that are ancestors of `origin/main` plus
-  their clean worktrees, `--remote` also the merged `origin/<branch>`). It skips
-  unmerged branches, dirty worktrees, `main`, `live` and the current branch.
-  Don't hand-delete with `-D`.
+- **Clean up merged branches and worktrees** with `sh scripts/prune-merged.sh --help`
+  (dry run by default; never `git branch -D` by hand).
 - **Never leave a clone shallow** (`ls .git/shallow`; fix with
   `git fetch --unshallow`, never `--allow-unrelated-histories`). See
   `docs/ops/shallow-clone.md`.
@@ -136,7 +133,8 @@ Durable facts:
   `sh scripts/livecheck.sh`.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
   *Branch discipline* below). Run `--remote` after any push; a pre-push hook
-  is installed with `--install-hook`.
+  is installed with `--install-hook`, which also installs a pre-commit hook that
+  refuses commits on `workspace`.
 
 ## Branch discipline
 

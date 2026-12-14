@@ -96,6 +96,22 @@ def main():
     rc, out = prune(repo, '--remote')
     check('--remote without --delete is refused', rc == 2, out)
 
+    # naming one branch limits the run to it (and still applies every check)
+    git(repo, 'branch', 'ticket/other', 'main')
+    rc, out = prune(repo, '--delete', 'ticket/bare')
+    check('named branch deleted', rc == 0 and 'ticket/bare' not in branches(repo), out)
+    check('other merged branch untouched by a named run',
+          'ticket/other' in branches(repo) and os.path.isdir(wt_merged), out)
+    rc, out = prune(repo, '--delete', 'ticket/unmerged')
+    check('named unmerged branch still refused',
+          'ticket/unmerged' in branches(repo) and 'skip   ticket/unmerged' in out, out)
+    rc, out = prune(repo, 'no/such')
+    check('unknown named branch is an error', rc == 2, out)
+    rc, out = prune(repo, '--help')
+    check('--help prints usage', rc == 0 and 'dry run' in out.lower(), out)
+    git(repo, 'branch', '-D', 'ticket/other')
+    git(repo, 'branch', 'ticket/bare', 'main')
+
     rc, out = prune(repo, '--delete')
     check('delete exits 0', rc == 0, out)
     left = set(branches(repo))

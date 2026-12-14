@@ -23,7 +23,7 @@ Usage:
   python3 scripts/branchcheck.py --remote         # full check, origin refs
   python3 scripts/branchcheck.py --rule deploy    # RULE 1 only
   python3 scripts/branchcheck.py --rule stranded  # RULE 2 only
-  python3 scripts/branchcheck.py --install-hook   # install the pre-push gate
+  python3 scripts/branchcheck.py --install-hook   # install the pre-push and pre-commit gates
 
 Exit 0 = invariant holds. Exit 1 = violation. Exit 2 = setup problem.
 """
@@ -98,6 +98,19 @@ def ref_exists(ref: str) -> bool:
     )
 
 
+# pre-commit gate: the main checkout lives on `workspace` and stays
+# commit-free (AGENTS.md "Where things live"); ticket work belongs in a worktree.
+PRE_COMMIT = r"""#!/bin/sh
+# pre-commit gate: python3 scripts/branchcheck.py --install-hook
+if [ "$(git branch --show-current)" = "workspace" ]; then
+    echo "pre-commit: refusing to commit on 'workspace' (the main checkout stays commit-free)." >&2
+    echo "  Work in a worktree: git worktree add -b <branch> ../<dir> origin/main" >&2
+    echo "  (bypass once with: git commit --no-verify)" >&2
+    exit 1
+fi
+"""
+
+
 def is_site_only(path: str) -> bool:
     return path in SITE_ONLY or path.startswith(SITE_ONLY_PREFIXES)
 
@@ -107,6 +120,11 @@ def install_hook() -> int:
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(HOOK)
     subprocess.run(["chmod", "+x", path], check=True)
+    commit_path = git("rev-parse", "--git-path", "hooks/pre-commit").strip()
+    with open(commit_path, "w", encoding="utf-8") as fh:
+        fh.write(PRE_COMMIT)
+    subprocess.run(["chmod", "+x", commit_path], check=True)
+    print(f"installed pre-commit gate at {commit_path} (no commits on 'workspace')")
     print(f"installed pre-push gate at {path}")
     print("  push to live -> RULE 1 + RULE 2 (deploy completeness, nothing stranded)")
     print("  push to main -> RULE 2 (nothing stranded on live)")

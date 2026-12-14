@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repository hygiene for the regression suite (static; no board needed).
+r"""Repository hygiene for the regression suite (static; no board needed).
 
 Silent-failure modes get a deterministic check so review does not have to
 catch them (retro, ready-for-agent batch #1-#30):
