@@ -6,7 +6,7 @@
 branch discipline. Obey it before acting. Judgement calls live in
 `CODING_STANDARDS.md`, domain terms in `GLOSSARY.md`.
 
-## State at handoff (re-checked 2026-12-13)
+## State at handoff (re-checked 2026-12-14)
 
 Everything here was true when this file was written. Re-verify with one command
 before you rely on it, don't re-derive it.
@@ -30,7 +30,8 @@ before you rely on it, don't re-derive it.
   before reading any code. Do not "resume from HEAD".
 - **Dozens of stale local `ticket/*` and `integration/*` branches** from
   earlier specs. Ignore them; they are not a map of the current work.
-- **Work queue:** #125 (design-integrity spec) with #126–#131, then #89 as the
-  1.0.0 gate. All labelled `ready-for-agent`; `gh issue view <n>` has the spec.
+- **Work queue:** `gh issue list --state open` — the v1.0 milestone is the
+  gate. Pick tickets labelled `ready-for-agent`; `gh issue view <n>` has the
+  spec. Issue numbers are not listed here because they go stale.
 - **`live` lags `main` on purpose** (deploy pending; the operator clicks cPanel
   deploy). A rule-1 `branchcheck` failure is not drift.
