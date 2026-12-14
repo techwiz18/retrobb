@@ -338,8 +338,17 @@ def first_party_php():
 #  4. The shipped palettes, resolved through the cascade the way a browser
 #     does, meet Theme::CONTRAST_PAIRS at 4.5:1, and the generated avatar
 #     initial (white on hsl(h,S%,L%) from core/helpers.php) meets 3:1 at its
-#     worst hue. Limits: only the declared pairs are checked; a new pair must
-#     be added to CONTRAST_PAIRS to be guarded.
+#     worst hue. The declared pairs are joined by pairs DERIVED from the
+#     stylesheet (derived_pairs, issue #136): every rule that sets `color` to
+#     one token and a background made only of tokens is checked too, a gradient
+#     on both stops, so an unlisted pair cannot pass. The derived pairs are
+#     checked, never written back into CONTRAST_PAIRS. Known limits (skipped):
+#     a rule with only one of colour/background; a side that is a literal,
+#     currentColor, inherit or url(), or a custom property that is not a
+#     palette token; text that inherits its colour from an ancestor rule;
+#     a background set by a different rule or state than the colour (hover,
+#     nesting); an inline <style> in PHP such as the installer's; and any
+#     semantic pair with no single rule (link on row), which stays declared.
 #  5. No decorative emoji or dingbat in view chrome (views/**, public/install.php).
 #     Exempt: the picker partial, and reaction glyphs listed per file in
 #     DESIGN_EMOJI_EXEMPT. Limit: only the pictograph and dingbat ranges in
@@ -560,6 +569,44 @@ def contrast_problems(palettes, pairs, floor=4.5):
     return out
 
 
+TOKEN_REF = re.compile(r'var\(\s*--([a-z0-9-]+)\s*\)')
+
+
+def _decl(body, prop_re):
+    """The last value a rule body gives a property (later declarations win)."""
+    found = re.findall(r'(?:^|[;\s])(' + prop_re + r')\s*:\s*([^;]+)', body)
+    return found[-1][1].strip() if found else None
+
+
+def derived_pairs(css, tokens):
+    """(label, text token, background token) for every stylesheet rule that
+    sets `color` to one token and a `background` made only of tokens. A gradient
+    contributes each stop, so both ends are checked. Skipped (see rule 4 limits):
+    a rule with no background or no colour, a side that is not a single
+    Theme token (a literal, currentColor, inherit, a url(), a custom property
+    that is not a palette token), and a rule that only sets one side."""
+    known = set(tokens)
+    out = []
+    for sel, body in css_rules(css):
+        if is_token_block(body):
+            continue
+        fg = _decl(body, r'color')
+        bg = _decl(body, r'background(?:-color|-image)?')
+        if fg is None or bg is None:
+            continue
+        m = re.fullmatch(r'var\(\s*--([a-z0-9-]+)\s*\)', fg)
+        if not m or m.group(1) not in known:
+            continue
+        # every colour operand of the background must be a palette token
+        rest = TOKEN_REF.sub('', bg)
+        if colour_literals(rest) or re.search(r'\b(url|currentcolor|inherit|initial|unset)\b', rest, re.I):
+            continue
+        for b in dict.fromkeys(TOKEN_REF.findall(bg)):
+            if b in known:
+                out.append(('%s: %s on %s' % (re.sub(r'\s+', ' ', sel)[:50], m.group(1), b), m.group(1), b))
+    return out
+
+
 def avatar_formula(helpers_src):
     """(saturation, lightness) from the generated avatar's hsl() in helpers.php."""
     m = AVATAR_HSL.search(helpers_src)
@@ -669,6 +716,31 @@ def design_guard_fixtures(tokens, skins):
          avatar_formula("background:hsl(' . $hue . ',45%,38%)") == (45, 38)
          and avatar_formula('no hsl here') is None)
 
+    # rule 4, derived pairs (#136): a pair absent from CONTRAST_PAIRS is still caught
+    tk = ['text', 'panel', 'btn-a', 'btn-b']
+    low = {'x': {'light': {'text': '#777777', 'panel': '#ffffff', 'btn-a': '#ffffff', 'btn-b': '#000000'}}}
+    unlisted = '.w { color:var(--text); background:var(--panel); }'
+    case('rule 4 derives a pair from a rule', derived_pairs(unlisted, tk) == [('.w: text on panel', 'text', 'panel')])
+    case('rule 4 derived: an unlisted low-contrast pair fails',
+         contrast_problems(low, derived_pairs(unlisted, tk)))
+    case('rule 4 derived: a passing pair does not fail',
+         not contrast_problems({'x': {'light': {'text': '#000000', 'panel': '#ffffff'}}},
+                               derived_pairs(unlisted, tk)))
+    case('rule 4 derived: a gradient checks both stops',
+         [d[2] for d in derived_pairs('.g { color:var(--text); background:linear-gradient(180deg, var(--btn-a), var(--btn-b)); }', tk)]
+         == ['btn-a', 'btn-b'])
+    case('rule 4 derived: a gradient fails on its weaker stop',
+         contrast_problems({'x': {'light': {'text': '#ffffff', 'btn-a': '#ffffff', 'btn-b': '#000000'}}},
+                           derived_pairs('.g { color:var(--text); background:linear-gradient(var(--btn-a), var(--btn-b)); }', tk)))
+    case('rule 4 derived: a non-token colour is skipped',
+         not derived_pairs('.w { color:#777; background:var(--panel); }', tk)
+         and not derived_pairs('.w { color:var(--text); background:#fff; }', tk)
+         and not derived_pairs('.w { color:var(--text); background:linear-gradient(#fff, var(--panel)); }', tk))
+    case('rule 4 derived: a rule with no background, or a token block, is skipped',
+         not derived_pairs('.w { color:var(--text); }', tk)
+         and not derived_pairs(':root { --text:#000; --panel:#fff; color:var(--text); background:var(--panel); }', tk))
+    case('rule 4 derived: a translucent wash beside a token does not hide the pair',
+         derived_pairs('.w { color:var(--text); background:rgba(0,0,0,.2) var(--panel); }', tk) != [])
     case('rule 5 flags a chrome emoji', emoji_leaks('views/x.php', '<b>\U0001F4C1 Forums</b>'))
     case('rule 5 flags a dingbat tick', emoji_leaks('views/x.php', '✓ ok'))
     case('rule 5 allows plain text and typographic marks',
@@ -840,6 +912,14 @@ def main():
     check('rule 4: shipped palettes meet every declared pair at 4.5:1',
           not problems, '; '.join(problems[:6]) if problems else
           '%d palettes x %d pairs' % (len(skins) * 2, len(pairs)))
+    declared = {(fg, bg) for _l, fg, bg in pairs}
+    derived = [d for d in derived_pairs(css, tokens) if (d[1], d[2]) not in declared]
+    problems = contrast_problems(palettes, derived)
+    check('rule 4: shipped palettes meet every pair derived from the stylesheet at 4.5:1',
+          len(derived) > 0 and not problems,
+          'no derived pairs found' if not derived else
+          '; '.join(problems[:6]) if problems else
+          '%d palettes x %d derived pairs' % (len(skins) * 2, len(derived)))
     formula = avatar_formula(read_rel(AVATAR_FILE))
     worst = avatar_worst(*formula, initial='#ffffff') if formula else None
     check('rule 4: the generated avatar initial meets 3:1 at its worst hue',
