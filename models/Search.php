@@ -98,11 +98,4 @@ class Search
         $st->execute();
         return ['topics' => $st->fetchAll(), 'total' => $total];
     }
-
-    /** How many pages exist for a result set, never above the hard cap. */
-    public static function pageCount(int $total, int $perPage = 15): int
-    {
-        $pages = (int) ceil($total / max(1, $perPage));
-        return max(1, min(self::MAX_PAGE, $pages));
-    }
 }

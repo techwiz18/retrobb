@@ -1,6 +1,6 @@
-<?php /** @var array $forum */ /** @var array $ancestors */ /** @var array $children */ /** @var array $unreadForums */ /** @var bool $canStart */ /** @var bool $canModerate */ /** @var array $topics */ /** @var array $unread */ /** @var int $page */ /** @var int $pages */ /** @var int $total */ ?>
+<?php /** @var array $forum */ /** @var array $ancestors */ /** @var array $children */ /** @var array $unreadForums */ /** @var bool $canStart */ /** @var bool $canModerate */ /** @var array $topics */ /** @var array $unread */ /** @var \RetroBB\Core\Page $page */ /** @var int $total */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php foreach ($ancestors as $a): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($a)) ?>"><?= e($a['name']) ?></a> &raquo; <?php endforeach; ?><?= e($forum['name']) ?></div>
-<div class="maintitle"><?= e($forum['name']) ?></div>
+<h1 class="maintitle"><?= e($forum['name']) ?></h1>
 <div class="subtitle"><?= e($forum['description']) ?></div>
 <div class="actionrow">
   <?php if (\RetroBB\Core\Auth::check() && $canStart): ?>
@@ -10,10 +10,10 @@
   <?php else: ?>
     <span class="muted">New topics are closed in this forum.</span>
   <?php endif; ?>
-  <span class="muted"><?= $total ?> topics · page <?= $page ?>/<?= max(1, $pages) ?></span>
+  <span class="muted"><?= $total ?> topics · page <?= $page->page() ?>/<?= $page->pageCount() ?></span>
 </div>
 <?php if ($children): ?>
-<div class="maintitle">Sub-forums</div>
+<h2 class="maintitle">Sub-forums</h2>
 <div class="forum-list">
   <?php \RetroBB\Core\View::partial('partials/forum-rows', ['forums' => $children, 'unreadForums' => $unreadForums]); ?>
 </div>
@@ -37,13 +37,13 @@
   <div class="topic-head"><span></span><span>Topic</span><span class="c">Replies</span><span class="c">Views</span><span class="r">Last post</span></div>
   <?php foreach ($topics as $t): ?>
   <?php
-    if ((int) $t['locked'] === 1) { $icon = '🔒'; $iconTitle = 'Locked'; }
-    elseif ((int) $t['pinned'] === 1) { $icon = '📌'; $iconTitle = 'Pinned'; }
-    elseif ((int) $t['posts_count'] >= 10 || (int) $t['views'] >= 100) { $icon = '🔥'; $iconTitle = 'Hot topic'; }
-    else { $icon = '💬'; $iconTitle = 'Topic'; }
+    if ((int) $t['locked'] === 1) { $icon = 'lock'; $iconTitle = 'Locked'; }
+    elseif ((int) $t['pinned'] === 1) { $icon = 'pin'; $iconTitle = 'Pinned'; }
+    elseif ((int) $t['posts_count'] >= 10 || (int) $t['views'] >= 100) { $icon = 'hot'; $iconTitle = 'Hot topic'; }
+    else { $icon = 'topic'; $iconTitle = 'Topic'; }
   ?>
   <div class="topic-row">
-    <div class="topic-icon" title="<?= $iconTitle ?>"><?= $icon ?></div>
+    <div class="topic-icon" title="<?= $iconTitle ?>"><?= icon($icon, $iconTitle) ?></div>
     <div><?php if (!empty($canModerate)): ?><input type="checkbox" name="topic_ids[]" value="<?= (int) $t['id'] ?>" aria-label="Select <?= e($t['title']) ?>"> <?php endif; ?><a class="topic-title" href="<?= e(\RetroBB\Core\Slug::topicUrl($t)) ?>"><?= e($t['title']) ?></a><?php if ((int) $t['pinned'] === 1): ?><span class="pill topic-flag">Pinned</span><?php endif; ?><?php if ((int) $t['locked'] === 1): ?><span class="pill topic-flag">Locked</span><?php endif; ?><?php if (!empty($unread[(int) $t['id']])): ?> <span class="pill">New</span><?php endif; ?><br><small>by <?= username_html(['user_id' => $t['user_id'], 'username' => $t['author']]) ?> · <?= e(time_ago($t['created_at'])) ?></small></div>
     <div class="c"><?= max(0, (int) $t['posts_count'] - 1) ?></div>
     <div class="c"><?= (int) $t['views'] ?></div>
@@ -55,4 +55,4 @@
   </form>
   <?php endif; ?>
 </div>
-<?php \RetroBB\Core\View::partial('partials/pagination', ['page' => $page, 'pages' => $pages]); ?>
+<?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>

@@ -7,6 +7,7 @@ use RetroBB\Core\Auth;
 use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Modlog;
+use RetroBB\Core\Page;
 use RetroBB\Core\Router;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -51,12 +52,12 @@ class ReportController
     public function queue(): void
     {
         Guard::requireModerator();
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Report::openList(Auth::user(), $page);
-        $pages = max(1, (int) ceil($data['total'] / 25));
+        $data = Report::openList(Auth::user(), Page::requestedPage());
+        $page = Page::fromRequest($data['total'], 25);
+        $page->redirectIfOutOfRange();
         View::render('report/queue', [
             'reports' => $data['reports'], 'total' => $data['total'],
-            'page' => $page, 'pages' => $pages,
+            'page' => $page,
             // AdminCP entry (/admin/reports) keeps the admin chrome for
             // admins; moderators get the ModCP chrome they can navigate.
             'admin' => $this->adminChrome(),

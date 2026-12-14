@@ -109,7 +109,8 @@ TESTCFG = os.path.join(ROOT, 'storage', 'test-config.php')
 # Every AdminCP GET page still resolves after the split by area (issue #47).
 # Ids come from the canonical seed, so a 404 would mean a lost route.
 MODULES = {'StructureAdminController', 'UsersAdminController',
-           'PluginsAdminController', 'MaintenanceAdminController'}
+           'PluginsAdminController', 'ThemeAdminController',
+           'SettingsAdminController', 'MaintenanceAdminController'}
 pages, seen = [], set()
 for line in open(os.path.join(ROOT, 'public', 'index.php')).read().splitlines():
     m = re.search(r"\$r->get\('#\^([^#]+)\$#', \[\\RetroBB\\Controllers\\Admin\\(\w+)::class", line)

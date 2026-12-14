@@ -118,6 +118,13 @@ A high-entropy secret a trusted proxy presents to prove it forwarded the
 request.
 _Avoid_: Shared secret, API key
 
+**Proxy trust**:
+The decision that a request genuinely came from a trusted proxy, made before
+accepting a forwarded host or protocol. Legacy proxy header mode may accept
+a canonical forwarded host without a trusted address or credential when
+neither is configured. The forwarded protocol still requires a trusted proxy.
+_Avoid_: Proxy check, proxy detection, header trust
+
 **Forwarded host header**:
 The header carrying the public hostname from the trusted proxy to the origin.
 _Avoid_: Proxy header, host override
@@ -141,3 +148,38 @@ _Avoid_: Plugin key, plugin GUID
 A plugin manifest written before manifest IDs, identified by its directory
 name until it is updated.
 _Avoid_: Old plugin, beta plugin
+
+## Startup
+
+**Entry point**:
+The first PHP file a run executes: the front controller for web requests,
+the installer wizard for setup, or a CLI script for maintenance.
+_Avoid_: Boot file, index
+
+**Mode**:
+The kind of run an entry point declares to the startup module: web,
+installer or CLI, deciding which hardening and fallback apply.
+_Avoid_: Context, environment
+
+**Fallback page**:
+The last-resort page an entry point renders when its own rendering cannot be
+trusted: the themed 500 view for the web, the `file:line` page for the
+installer, the uncaught-exception trace for the CLI.
+_Avoid_: Error template, 500 page (alone)
+## Lists and pages
+
+**Page**:
+One numbered slice of a listing, such as the second page of a forum's topics.
+_Avoid_: Slice, offset, chunk, screen
+
+**Page count**:
+The number of pages a listing has, never less than one.
+_Avoid_: Total pages, pages
+
+**Pager**:
+The control on a listing that links its pages.
+_Avoid_: Pagination bar, page numbers
+
+**Out-of-range page**:
+A requested page number greater than the page count.
+_Avoid_: Invalid page, overflow page

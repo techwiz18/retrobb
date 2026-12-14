@@ -4,64 +4,11 @@ declare(strict_types=1);
 // features -> owner -> done. One concern per screen; values travel in the
 // session until the final step writes config.php and migrates.
 $root = dirname(__DIR__);
-require_once $root . '/core/Db.php';
-require_once $root . '/core/helpers.php';
-require_once $root . '/core/Auth.php';
-require_once $root . '/core/Csrf.php';
-require_once $root . '/core/Slug.php';
-require_once $root . '/core/Hooks.php';
-require_once $root . '/core/Auth.php';
-require_once $root . '/core/BBCode.php';
-require_once $root . '/core/PostBody.php';
-require_once $root . '/core/Mentions.php';
-require_once $root . '/models/Board.php';
-require_once $root . '/models/Topic.php';
-require_once $root . '/models/Post.php';
-require_once $root . '/models/Notification.php';
+require_once $root . '/core/Bootstrap.php';
+\RetroBB\Core\Bootstrap::installer($root);
 
 use RetroBB\Core\Db;
 use RetroBB\Core\Slug;
-
-/**
- * Append one structured line about an installer failure to
- * storage/install-error.log, so a host with no reachable PHP error log still
- * has a trail. Returns "file:line" (basename only) for the error page.
- * Best-effort: a log that cannot be written must never become a second fatal.
- */
-function installer_record_failure(string $root, Throwable $e): string
-{
-    $where = basename($e->getFile()) . ':' . $e->getLine();
-    try {
-        if (!is_dir($root . '/storage')) {
-            @mkdir($root . '/storage', 0775, true);
-        }
-        $line = date('c') . ' ' . $e::class . ': '
-            . str_replace(["\r", "\n"], ' ', $e->getMessage())
-            . ' at ' . $e->getFile() . ':' . $e->getLine() . "\n";
-        @file_put_contents($root . '/storage/install-error.log', $line, FILE_APPEND | LOCK_EX);
-    } catch (Throwable) {
-    }
-    return $where;
-}
-
-// Same hardening as the front controller: never print fatals or paths, and
-// send baseline security headers (this file does not go through index.php).
-@ini_set('display_errors', '0');
-set_exception_handler(function (Throwable $e) use ($root): void {
-    error_log('RetroBB installer fatal: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-    $where = installer_record_failure($root, $e);
-    if (!headers_sent()) {
-        http_response_code(500);
-    }
-    echo '<!doctype html><meta charset="utf-8"><h1>Installation error</h1>'
-        . '<p>The installer stopped at <code>' . e($where) . '</code>.'
-        . ' The full line (class, message, path) is in <code>storage/install-error.log</code>.</p>';
-    exit;
-});
-header('X-Frame-Options: SAMEORIGIN');
-header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: same-origin');
-header_remove('X-Powered-By');
 
 \RetroBB\Core\Auth::startSession();
 
@@ -201,10 +148,10 @@ if ($needVerify && $verifiedAt <= time() - 900) {
         . '<h1>Confirm reinstall</h1>'
         . '<p>Re-running the installer can overwrite this board. Prove it is you: get an emailed code, then enter it with your password.</p>';
     foreach ($vErrors as $ve) {
-        echo '<p style="color:#a00">' . e($ve) . '</p>';
+        echo '<p class="status-bad">' . e($ve) . '</p>';
     }
     if ($vSent) {
-        echo '<p style="color:#060">Code sent — check your inbox.</p>';
+        echo '<p class="status-ok">Code sent — check your inbox.</p>';
     }
     echo '<form method="post" action="install.php?force=1">' . $csrf
         . '<input type="hidden" name="vform" value="send">'
@@ -244,7 +191,7 @@ foreach (($GLOBALS['_SESSION']['rb_install'] ?? []) as $k => $v) {
 function req_row(string $label, bool $ok, string $hint = ''): string
 {
     return '<div class="recent-row"><span>' . e($label) . '<br><small class="muted">' . e($hint) . '</small></span>'
-        . '<b style="color:' . ($ok ? '#080' : '#a00') . '">' . ($ok ? '✓' : '✗') . '</b></div>';
+        . '<b class="' . ($ok ? 'status-ok' : 'status-bad') . '">' . ($ok ? 'OK' : 'Missing') . '</b></div>';
 }
 
 function step_bar(string $current): string
@@ -561,12 +508,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
             Db::reset();
 
             // --- migrate (silenced so our redirect header survives) ---
-            $argv = ['migrate.php'];
-            if (!defined('RETROBB_INTERNAL_MIGRATE')) {
-                define('RETROBB_INTERNAL_MIGRATE', true);
-            }
             ob_start();
-            require_once $root . '/bin/migrate.php';
+            \RetroBB\Core\Migrator::run();
             ob_end_clean();
 
             // --- board + feature settings ---
@@ -663,15 +606,14 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
 <title>Install RetroBB</title>
 <link rel="stylesheet" href="<?= e(url('/assets/style-retro.css')) ?>">
 <style>
-.steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--title-b),var(--title-a));color:#fff;font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}.reqok{color:#080}.reqbad{color:#a00}
-.swatches{display:flex;gap:8px;margin:8px 0 12px}
+.steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--cat),var(--title-a));color:var(--strong-text);font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}
 </style>
 </head><body class="skin-classic theme-auto">
 <div class="page-wrap"><div class="topbar"><div class="logo"><a href="<?= e(url('/')) ?>"><svg class="floppy" viewBox="0 0 32 32" aria-hidden="true" style="width:22px;height:22px;vertical-align:-4px"><rect x="3" y="4" width="26" height="25" rx="2" fill="#3A6EA5"/><rect x="9" y="4" width="14" height="9" fill="#c9d2e4"/><rect x="19" y="4" width="4" height="9" fill="#232c40"/><rect x="6" y="17" width="20" height="9" rx="1" fill="#f4f6fb"/><rect x="9" y="20" width="14" height="2" fill="#98a5b3"/></svg> RetroBB</a> <span class="tagline">installation</span></div></div>
 <main><div class="installbox">
 <?php if ($step === 'done'): ?>
   <?= step_bar('done') ?>
-  <div class="maintitle">Welcome aboard! 🎉</div>
+  <div class="maintitle">Welcome aboard!</div>
   <div class="flash-ok">Your board is installed. Log in with the admin account you just created.</div>
   <?php if (($values['board_url'] ?? '') === ''): ?>
   <p class="muted">Board URL is empty — set it in AdminCP → Settings. Until then password-reset and verification emails cannot be sent, and canonical and sitemap links stay relative.</p>
@@ -693,7 +635,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
   <div class="maintitle">Before we begin…</div>
   <div class="recent-list">
     <?php foreach ($requirements as $r): ?>
-    <div class="recent-row"><span><?= e($r[0]) ?><?php if ($r[2]): ?> <small class="muted">(optional)</small><?php endif; ?><br><small class="muted"><?= e($r[3]) ?></small></span><b class="<?= $r[1] ? 'reqok' : 'reqbad' ?>"><?= $r[1] ? '✓' : '✗' ?></b></div>
+    <div class="recent-row"><span><?= e($r[0]) ?><?php if ($r[2]): ?> <small class="muted">(optional)</small><?php endif; ?><br><small class="muted"><?= e($r[3]) ?></small></span><b class="<?= $r[1] ? 'status-ok' : 'status-bad' ?>"><?= $r[1] ? 'OK' : 'Missing' ?></b></div>
     <?php endforeach; ?>
   </div>
   <br>
@@ -734,10 +676,9 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
       <option value="<?= e($skId) ?>" <?= $values['default_skin'] === $skId ? 'selected' : '' ?>><?= e($skinLabels[$skId]) ?></option>
       <?php endforeach; ?>
     </select></label><br>
-    <div class="swatches">
-      <div style="flex:1;border:1px solid #888;border-radius:4px;overflow:hidden"><div style="background:linear-gradient(180deg,#5b8fd0,#3A6EA5);color:#fff;font-size:11px;padding:4px 6px"><b><?= e($skinLabels['classic']) ?></b></div><div style="background:#f4f6fb;color:#222;font-size:11px;padding:6px">blue title bars · light body</div></div>
-      <div style="flex:1;border:1px solid #888;border-radius:4px;overflow:hidden"><div style="background:linear-gradient(180deg,#3a3f4d,#23262e);color:#fff;font-size:11px;padding:4px 6px"><b><?= e($skinLabels['midnight']) ?></b></div><div style="background:#1c1e24;color:#ddd;font-size:11px;padding:6px">dark chrome · dark body</div></div>
-      <div style="flex:1;border:1px solid #888;border-radius:4px;overflow:hidden"><div style="background:linear-gradient(180deg,#e8e8e8,#b9b9b9);color:#222;font-size:11px;padding:4px 6px"><b><?= e($skinLabels['silver']) ?></b></div><div style="background:#f0f0f0;color:#222;font-size:11px;padding:6px">grey chrome · light body</div></div>
+    <?php $skinNotes = ['classic' => 'blue bars · light body', 'midnight' => 'navy bars · white body', 'silver' => 'grey bars · light body']; ?>
+    <div class="tp-cards" style="display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px">
+      <?php foreach (\RetroBB\Core\Theme::skins() as $skId): ?><?= \RetroBB\Core\ThemePreview::skinCard($skId, $skinLabels[$skId], $skinNotes[$skId] ?? '') ?><?php endforeach; ?>
     </div>
     <label>Default theme<br><select name="default_theme">
       <option value="auto" <?= $values['default_theme'] === 'auto' ? 'selected' : '' ?>>Auto (follows device)</option>

@@ -71,6 +71,7 @@ SUITES = [
     'subpathcheck',
     'guardcheck',
     'cryptocheck',
+    'proxycheck',
     'mfatest',
     'qrcodcheck',
     'upgradetest',
@@ -108,7 +109,16 @@ def run_suite(name):
 
 
 def main(argv):
-    suites = [a for a in argv if not a.startswith('-')]
+    suites = [a for a in argv if a != '--up'] or SUITES
+
+    # The name builds both a script path and a failure-log path, so a typo or
+    # path-like argument must not reach run_suite.
+    unknown = [n for n in suites if n not in SUITES]
+    if unknown:
+        print('runtests: unknown suite(s): %s' % ', '.join(unknown), file=sys.stderr)
+        print('runtests: known suites: %s' % ' '.join(SUITES), file=sys.stderr)
+        return 2
+
     if '--up' in argv:
         print('runtests: building test environment (scripts/testenv.sh)…\n')
         r = subprocess.run(['sh', 'scripts/testenv.sh'], cwd=str(ROOT))
@@ -116,8 +126,6 @@ def main(argv):
             print('runtests: testenv.sh failed', file=sys.stderr)
             return 2
         print()
-    if not suites:
-        suites = SUITES
 
     print('runtests: %s  (db %s)' % (BASE, DB))
     print('-' * 60)

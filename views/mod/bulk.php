@@ -1,6 +1,6 @@
 <?php /** @var array $topics */ /** @var string $action */ /** @var array $cats */ /** @var string $return */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/mod')) ?>">ModCP</a> &raquo; Bulk action</div>
-<div class="maintitle">Confirm bulk <?= e($action) ?> — <?= count($topics) ?> topic(s)</div>
+<h1 class="maintitle">Confirm bulk <?= e($action) ?> — <?= count($topics) ?> topic(s)</h1>
 <?php \RetroBB\Core\View::partial('mod/_nav', ['active' => 'dashboard']); ?>
 <div class="recent-list">
 <?php foreach ($topics as $t): ?>

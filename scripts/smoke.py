@@ -1,6 +1,6 @@
 import os, re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, note, finish
+from _harness import check, finish
 from _webtest import sql
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
@@ -43,6 +43,9 @@ all_canonical(
     + links(home, r'href="(/forum/[^"#]+\.f\d+)"')
     + links(home, r'href="(/members/[^"#]+\.u\d+)"'),
     'board index links are canonical')
+check('board index starts with a skip link to main',
+      re.search(r'<body[^>]*>\s*<a class="skip-link" href="#main"', home) is not None
+      and re.search(r'<main\b[^>]*id="main"', home) is not None)
 fm = re.search(r'/forum/([a-z0-9\-]+)\.f(\d+)', home)
 fhtml = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
 tm = re.search(r'/topic/([a-z0-9\-]+)\.t(\d+)', fhtml)
@@ -72,6 +75,38 @@ rresp = op.open(urllib.request.Request(base + tpath + '/reply', data=urllib.pars
 check('reply posted', 'Automated test reply' in op.open(base + tpath).read().decode())
 profile = op.open(base + '/members/admin.u1').read().decode()
 all_canonical(links(profile, r'href="(/topic/[^"#]+\.t\d+)"'), 'profile recent post links are canonical')
+
+# --- one page address for every list (issue #117) -----------------------
+# The shared pager emits ?page=N and nothing else. An emitted /page-N path or
+# the dead modpage parameter in any anchor is the old address coming back.
+def legacy_page_links(page_html):
+    return sorted(set(re.findall(
+        r'href="(?:[^"?#]*/page-\d+(?=[?#"])|[^"]*[?&](?:amp;)?modpage=)[^"]*"', page_html)))
+
+check('page-link sweep catches /page-N',
+      legacy_page_links('<a href="/topic/x.t1/page-2">2</a>') != [])
+check('page-link sweep catches ?modpage=',
+      legacy_page_links('<a href="/admin/modlog?modpage=3">3</a>') != [])
+check('page-link sweep accepts ?page=N',
+      not legacy_page_links('<a href="/forum/x.f1?page=2">2</a>'))
+
+check('page-link sweep accepts canonical page-like slugs',
+      not legacy_page_links('<a href="/forum/page-2.f1?page=2">2</a>'))
+
+swept = {}
+errors = []
+for path in ['/', '/forum/%s.f%s' % (fm.group(1), fm.group(2)), tpath, '/members',
+             '/search?q=automated', '/mod/bans', '/admin/bans', '/admin/modlog',
+             '/pm', '/pm/sent', '/pm/trash', '/pm/drafts', '/alerts',
+             '/mod/reports', '/admin/reports', '/admin/security']:
+    try:
+        swept[path] = op.open(base + path).read().decode()
+    except urllib.error.HTTPError as e:
+        errors.append('%s: HTTP %s' % (path, e.code))
+bad = errors + ['%s: %s' % (path, found[:3]) for path, page_html in swept.items()
+       for found in [legacy_page_links(page_html)] if found]
+check('no list emits a legacy page address',
+      swept and not bad, '%d lists%s' % (len(swept), '' if not bad else '; ' + '; '.join(bad)))
 
 # --- optional homepage nav link (issue #61) ------------------------------
 def nav_of(page):

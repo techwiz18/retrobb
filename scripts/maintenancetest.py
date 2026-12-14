@@ -3,7 +3,7 @@ route; staff browse normally; sign-in and static assets stay reachable and
 reopening takes effect on the next request."""
 import os, re, sys, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, note, finish
+from _harness import check, finish
 from _webtest import BASE as base, session, get, post, csrf, login, sql
 
 MSG = 'Back after the nightly rebuild — sorry for the pause.'

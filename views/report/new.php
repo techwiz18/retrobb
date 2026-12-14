@@ -1,6 +1,6 @@
 <?php /** @var array $post */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Report post</div>
-<div class="maintitle">Report post by <?= username_html($post, false) ?></div>
+<h1 class="maintitle">Report post by <?= username_html($post, false) ?></h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>

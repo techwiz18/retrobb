@@ -286,11 +286,16 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
     expect_page('members p1', admin, '/members', 'members', page1)
     page2 = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50 OFFSET 50")
     expect_page('members p2', admin, '/members?page=2', 'members', page2)
-    over = page_events(admin, '/members?page=%d' % (pages + 5))
+    fresh_log()
+    over_response = admin.open(base + '/members?page=%d' % (pages + 5))
+    over = record()
     clamped = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50 OFFSET %d" % ((pages - 1) * 50))
     fired = ev_page_users(over)
     check('members beyond last page clamps to the last page',
           fired and set(fired[0]['ids']) == set(clamped), fired[0]['ids'] if fired else 'no fire')
+    check('members beyond last page lands on the last page address',
+          over_response.url.rstrip('/').endswith('/members?page=%d' % pages),
+          over_response.url)
 
     # --- search results: the result authors ---------------------------------
     hits = sql_ids("SELECT DISTINCT t.user_id FROM topics t WHERE t.title LIKE '%%xylophone-zz23%%'")

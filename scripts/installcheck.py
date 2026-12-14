@@ -82,6 +82,11 @@ def start_fresh():
 moved_lock = None
 lock_at_start = False
 try:
+    # The wizard deletes install.php on success. Back it up before anything
+    # can run a wizard, so a crash part-way through still restores the file
+    # instead of poisoning the next suite (upgradetest expects it present).
+    if os.path.isfile(INSTALL):
+        shutil.copy2(INSTALL, INSTALL_BAK)
     # Recover a lock left behind by a killed previous run before moving it.
     bak = LOCK + '.installcheck-bak'
     if not os.path.isfile(LOCK) and os.path.isfile(bak):
@@ -285,13 +290,12 @@ try:
     # A clean board used to install every table and the owner, then die with
     # the generic "Installation error" page while seeding the welcome thread:
     # install.php never required core/PostBody.php, which Topic::create needs.
-    # The success path deletes install.php, so keep a copy to restore below.
+    # The success path deletes install.php; the early backup restores it.
     server_sql("DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
                "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
                % (WDB, WDB, WDB))
     write_cfg(WDB)
     start_fresh()
-    shutil.copy2(INSTALL, INSTALL_BAK)
     op3 = new_opener()
     csrf_re = re.compile(r'name="csrf" value="([^"]+)"')
     code, body, _ = req(op3, FRESH, '/install.php?step=database')
@@ -315,6 +319,20 @@ try:
     check('wizard: board step prefills the detected origin over https',
           'value="https://wizard.example.test/"' in page, page[:160])
     code, page, _ = req(op3, FRESH, '/install.php?step=board')
+    # --- skin previews (issue #130): three cards, light + dark halves, shipped values
+    cards = re.findall(r'<div class="theme-preview"', page)
+    check('wizard: board step shows six previews (three skins, light and dark)', len(cards) == 6, str(len(cards)))
+    for hexv in ('#dfe6f0', '#141b2c', '#d8e0ec', '#05080f', '#e8ecf2', '#101216'):
+        check('wizard: board step carries the shipped %s' % hexv, '--bg:' + hexv in page)
+    check('wizard: skin copy is honest (blue bars/light body, navy bars/white body, grey bars/light body)',
+          'blue bars' in page and 'light body' in page and 'navy bars' in page and 'white body' in page
+          and 'grey bars' in page)
+    check('wizard: the old hand-drawn swatches and midnight copy are gone',
+          'dark chrome' not in page and 'swatches' not in page and 'linear-gradient(180deg,#3a3f4d' not in page
+          and 'blue title bars' not in page and 'grey chrome' not in page)
+    prev_html = ''.join(re.findall(r'<div class="theme-preview".*?</div>\s*</div>\s*</div>', page, re.S))
+    check('wizard: previews contain no emoji',
+          prev_html != '' and not re.search('[\u2600-\u27bf\U0001f000-\U0001faff\ufe0f]', prev_html))
     m = re.search(r'name="board_url" value="([^"]*)"', page)
     check('wizard: board step leaves Board URL empty for an IP/localhost host',
           m is not None and m.group(1) == '', m.group(1) if m else page[:160])

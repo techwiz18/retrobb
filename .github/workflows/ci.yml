@@ -36,7 +36,10 @@ jobs:
             python3 scripts/branchcheck.py --remote --rule stranded
           fi
 
-      - name: PHP lint
+      - name: Install Python linter
+        run: python3 -m pip install --quiet ruff
+
+      - name: Lint (PHP, JS, Python)
         run: sh scripts/lint.sh
 
       - name: Build test PHP image (retrobb-php)

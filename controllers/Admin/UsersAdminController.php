@@ -22,16 +22,11 @@ class UsersAdminController
     public function bansPage(): void
     {
         Guard::requireAdmin();
-        $perPage = 50;
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $pages = max(1, (int) ceil(\RetroBB\Models\Moderation::banCount() / $perPage));
-        if ($page > $pages) {
-            $page = $pages;
-        }
+        $page = \RetroBB\Core\Page::fromRequest(\RetroBB\Models\Moderation::banCount(), 50);
+        $page->redirectIfOutOfRange();
         View::render('admin/bans', [
-            'bans' => \RetroBB\Models\Moderation::banPage($page, $perPage),
+            'bans' => \RetroBB\Models\Moderation::banPage($page->page(), 50),
             'page' => $page,
-            'pages' => $pages,
             'pageTitle' => 'Bans — AdminCP',
         ]);
     }

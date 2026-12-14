@@ -6,6 +6,7 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Guard;
 use RetroBB\Core\ImagePolicy;
 use RetroBB\Core\ImageStore;
+use RetroBB\Core\Page;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
 use RetroBB\Models\User;
@@ -18,17 +19,13 @@ class ProfileController
         // Members is a public, unbounded list: page it instead of loading
         // (and rendering) every account on one screen.
         $perPage = 50;
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $pages = max(1, (int) ceil(User::count() / $perPage));
-        if ($page > $pages) {
-            $page = $pages;
-        }
-        $users = User::paginate($page, $perPage);
+        $page = Page::fromRequest(User::count(), $perPage);
+        $page->redirectIfOutOfRange();
+        $users = User::paginate($page->page(), $perPage);
         page_users('members', array_column($users, 'id'));
         View::render('profile/index', [
             'users' => $users,
             'page' => $page,
-            'pages' => $pages,
             'pageTitle' => 'Members — ' . board_name(),
         ]);
     }

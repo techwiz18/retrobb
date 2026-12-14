@@ -1,5 +1,5 @@
 <?php /** @var array $settings */ ?>
-<div class="maintitle">AdminCP — Spam protection</div>
+<h1 class="maintitle">AdminCP — Spam protection</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'spam']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Settings saved.</div><?php endif; ?>
 <p class="muted" style="max-width:560px">The invisible honeypot is always on. Pick a visible challenge for registration — built-in math for private boards, or an external service (needs site key + secret) for public forums.</p>
