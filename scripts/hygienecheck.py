@@ -18,7 +18,11 @@ catch them (retro, ready-for-agent batch #1-#30):
   `$ours` whitelist, a non-InnoDB engine);
 - a controller or model that re-invents the page seam, or a view that emits its
   own page links, instead of using core/Page.php and the shared pager
-  (ADR 0004, spec #109).
+  (ADR 0004, spec #109);
+- the design contract (spec #125, design_guard() below): no colour literal
+  outside the stylesheet's token blocks, one token list shared by the
+  stylesheet and core/Theme.php, complete dark maps, shipped palettes above
+  the contrast floor, and no decorative chrome emoji in the view templates.
 
 Registered in runtests.py so the gate and CI run it.
 """
@@ -310,6 +314,210 @@ def first_party_php():
     return out
 
 
+# ---------------------------------------------------------------------------
+# Design guard (spec #125, issue #131). Static, file-level checks: they read
+# the stylesheet, core/Theme.php, avatar_html() and the view templates as
+# text. Known limits: they do not render a browser, so a colour reached
+# through an unusual property (border-color, text-decoration-color, a custom
+# property alias) or injected inline by PHP is outside rule 1; contrast is
+# computed from the token values, not from what a page actually paints.
+# Every rule is exercised against a deliberately bad fixture so a rule that
+# stops detecting fails visibly instead of passing vacuously.
+# ---------------------------------------------------------------------------
+CSS_PATH = os.path.join(ROOT, 'public', 'assets', 'style-retro.css')
+THEME_PATH = os.path.join(ROOT, 'core', 'Theme.php')
+HELPERS_PATH = os.path.join(ROOT, 'core', 'helpers.php')
+
+COLOUR_PROPS = {'color', 'background', 'background-color', 'fill', 'stroke', 'outline'}
+COLOUR_LITERAL = re.compile(
+    r'#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla)\s*\('
+    r'|\b(?:white|black|red|green|blue|yellow|orange|gray|grey|silver|navy|maroon|purple|teal|lime|aqua|fuchsia|olive)\b',
+    re.I)
+# skin -> (light selector, dark selector, auto selector) as the stylesheet spells them
+SKIN_SELECTORS = {
+    'classic': (':root', 'body.theme-dark', 'body.theme-auto'),
+    'midnight': ('body.skin-midnight', 'body.skin-midnight.theme-dark', 'body.skin-midnight.theme-auto'),
+    'silver': ('body.skin-silver', 'body.skin-silver.theme-dark', 'body.skin-silver.theme-auto'),
+}
+# Named in the issue: decorative chrome emoji. Reaction emoji (👍 🙏 😄) and the
+# picker (views/partials/emoji.php) are outside the contract and not listed.
+CHROME_EMOJI = ['📁', '🆕', '💬', '🔥', '📌', '🔒', '📊', '⚙', '✨', '🛡', '🗂', '⛔', '👥', '📜', '📥', '🧩', '🛠', '⚠', '🎉', '🌿', '👋']
+EMOJI_EXEMPT = {os.path.join('views', 'partials', 'emoji.php')}
+
+
+def css_rules(css):
+    """[(selector, [(prop, value)...])] for every rule, @media bodies included."""
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    out = []
+    for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', css):
+        decls = []
+        for d in m.group(2).split(';'):
+            if ':' in d:
+                p, v = d.split(':', 1)
+                decls.append((p.strip(), v.strip()))
+        out.append((m.group(1).strip(), decls))
+    return out
+
+
+def is_token_block(decls):
+    return any(p.startswith('--') for p, _ in decls)
+
+
+def colour_literal_violations(css):
+    """Rule 1: literals in colour-bearing declarations outside token blocks."""
+    bad = []
+    for sel, decls in css_rules(css):
+        if is_token_block(decls):
+            continue
+        for p, v in decls:
+            if p in COLOUR_PROPS and COLOUR_LITERAL.search(v):
+                bad.append('%s { %s:%s }' % (sel, p, v))
+    return bad
+
+
+def theme_tokens(theme_php):
+    body = re.search(r'const TOKENS = \[(.*?)\];', theme_php, re.S).group(1)
+    return re.findall(r"'([a-z0-9-]+)'", body)
+
+
+def theme_pairs(theme_php):
+    body = re.search(r'const PAIRS = \[(.*?)\n    \];', theme_php, re.S).group(1)
+    return re.findall(r"\['([^']+)', '([a-z0-9-]+)', '([a-z0-9-]+)'\]", body)
+
+
+def token_maps(css):
+    """selector -> {token: value} for every token block."""
+    return {sel: {p[2:]: v for p, v in decls if p.startswith('--')}
+            for sel, decls in css_rules(css) if is_token_block(decls)}
+
+
+def token_set_violations(css, tokens):
+    """Rules 2 and 3: every light, dark and auto map defines exactly the list;
+    each auto map repeats its dark map."""
+    maps = token_maps(css)
+    bad = []
+    want = set(tokens)
+    for skin, sels in SKIN_SELECTORS.items():
+        for sel in sels:
+            have = set(maps.get(sel, {}))
+            if sel not in maps:
+                bad.append('%s: no token block' % sel)
+            elif have != want:
+                bad.append('%s: missing %s extra %s' % (sel, sorted(want - have), sorted(have - want)))
+        light, dark, auto = sels
+        if dark in maps and auto in maps and maps[dark] != maps[auto]:
+            bad.append('%s: auto map differs from the dark map' % skin)
+    return bad
+
+
+def luminance(h):
+    h = h.lstrip('#')
+    if len(h) == 3:
+        h = ''.join(c * 2 for c in h)
+    ch = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in ch]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def contrast_violations(css, pairs, floor=4.5):
+    """Rule 4a: shipped light/dark palettes meet the fixed pair list."""
+    maps = token_maps(css)
+    bad = []
+    for skin, sels in SKIN_SELECTORS.items():
+        for sel in sels[:2]:
+            m = maps.get(sel, {})
+            for label, fg, bg in pairs:
+                if fg in m and bg in m and contrast(m[fg], m[bg]) < floor:
+                    bad.append('%s: %s %.2f:1' % (sel, label, contrast(m[fg], m[bg])))
+    return bad
+
+
+def avatar_worst_ratio(helpers_php):
+    """Rule 4b: worst-case white-initial contrast over every hue for the
+    saturation/lightness avatar_html() generates; None if the formula is gone."""
+    m = re.search(r"hsl\(' \. \$hue \. ',(\d+)%,(\d+)%\)", helpers_php)
+    if not m:
+        return None
+    import colorsys
+    sat, lit = int(m.group(1)) / 100, int(m.group(2)) / 100
+    worst = 99.0
+    for hue in range(360):
+        r, g, b = colorsys.hls_to_rgb(hue / 360, lit, sat)
+        worst = min(worst, contrast('#ffffff', '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255))))
+    return worst
+
+
+def chrome_emoji_in(text):
+    return [e for e in CHROME_EMOJI if e in text]
+
+
+def design_guard():
+    css = open(CSS_PATH, encoding='utf-8').read()
+    theme_php = open(THEME_PATH, encoding='utf-8').read()
+    helpers_php = open(HELPERS_PATH, encoding='utf-8').read()
+    tokens = theme_tokens(theme_php)
+    pairs = theme_pairs(theme_php)
+
+    lit = colour_literal_violations(css)
+    check('design: no colour literal outside the token blocks', not lit, '; '.join(lit[:5]) or 'clean')
+    sets = token_set_violations(css, tokens)
+    check('design: stylesheet and Theme::TOKENS agree; every dark map is complete and auto matches',
+          not sets, '; '.join(sets[:5]) or '%d tokens x 9 maps' % len(tokens))
+    low = contrast_violations(css, pairs)
+    check('design: shipped palettes meet 4.5:1 on every declared pair', not low,
+          '; '.join(low[:5]) or '%d pairs x 6 palettes' % len(pairs))
+    worst = avatar_worst_ratio(helpers_php)
+    check('design: generated avatar initial is >= 3:1 at its worst hue', worst is not None and worst >= 3.0,
+          'worst %.2f:1' % worst if worst is not None else 'avatar formula not found')
+    hits = []
+    view_files = glob.glob(os.path.join(ROOT, 'views', '**', '*.php'), recursive=True) + [os.path.join(ROOT, 'public', 'install.php')]
+    for path in sorted(view_files):
+        rel = os.path.relpath(path, ROOT)
+        if rel in EMOJI_EXEMPT:
+            continue
+        found = chrome_emoji_in(open(path, encoding='utf-8').read())
+        if found:
+            hits.append('%s: %s' % (rel, ' '.join(found)))
+    check('design: no decorative chrome emoji in the view templates', not hits, '; '.join(hits[:5]) or '%d templates' % len(view_files))
+
+    # Self-checks: each rule must flag a bad fixture and pass a good one.
+    toks = ['a', 'b']
+    good = ':root { --a:#fff; --b:#000; }\nbody.theme-dark { --a:#000; --b:#fff; }\n.x { color:var(--a); }\n'
+    check('design guard flags a hardcoded colour but allows token blocks, var() and shadows',
+          colour_literal_violations('.x { color:#fff; }') != []
+          and colour_literal_violations('.x { background:linear-gradient(red, var(--a)); }') != []
+          and colour_literal_violations('.x { outline:2px solid rgb(0,0,0); }') != []
+          and colour_literal_violations(good) == []
+          and colour_literal_violations('.x { box-shadow:0 0 0 1px #fff; border:1px solid rgba(0,0,0,.3); color:inherit; }') == [],
+          'fixtures')
+    full = ''.join('%s { --a:#fff; --b:#000; }\n' % s for sels in SKIN_SELECTORS.values() for s in sels)
+    check('design guard accepts a complete token set',
+          token_set_violations(full, toks) == [], 'fixture')
+    short_dark = full.replace('body.skin-silver.theme-dark { --a:#fff; --b:#000; }', 'body.skin-silver.theme-dark { --a:#fff; }')
+    check('design guard flags a token missing from a dark map',
+          any('silver.theme-dark' in v for v in token_set_violations(short_dark, toks)), 'fixture')
+    check('design guard flags a token the module does not list',
+          token_set_violations(full, ['a']) != [] and token_set_violations(full, ['a', 'b', 'c']) != [], 'fixture')
+    drift = full.replace('body.theme-auto { --a:#fff; --b:#000; }', 'body.theme-auto { --a:#111; --b:#000; }')
+    check('design guard flags an auto map that drifts from the dark map',
+          any('auto map differs' in v for v in token_set_violations(drift, toks)), 'fixture')
+    weak = full.replace(':root { --a:#fff; --b:#000; }', ':root { --a:#777; --b:#888; }')
+    check('design guard flags a pair below the contrast floor but accepts a strong one',
+          contrast_violations(weak, [('weak', 'a', 'b')]) != [] and contrast_violations(full, [('strong', 'a', 'b')]) == [],
+          'fixture')
+    check('design guard reads the pair and token lists from core/Theme.php',
+          len(tokens) >= 35 and len(pairs) >= 18 and 'header-bg' in tokens, '%d tokens, %d pairs' % (len(tokens), len(pairs)))
+    check('design guard avatar check flags a light background and a missing formula',
+          avatar_worst_ratio("hsl(' . $hue . ',45%,55%)") < 3.0 and avatar_worst_ratio('nothing') is None, 'fixture')
+    check('design guard flags a chrome emoji and ignores reaction emoji',
+          chrome_emoji_in('<div>🔒 locked</div>') != [] and chrome_emoji_in('Reactions (👍 🙏 😄)') == [], 'fixture')
+
+
 def main():
     suites = suite_names()
     listed = registered()
@@ -435,6 +643,8 @@ def main():
           'list=%s call=%s literal=%s' % (builds_forum_list(offending_list),
                                           builds_forum_list(offending_call),
                                           builds_forum_list(clean_list)))
+
+    design_guard()
 
     note('checked %d suites against runtests.py' % len(suites))
     finish()

@@ -6,7 +6,7 @@ $nextStep = is_array($next ?? null) ? (string) ($next['step'] ?? 'users') : 'use
 $nextOffset = is_array($next ?? null) ? (int) ($next['offset'] ?? 0) : 0;
 $importToken = (string) ($token ?? ($_SESSION['import_token'] ?? ''));
 ?>
-<div class="maintitle">AdminCP — Import</div>
+<h1 class="maintitle">AdminCP — Import</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'import']); ?>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($stage === 'form'): ?>
@@ -43,7 +43,7 @@ $importToken = (string) ($token ?? ($_SESSION['import_token'] ?? ''));
 </form>
 <?php elseif ($stage === 'run'): ?>
 <?php /** @var string $step */ /** @var array $tally */ ?>
-<div class="maintitle">Importing: <?= e($step) ?>…</div>
+<h2 class="maintitle">Importing: <?= e($step) ?>…</h2>
 <div class="recent-list">
   <div class="recent-row"><span>Users</span><b><?= (int) ($tally['users'] ?? 0) ?></b></div>
   <div class="recent-row"><span>Forums</span><b><?= (int) ($tally['forums'] ?? 0) ?></b></div>

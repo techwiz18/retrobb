@@ -352,8 +352,8 @@ check('remember-me keeps its desktop size',
 check('emoji panel joins the flow on small phones', '.emoji-panel { position:static' in m480)
 # regression guards: a mobile edit cannot silently restyle desktop or dark mode
 check('desktop topic grid untouched above the breakpoint',
-      '.topic-row { grid-template-columns:36px 1fr 70px 70px 160px' in css)
-check('1000px page cap untouched', 'max-width:1000px' in css)
+      '.topic-row { grid-template-columns:36px 1fr 60px 60px 140px' in css)
+check('880px page cap (issue #125 measure)', 'max-width:880px' in css)
 check('dark theme blocks intact', 'body.theme-dark {' in css
       and '@media (prefers-color-scheme: dark)' in css
       and 'body.skin-midnight.theme-dark {' in css)
@@ -389,7 +389,7 @@ if fm:
         fpage = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
         check('unpin restores the row', 'topic-flag">Pinned</span>' not in fpage)
         # search results use the shared recent-row pattern
-        title_m = re.search(r'<div class="maintitle">([^<]+)</div>', tpage)
+        title_m = re.search(r'<h1 class="maintitle">([^<]+)</h1>', tpage)
         words = [w for w in re.findall(r'[A-Za-z0-9]{3,}', title_m.group(1))] if title_m else []
         sm = None
         for w in words[:3]:
@@ -414,13 +414,99 @@ if check('test PM stored', bool(pmid), pmid[:40]):
           'class="postbody"' in adm.open(base + '/pm/%s' % pmid.split()[0]).read().decode())
     sql("DELETE FROM pms WHERE id=%s" % pmid.split()[0])
 
+# --- Design integrity (spec #125) ------------------------------------------
+# Observable behaviour at the HTTP seam: headings, skip link, label, icons,
+# the editor's preview and contrast warning. Line measure, gradient restraint
+# and balance are not assertable here; see the manual checklist below.
+CHROME_EMOJI = ['📁', '🆕', '💬', '🔥', '📌', '🔒', '📊', '⚙', '✨', '🛡', '🗂', '⛔', '👥', '📜', '📥', '🧩', '🛠']
+
+def switched(skin, theme):
+    o = session()
+    page = o.open(base + '/').read().decode()
+    t = re.search(r'name="anon_csrf" value="([^"]+)"', page).group(1)
+    for path in ('/skin/' + skin, '/theme/' + theme):
+        o.open(urllib.request.Request(base + path, data=urllib.parse.urlencode({'anon_csrf': t}).encode()))
+    return o
+
+css_all = op.open(base + '/assets/style-retro.css').read().decode()
+for sk in ('classic', 'midnight', 'silver'):
+    for th in ('light', 'dark', 'auto'):
+        page = switched(sk, th).open(base + '/').read().decode()
+        check('render %s/%s: body carries the skin and theme class' % (sk, th),
+              re.search(r'<body class="skin-%s theme-%s">' % (sk, th), page) is not None)
+check('stylesheet defines the masthead token block for every skin',
+      all(('--header-bg:' in css_all) and sel in css_all
+          for sel in (':root {', 'body.skin-midnight {', 'body.skin-silver {', 'body.theme-dark {')))
+
+gp = session()
+home_g = gp.open(base + '/').read().decode()
+fm2 = re.search(r'href="([^"]*/forum/[^"]+)"', home_g)
+forum_html = gp.open(base + fm2.group(1)).read().decode() if fm2 else ''
+tm2 = re.search(r'class="topic-title" href="([^"]+)"', forum_html)
+topic_html = adm.open(base + tm2.group(1)).read().decode() if tm2 else ''
+pages = {'board index': home_g, 'forum': forum_html, 'topic': topic_html,
+         'members': gp.open(base + '/members').read().decode(),
+         'search': gp.open(base + '/search').read().decode(),
+         'AdminCP dashboard': adm.open(base + '/admin').read().decode()}
+for name, html_ in pages.items():
+    check('%s renders exactly one h1' % name, len(re.findall(r'<h1[ >]', html_)) == 1, str(len(re.findall(r'<h1[ >]', html_))))
+    check('%s: skip link comes before the header and targets main' % name,
+          'class="skip-link" href="#main"' in html_ and '<main id="main">' in html_
+          and html_.index('class="skip-link"') < html_.index('class="page-wrap"'))
+    check('%s carries the icon sprite exactly once' % name, html_.count('id="i-folder"') == 1 and html_.count('<symbol') == 6)
+check('board index has h2 section headings', home_g.count('<h2 class="cat-row">') >= 1 and '<h2 class="maintitle">Info Center</h2>' in home_g)
+check('topic page has an h2 reply section', '<h2 class="maintitle">Post a reply</h2>' in topic_html)
+check('no old standalone Board Index title bar', '<div class="maintitle">' not in home_g and '>Board Index</h' not in home_g)
+check('search field has an associated label',
+      re.search(r'<label class="sr-only" for="search-q">[^<]+</label>\s*<input id="search-q" name="q"', pages['search']) is not None
+      and 'placeholder="Two or more characters' in pages['search'])
+check('forum rows use sprite icons for state', '<use href="#i-folder' in home_g)
+check('topic rows use sprite icons and keep their state text', '<use href="#i-' in forum_html and 'class="topic-icon"' in forum_html)
+for name in ('board index', 'forum', 'topic', 'AdminCP dashboard'):
+    bad_ = [e_ for e_ in CHROME_EMOJI if e_ in pages[name]]
+    check('%s has no chrome emoji' % name, not bad_, ' '.join(bad_))
+check('dashboard cards draw sprite icons', pages['AdminCP dashboard'].count('<use href="#i-') >= 6)
+check('reactions keep their emoji', '👍' in topic_html or 'reaction' not in topic_html.lower())
+
+# Editor: grouped, human labels, existing raw input names, preview, warning.
+def theme_view(skin='classic', mode='light'):
+    return adm.open(base + '/admin/theme?skin=%s&mode=%s' % (skin, mode)).read().decode()
+
+tv = theme_view()
+for legend in ('Header', 'Surfaces', 'Text and links', 'Accent and chips', 'Bars and buttons', 'Inputs', 'Notices', 'Code'):
+    check('editor groups tokens under "%s"' % legend, '<legend>%s</legend>' % legend in tv)
+check('editor keeps every raw input name', all('name="tok[classic][light][%s]"' % t_ in tv for t_ in
+      ('bg', 'panel', 'sub-bg', 'btn-text', 'header-bg', 'accent', 'warn-text')))
+check('editor shows human labels', 'Header background' in tv and 'Text on accent' in tv)
+check('editor preview shows the shipped palette and no warning',
+      'class="tp"' in tv and '--header-bg:#1c2c4a' in tv and 'Low contrast' not in tv)
+
+post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'link': '#123456', 'header-bg': '#010203'}}}})
+tv = theme_view()
+check('a saved colour appears in the preview', '--link:#123456' in tv and '--header-bg:#010203' in tv and 'Low contrast' not in tv)
+check('an override of a newly added token is emitted',
+      re.search(r':root \{[^}]*--header-bg:#010203;', op.open(base + '/').read().decode()) is not None)
+
+out_, code_ = post_theme(adm, {'skin': 'classic', 'mode': 'light', 'tok': {'classic': {'light': {'text': '#f0f0f0'}}}})
+tv = theme_view()
+check('failing pair still saves', '--text:#f0f0f0' in op.open(base + '/').read().decode())
+check('failing pair shows a non-blocking warning naming it',
+      'Low contrast' in tv and 'Text on panel' in tv and 'saving is not blocked' in tv)
+
+adm.open(urllib.request.Request(base + '/admin/theme/reset/classic', data=urllib.parse.urlencode({'csrf': csrf_of(tv)}).encode()))
+tv = theme_view()
+check('reset restores the shipped palette and clears the warning',
+      'Low contrast' not in tv and '--text:#1e2430' in tv and '--link:#123456' not in tv and '--header-bg:#1c2c4a' in tv)
+check('after reset no override block remains', '--link:#123456' not in op.open(base + '/').read().decode())
+
 # Manual viewport checklist (no layout engine here — a human confirms pixels):
 note('manual viewport checklist (360/480/760 CSS px, light + dark):')
 note('  1. no horizontal scrollbar on index, forum, topic, profile, search, pm')
 note('  2. topic title wraps on its own full-width line, no truncation')
 note('  3. one meta line under each title: author, replies, views, last post')
 note('  4. Pinned/Locked read as text badges; postbit is one column')
+note('  7. post text <= ~80 chars/line at 880px; category band is the only body gradient; icons align at 360px')
 note('  5. reply + PM composers fit; emoji panel in flow; submit reachable')
-note('  6. pagination targets thumb-sized at 480; desktop 1000px layout unchanged')
+note('  6. pagination targets thumb-sized at 480; desktop 880px layout')
 
 finish()

@@ -319,6 +319,22 @@ try:
     check('wizard: board step prefills the detected origin over https',
           'value="https://wizard.example.test/"' in page, page[:160])
     code, page, _ = req(op3, FRESH, '/install.php?step=board')
+    # Skin previews (spec #125): three cards, light and dark halves, built from
+    # the stylesheet's shipped palettes by the same renderer as the AdminCP.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from hygienecheck import token_maps, SKIN_SELECTORS, CHROME_EMOJI
+    shipped = token_maps(open(os.path.join(ROOT, 'public', 'assets', 'style-retro.css'), encoding='utf-8').read())
+    cards = page[page.find('class="swatches"'):page.find('Default theme')]
+    check('wizard: board step shows three skin cards with a light and a dark half',
+          cards.count('class="tp-card"') == 3 and cards.count('class="tp"') == 6, '%d cards, %d strips' % (cards.count('class="tp-card"'), cards.count('class="tp"')))
+    missing = [(sk, i) for sk, sels in SKIN_SELECTORS.items() for i in (0, 1)
+               if not all('--%s:%s;' % (t, shipped[sels[i]][t]) in cards for t in ('header-bg', 'cat', 'panel', 'link'))]
+    check('wizard: previews carry the shipped hex values for every skin and mode', not missing, str(missing))
+    check('wizard: the old hand-drawn swatch values are gone',
+          not any(v in page for v in ('#5b8fd0', '#3a3f4d', '#23262e', '#1c1e24', 'dark chrome')), '')
+    check('wizard: skin copy is honest (midnight is navy bars, white body)',
+          'Navy bars, white body' in cards and 'Blue bars, light body' in cards and 'Grey bars, light body' in cards, cards[:80])
+    check('wizard: previews contain no chrome emoji', not [e for e in CHROME_EMOJI if e in page], '')
     m = re.search(r'name="board_url" value="([^"]*)"', page)
     check('wizard: board step leaves Board URL empty for an IP/localhost host',
           m is not None and m.group(1) == '', m.group(1) if m else page[:160])

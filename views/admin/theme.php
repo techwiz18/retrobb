@@ -1,5 +1,5 @@
 <?php /** @var array $doc */ /** @var array $labels */ /** @var string $tagline */ /** @var string $logo */ ?>
-<div class="maintitle">AdminCP — Theme</div>
+<h1 class="maintitle">AdminCP — Theme</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'theme']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Theme saved.</div><?php endif; ?>
 <?php if (isset($_GET['reset'])): ?><div class="flash-ok">Reset — shipped values are back.</div><?php endif; ?>
@@ -27,11 +27,21 @@ $logoUrl = board_logo_url();
 <?php foreach ($skins as $sk): ?>
 <label style="display:inline-block;margin:0 12px 8px 0"><?= e(\RetroBB\Core\Theme::SHIPPED_LABELS[$sk]) ?><br><input name="label[<?= e($sk) ?>]" value="<?= e($labels[$sk]) ?>" maxlength="24" style="width:160px"></label>
 <?php endforeach; ?>
-<br>
-<?php foreach (\RetroBB\Core\Theme::TOKENS as $tok): ?>
+<?php $effective = \RetroBB\Core\Theme::effectivePalette($skin, $mode); $shipped = \RetroBB\Core\Theme::shippedPalette($skin, $mode); ?>
+<?php if (($low = \RetroBB\Core\Theme::lowContrast($effective)) !== []): ?>
+<div class="flash-warn" role="status"><b>Low contrast.</b> These pairs are below 4.5:1 and may be hard to read (saving is not blocked):
+<ul><?php foreach ($low as [$pairLabel, $ratio]): ?><li><?= e($pairLabel) ?> — <?= e(number_format($ratio, 2)) ?>:1</li><?php endforeach; ?></ul></div>
+<?php endif; ?>
+<p><b>Preview</b> — <?= e($labels[$skin]) ?>, <?= e($mode) ?> set, with the colours currently saved:</p>
+<?= \RetroBB\Core\Theme::previewStrip($effective, $labels[$skin] . ' ' . $mode) ?>
+<?php foreach (\RetroBB\Core\Theme::GROUPS as $groupName => $groupToks): ?>
+<fieldset class="token-group"><legend><?= e($groupName) ?></legend>
+<?php foreach ($groupToks as $tok => $tokLabel): ?>
 <?php $val = (string) ($cur[$tok] ?? ''); $fid = 'in-' . $skin . '-' . $mode . '-' . $tok; ?>
-<label style="display:inline-block;margin:0 10px 8px 0"><?= e($tok) ?><br><input type="color" aria-hidden="true" tabindex="-1" value="<?= e($val !== '' && \RetroBB\Core\Theme::isColour($val) ? $val : '#000000') ?>" oninput="document.getElementById('<?= e($fid) ?>').value=this.value" style="width:28px;height:20px;padding:0;vertical-align:-3px">
-<input id="<?= e($fid) ?>" name="tok[<?= e($skin) ?>][<?= e($mode) ?>][<?= e($tok) ?>]" value="<?= e($val) ?>" placeholder="shipped" size="9" style="width:80px"></label>
+<label for="<?= e($fid) ?>" title="<?= e($tok) ?>" style="display:inline-block;margin:0 10px 8px 0"><?= e($tokLabel) ?><br><input type="color" aria-hidden="true" tabindex="-1" value="<?= e($val !== '' && \RetroBB\Core\Theme::isColour($val) ? $val : '#000000') ?>" oninput="document.getElementById('<?= e($fid) ?>').value=this.value" style="width:28px;height:20px;padding:0;vertical-align:-3px">
+<input id="<?= e($fid) ?>" name="tok[<?= e($skin) ?>][<?= e($mode) ?>][<?= e($tok) ?>]" value="<?= e($val) ?>" placeholder="<?= e($shipped[$tok] ?? 'shipped') ?>" size="9" style="width:80px"></label>
+<?php endforeach; ?>
+</fieldset>
 <?php endforeach; ?>
 <br><br>
 <label>Tagline<br><input name="board_tagline" value="<?= e($tagline) ?>" maxlength="200" style="width:100%"></label><br><br>

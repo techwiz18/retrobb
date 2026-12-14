@@ -1,5 +1,5 @@
 <?php /** @var array $settings */ ?>
-<div class="maintitle">AdminCP — Features</div>
+<h1 class="maintitle">AdminCP — Features</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'features']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Features saved.</div><?php endif; ?>
 <?php if (isset($_GET['fixed-theme'])): ?><div class="flash-error">Default theme wasn't one members may pick, so it was set to an allowed mode instead.</div><?php endif; ?>

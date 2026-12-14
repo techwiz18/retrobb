@@ -2,7 +2,7 @@
 <?php foreach ($forums as $f): ?>
 <?php $hasNew = !empty($unreadForums[(int) $f['id']]); ?>
 <div class="forum-row<?= ($f['depth'] ?? 1) > 1 ? ' forum-child' : '' ?>">
-  <div class="forum-icon" title="<?= $hasNew ? 'New posts' : 'No new posts' ?>"><?= $hasNew ? '🆕' : '📁' ?></div>
+  <div class="forum-icon"><?= icon($hasNew ? 'folder-new' : 'folder', $hasNew ? 'New posts' : 'No new posts') ?></div>
   <div class="forum-main">
     <a class="forum-name" href="<?= e(\RetroBB\Core\Slug::forumUrl($f)) ?>"><?= e($f['name']) ?></a>
     <div class="forum-desc"><?= e($f['description']) ?></div>

@@ -1,5 +1,5 @@
 <?php /** @var bool $resume */ ?>
-<div class="maintitle">AdminCP — Maintenance</div>
+<h1 class="maintitle">AdminCP — Maintenance</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'maintenance']); ?>
 <?php if (isset($_GET['migrated'])): ?><div class="flash-ok">Database updates ran clean.</div><?php endif; ?>
 <div class="admin-grid">

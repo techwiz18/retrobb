@@ -1,5 +1,5 @@
 <?php /** @var array $plugins */ ?>
-<div class="maintitle">AdminCP — Plugins</div>
+<h1 class="maintitle">AdminCP — Plugins</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'plugins']); ?>
 <p class="muted">Drop-in extensions from <code>plugins/</code>. Code runs as the site owner — only enable what you trust. New folders start off; changes take effect on the next page load.</p>
 <div class="recent-list">

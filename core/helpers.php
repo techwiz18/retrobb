@@ -541,7 +541,7 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $initial = mb_strtoupper(mb_substr($name, 0, 1));
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
-    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,55%)">' . e($initial) . '</span>';
+    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,38%)">' . e($initial) . '</span>';
 }
 
 /**
@@ -577,4 +577,36 @@ function username_html(array $user, bool $link = true): string
         ? '<a href="' . e(\RetroBB\Core\Slug::memberUrl(['id' => $id, 'username' => $name])) . '">' . e($name) . '</a>'
         : e($name);
     return \RetroBB\Core\Hooks::apply_filters('post_username_html', $html, $user);
+}
+
+/**
+ * The board's inline icon sprite (issue #129): six hand-drawn symbols, one
+ * copy per page. Folder uses the accent token; every other symbol draws in
+ * currentColor so it follows the surrounding text colour in each skin/mode.
+ * Hidden from assistive technology; each use carries its own name.
+ */
+function icon_sprite(): string
+{
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">'
+        . '<symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 3.5h4.6l1.5 1.6h6.9v7.4a1 1 0 0 1-1 1H2.5a1 1 0 0 1-1-1z" fill="var(--accent)" stroke="var(--border)" stroke-width="1"/></symbol>'
+        . '<symbol id="i-folder-new" viewBox="0 0 16 16"><path d="M1.5 3.5h4.6l1.5 1.6h6.9v7.4a1 1 0 0 1-1 1H2.5a1 1 0 0 1-1-1z" fill="var(--accent)" stroke="var(--border)" stroke-width="1"/><circle cx="12.5" cy="4" r="3" fill="var(--link)" stroke="var(--panel)" stroke-width="1"/></symbol>'
+        . '<symbol id="i-topic" viewBox="0 0 16 16"><path d="M2 2.5h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H8l-3.5 3v-3H2a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>'
+        . '<symbol id="i-hot" viewBox="0 0 16 16"><path d="M8.5 1.2c.4 2.3-1.1 3.3-2.3 4.8C5 7.500 4.300 8.700 4.300 10.200A3.700 3.700 0 0 0 8 13.900a3.700 3.700 0 0 0 3.700-3.700c0-1.200-.5-2.100-1-2.800-.2.900-.7 1.400-1.300 1.600.5-2.700.3-5.800-.9-7.800z" fill="currentColor"/></symbol>'
+        . '<symbol id="i-lock" viewBox="0 0 16 16"><path d="M4.500 7V5a3.500 3.500 0 0 1 7 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="7" width="10" height="7" rx="1.200" fill="currentColor"/></symbol>'
+        . '<symbol id="i-pin" viewBox="0 0 16 16"><path d="M10.500 1.500l4 4-1.300.7-1.800 1.800.2 2.700-1.300 1.300-2.600-2.600-4.500 4.500-.8-.8 4.500-4.500L4.600 6.100 5.900 4.800l2.700.2 1.800-1.800z" fill="currentColor"/></symbol>'
+        . '</svg>';
+}
+
+/**
+ * One sprite icon. $name is folder, folder-new, topic, hot, lock or pin.
+ * With a $label the svg is named for assistive technology (and gets a
+ * tooltip); without one it is decoration beside visible text.
+ */
+function icon(string $name, string $label = ''): string
+{
+    $attrs = $label === ''
+        ? 'aria-hidden="true" focusable="false"'
+        : 'role="img" aria-label="' . e($label) . '"';
+    return '<svg class="icon icon-' . e($name) . '" width="16" height="16" viewBox="0 0 16 16" ' . $attrs . '>'
+        . ($label === '' ? '' : '<title>' . e($label) . '</title>') . '<use href="#i-' . e($name) . '"/></svg>';
 }

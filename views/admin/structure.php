@@ -1,5 +1,5 @@
 <?php /** @var array $cats */ /** @var array $parents */ ?>
-<div class="maintitle">AdminCP — Structure</div>
+<h1 class="maintitle">AdminCP — Structure</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'structure']); ?>
 <div class="admin-grid">
 <div>

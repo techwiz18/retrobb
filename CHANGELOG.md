@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 ### Changed
+- Design integrity pass (spec #125). Every chrome colour now comes from a theme
+  token: thirteen tokens (`header-bg`, `header-text`, `accent`, `accent-text`,
+  `strong-text`, `code-*`, `success-*`, `danger-*`, `warn-*`) join the existing
+  22, every skin's dark map defines all 35, and the toolbar, locked notice,
+  flash messages, group badges, code block and avatars follow the skin and mode.
+  The masthead is a solid header surface, the category band is the only body
+  gradient, page titles are real `h1`/`h2` headings (the empty "Board Index" bar
+  is gone), body text is 15px on an 880px panel, and AdminCP/ModCP in the user
+  box are neutral buttons. Pinned, locked and new flags show on desktop too.
+  Boards get a skip link, a labelled search field, a visible focus ring,
+  thumb-sized appearance controls and readable avatar initials (white on
+  45%/38% HSL). Emoji chrome icons are replaced by one inline SVG sprite. The
+  AdminCP theme editor groups tokens with human labels, shows a preview of the
+  palette and warns (without blocking a save) when a pair is below 4.5:1, and
+  the installer previews the real shipped palettes, light and dark. No schema,
+  setting, route or class-name change; saved overrides stay valid.
 - Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
   owns the empty-404 refusal of a direct web request, so a new `bin/` script
   cannot forget it and no script carries its own SAPI check or require list.
@@ -28,6 +44,12 @@
   out-of-range `?page=` request redirects 302 to the last page, and the
   members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
 ### Internal
+- `Theme::TOKENS` grew to 35 names; the new `Theme::GROUPS`, `Theme::PAIRS`,
+  `Theme::shippedPalette()`, `effectivePalette()`, `contrast()`,
+  `lowContrast()` and `previewStrip()` back the editor and installer, and
+  `icon()` / `icon_sprite()` are the view helpers for the SVG sprite.
+  `hygienecheck` enforces the design contract (colour literals, token drift,
+  dark maps, contrast floor, chrome emoji).
 - Avatar uploads now cross a shared image module (`core/ImageStore.php`,
   `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
   type allowlist, generated names, move-or-resize and deletion live in one

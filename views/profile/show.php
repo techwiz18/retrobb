@@ -3,7 +3,7 @@
 <div class="profile-card">
   <?= avatar_html($profile, true) ?>
   <div class="profile-id">
-    <div class="profile-name"><?= username_html($profile, false) ?></div>
+    <h1 class="profile-name"><?= username_html($profile, false) ?></h1>
     <div><span class="group group-<?= e($profile['user_group']) ?>"><?= e($profile['user_group']) ?></span>
     <?php $me2 = \RetroBB\Core\Auth::user(); ?>
     <?php if ($me2 && (int) $me2['id'] === (int) $profile['id']): ?> <a class="smallbtn" href="<?= e(url('/settings/profile')) ?>">Edit profile</a><?php elseif ($me2 && feature('pms')): ?> <a class="smallbtn" href="<?= e(url('/pm/new?to=' . urlencode($profile['username']))) ?>">Message</a><?php endif; ?></div>
@@ -18,7 +18,7 @@
   </div>
 </div>
 <?php \RetroBB\Core\Hooks::render_template_hook('profile_after', ['profile' => $profile]); ?>
-<div class="maintitle">Recent posts by <?= username_html($profile, false) ?></div>
+<h2 class="maintitle">Recent posts by <?= username_html($profile, false) ?></h2>
 <div class="recent-list">
 <?php foreach ($recent as $r): ?>
   <div class="recent-row">
@@ -29,7 +29,7 @@
 <?php if (!$recent): ?><div class="empty">No posts yet.</div><?php endif; ?>
 </div>
 <?php if (!empty($warnings)): ?>
-<div class="maintitle">Warnings (<?= count($warnings) ?>)</div>
+<h2 class="maintitle">Warnings (<?= count($warnings) ?>)</h2>
 <div class="recent-list">
 <?php foreach ($warnings as $w): ?>
   <div class="recent-row"><span><?= e($w['reason']) ?><?php if (!empty($w['topic_id']) && !empty($w['topic_slug'])): ?> — <a href="<?= e(\RetroBB\Core\Slug::topicUrl(['id' => (int) $w['topic_id'], 'slug' => $w['topic_slug']]) . (!empty($w['post_id']) ? '#p' . (int) $w['post_id'] : '')) ?>">view reported post</a><?php endif; ?><br><small class="muted">by <?= e($w['warned_by_name']) ?></small></span><span class="recent-date"><?= e(time_ago($w['created_at'])) ?></span></div>
@@ -37,10 +37,10 @@
 </div>
 <?php endif; ?>
 <?php if (!empty($activeBan)): ?>
-<div class="flash-error">⛔ Banned <?= $activeBan['expires_at'] ? 'until ' . e($activeBan['expires_at']) : 'permanently' ?> — <?= e($activeBan['reason']) ?></div>
+<div class="flash-error">Banned <?= $activeBan['expires_at'] ? 'until ' . e($activeBan['expires_at']) : 'permanently' ?> — <?= e($activeBan['reason']) ?></div>
 <?php endif; ?>
 <?php if (\RetroBB\Core\Auth::isMod() && \RetroBB\Core\Auth::user()['id'] !== (int) $profile['id'] && \RetroBB\Models\Moderation::canPunish((int) $profile['id'])): ?>
-<div class="maintitle">Moderate <?= username_html($profile, false) ?></div>
+<h2 class="maintitle">Moderate <?= username_html($profile, false) ?></h2>
 <div class="admin-grid">
 <form method="post" action="<?= e(url('/members/' . (int) $profile['id'] . '/warn')) ?>" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>
