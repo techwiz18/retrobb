@@ -1,0 +1,35 @@
+# Working a ticket (worker rules)
+
+Single source for these rules. A ticket brief should be the ticket pointer
+plus a link here; do not restate them there.
+
+1. **Create your worktree.** From the main checkout's repo root:
+   `sh scripts/ticket-worktree.sh <ticket-number> <slug> [base-branch]`.
+   It makes the sibling `<repo>-t<number>` on a new `ticket/<number>-<slug>`
+   branch from the base (the current integration branch if you are on one,
+   else `origin/main`), checks the remote is `techwiz18/retrobb`, and prints
+   the path. It refuses a dirty main checkout, or an existing path or branch.
+2. **Work only in that worktree.** `cd` there and run `pwd` before any edit.
+   Never edit, commit in or check out branches in the main checkout: it
+   often holds the operator's uncommitted work.
+3. **Read the ticket** (`gh issue view <n>`) and the rules in `AGENTS.md`
+   and `CODING_STANDARDS.md`.
+4. **Implement test-first**, committing to the ticket branch. Run
+   `git branch --show-current` immediately before each commit. End each commit
+   message with the attribution trailer your session gives you
+   (`Co-Authored-By: ...`).
+5. **Run one gate at a time:** `sh scripts/mysql-up.sh`, then
+   `sh scripts/gate.sh auto [suite...]`. Use `auto`; never hand-pick a
+   namespace, other worktrees share the pool.
+6. **Merge the base** into the ticket branch before finishing
+   (`git fetch origin && git merge <base>`), resolve conflicts, and re-run
+   the gate.
+7. **Do not push** and do not open a PR unless the brief says to. The
+   integrator merges the branch with `scripts/merge-ticket.sh`.
+8. **Tear down the test board** when finished: `sh scripts/testenv.sh --down`.
+   Leave the worktree in place for the integrator and leave `git status`
+   clean.
+
+**Done when:** the base is merged in, the gate is green, the test board is
+down, work is committed, and nothing is pushed. Report the branch name and tip
+SHA (`git rev-parse HEAD`).
