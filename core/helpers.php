@@ -552,7 +552,7 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $initial = mb_strtoupper(mb_substr($name, 0, 1));
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
-    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,55%)">' . e($initial) . '</span>';
+    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;background:hsl(' . $hue . ',45%,38%)">' . e($initial) . '</span>';
 }
 
 /**

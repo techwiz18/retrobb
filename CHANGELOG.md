@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 ### Changed
+- Board accessibility (issue #128, spec #125): a skip link is the first
+  focusable element and targets `main#main`; the search field has a visually
+  hidden label (placeholder kept); one global `:focus-visible` ring uses the
+  link token; the skin/theme controls are 24px tall (44px on phones); generated
+  avatar initials are now 45% saturation / 38% lightness with white text, at or
+  above 3:1 for every hue. No JavaScript added.
 - Board chrome draws its own icons: one inline SVG sprite (folder, folder-new, topic, hot, lock, pin) replaces the system emoji on forum and topic rows, the Info Center, locked and warning notices and the AdminCP/ModCP card labels. Folders use the accent token; the rest follow the text colour. State icons carry a hidden text label. Reaction emoji and the picker are unchanged (#129).
 - The theme token contract is complete (issue #126, spec #125): thirteen tokens
   (`header-bg`, `header-text`, `accent`, `accent-text`, `strong-text`,

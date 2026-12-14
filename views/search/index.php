@@ -2,7 +2,8 @@
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Search</div>
 <div class="maintitle">Search</div>
 <form method="get" action="<?= e(url('/search')) ?>" class="form">
-  <input name="q" value="<?= e($q) ?>" maxlength="100" style="width:70%" placeholder="Two or more characters…">
+  <label class="visually-hidden" for="search-q">Search topics</label>
+  <input id="search-q" name="q" value="<?= e($q) ?>" maxlength="100" style="width:70%" placeholder="Two or more characters…">
   <button class="btn" type="submit">Search</button>
 </form>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
