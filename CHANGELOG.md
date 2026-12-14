@@ -134,6 +134,7 @@
   pages with a 200, a matching zero badge, and no server error.
 
 ### Fixed
+- `scripts/testenv.sh` now rejects an unknown positional argument with a usage message and exit 2 instead of silently building the default board on :8081 (#138).
 - The alert bell badge now counts exactly the alerts the alerts page shows:
   both use one shared filter, so an alert with no topic (for example a
   warning) and an alert whose topic row is gone keep appearing and count, and
