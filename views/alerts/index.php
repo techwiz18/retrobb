@@ -1,6 +1,6 @@
 <?php /** @var array $items */ /** @var int $total */ /** @var \RetroBB\Core\Page $page */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; Alerts</div>
-<div class="maintitle">Alerts (<?= (int) $total ?>)</div>
+<h1 class="maintitle">Alerts (<?= (int) $total ?>)</h1>
 <?php if (!$items): ?>
 <p class="muted">No alerts yet. Mentions, replies and reactions will show up here.</p>
 <?php else: ?>

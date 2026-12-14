@@ -1,5 +1,5 @@
 <?php /** @var array $bans */ /** @var \RetroBB\Core\Page $page */ ?>
-<div class="maintitle">AdminCP — Bans</div>
+<h1 class="maintitle">AdminCP — Bans</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'bans']); ?>
 <div class="recent-list">
 <?php $nowTs = time(); ?>

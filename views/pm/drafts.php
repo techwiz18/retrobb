@@ -1,6 +1,6 @@
 <?php /** @var array $items */ /** @var array $tabs */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/pm')) ?>">Messages</a> &raquo; Drafts</div>
-<div class="maintitle">Drafts (<?= count($items) ?>)</div>
+<h1 class="maintitle">Drafts (<?= count($items) ?>)</h1>
 <?php \RetroBB\Core\View::partial('pm/_tabs', ['tabs' => $tabs, 'active' => 'drafts']); ?>
 <p><a class="btn" href="<?= e(url('/pm/draft/new')) ?>">New draft</a></p>
 <?php if (!$items): ?>

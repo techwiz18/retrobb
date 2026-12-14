@@ -1,6 +1,6 @@
 <?php /** @var string|null $error */ /** @var string $next */ /** @var array|null $passkeyOptions */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/settings/security')) ?>">Security</a> &raquo; Confirm</div>
-<div class="maintitle">Confirm it's you</div>
+<h1 class="maintitle">Confirm it's you</h1>
 <p class="muted">This change needs a fresh proof of your second factor.</p>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if (!empty($passkeyOptions)): ?>

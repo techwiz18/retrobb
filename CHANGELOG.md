@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 ### Changed
+- Board chrome hierarchy (issue #127, spec #125): the masthead is a solid
+  `header-bg` surface with header-text tagline; the category band
+  (`title-a` to `cat`) is the only gradient bar. Each page now has one `h1`
+  and `h2` sections (page titles are plain headings with a rule, the empty
+  "Board Index" bar is gone; the board index heading is "Forums"). Type is
+  15px on a 1.55 line height on the 11/12/13/15/16/18px scale and the panel
+  is 880px wide. AdminCP/ModCP in the user box are neutral small buttons;
+  New/Pinned/Locked text badges render at every width. Class names and
+  breakpoints are unchanged.
+
 - Board accessibility (issue #128, spec #125): a skip link is the first
   focusable element and targets `main#main`; the search field has a visually
   hidden label (placeholder kept); one global `:focus-visible` ring uses the

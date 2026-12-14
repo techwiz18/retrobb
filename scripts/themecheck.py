@@ -335,7 +335,8 @@ check('title cell joins the row flow on phones', 'display:contents' in m760)
 check('stat cells share one meta line', '.topic-row > .c, .topic-row > .r { display:inline' in m760)
 check('meta line order replies/views/last',
       m760.index('Replies: ') < m760.index('Views: ') < m760.index('Last: '))
-check('pinned/locked badges survive the hidden icon cell', '.topic-flag { display:inline' in m760)
+check('pinned/locked/new flags are never hidden (#127)',
+      re.search(r'\.topic-flag \{[^}]*display:none', css) is None)
 check('recent rows wrap and drop the date below', '.recent-row { flex-wrap:wrap' in m760)
 check('post header/footer action rows wrap on phones',
       '.posthead, .postfoot { flex-wrap:wrap' in m760 and '.postactions { flex-wrap:wrap' in m760)
@@ -353,7 +354,8 @@ check('emoji panel joins the flow on small phones', '.emoji-panel { position:sta
 # regression guards: a mobile edit cannot silently restyle desktop or dark mode
 check('desktop topic grid untouched above the breakpoint',
       '.topic-row { grid-template-columns:36px 1fr 70px 70px 160px' in css)
-check('1000px page cap untouched', 'max-width:1000px' in css)
+check('board panel is 880px so posts measure under 80 characters (#127)',
+      re.search(r'\.page-wrap \{[^}]*max-width:880px', css) is not None)
 check('dark theme blocks intact', 'body.theme-dark {' in css
       and '@media (prefers-color-scheme: dark)' in css
       and 'body.skin-midnight.theme-dark {' in css)
@@ -389,7 +391,7 @@ if fm:
         fpage = op.open(base + '/forum/%s.f%s' % (fm.group(1), fm.group(2))).read().decode()
         check('unpin restores the row', 'topic-flag">Pinned</span>' not in fpage)
         # search results use the shared recent-row pattern
-        title_m = re.search(r'<div class="maintitle">([^<]+)</div>', tpage)
+        title_m = re.search(r'<h1 class="maintitle">([^<]+)</h1>', tpage)
         words = [w for w in re.findall(r'[A-Za-z0-9]{3,}', title_m.group(1))] if title_m else []
         sm = None
         for w in words[:3]:
@@ -532,6 +534,89 @@ check('new token still rejects non-hex', '--warn-bg:url' not in home and '--warn
 post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
 check('new token override cleared by reset-all',
       '--warn-bg:' not in op.open(base + '/').read().decode())
+
+
+# ---- Board chrome hierarchy (#127) ----------------------------------------
+def tags(html, name):
+    return re.findall(r'<%s\b[^>]*>(.*?)</%s>' % (name, name), html, re.S)
+
+def lum(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+def ratio(a, b):
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+def decls(block):
+    return dict(re.findall(r'(--[a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b', block))
+
+def rule_body(sel_re):
+    m = re.search(r'(?:^|\n|\})\s*' + sel_re + r'\s*\{([^}]*)\}', css)
+    return m.group(1) if m else ''
+
+forum_href = re.search(r'href="[^"]*/forum/([a-z0-9\-]+)\.f(\d+)"', home)
+pages = {'/': None, '/members': None, '/search': None, '/admin': None}
+if forum_href:
+    pages['/forum/%s.f%s' % forum_href.groups()] = None
+for path in list(pages):
+    pages[path] = adm.open(base + path).read().decode()
+    h = pages[path]
+    check('%s renders exactly one h1' % path, len(tags(h, 'h1')) == 1, len(tags(h, 'h1')))
+    check('%s has no div-based page title or category bar' % path,
+          '<div class="maintitle"' not in h and '<div class="cat-row"' not in h)
+ahome = pages['/']
+check('home has h2 category bands and no empty Board Index bar',
+      len(tags(ahome, 'h2')) >= 2 and 'Board Index</h1>' not in ahome and 'Board Index</div>' not in ahome)
+check('admin dashboard names its page in the h1', 'Dashboard' in ''.join(tags(pages['/admin'], 'h1')))
+if forum_href:
+    fp = pages['/forum/%s.f%s' % forum_href.groups()]
+    tm2 = re.search(r'href="([^"]*/topic/[a-z0-9\-]+\.t\d+)"', fp)
+    if tm2:
+        tp = adm.open(tm2.group(1) if tm2.group(1).startswith('http') else base + tm2.group(1)).read().decode()
+        check('topic renders one h1 (the title) and h2 for the reply form',
+              len(tags(tp, 'h1')) == 1 and any('Post a reply' in t for t in tags(tp, 'h2')))
+
+topbar = rule_body(r'\.topbar')
+check('masthead is a solid header-bg surface',
+      'linear-gradient' not in topbar and re.search(r'background(-color)?:var\(--header-bg\)', topbar) is not None, topbar[:120])
+check('tagline uses header text at meta size, no hardcoded blue or fade',
+      '#' not in rule_body(r'\.tagline') and 'opacity' not in rule_body(r'\.tagline'))
+sels = ' '.join(s.strip() for s in re.findall(r'([^{}]+)\{[^}]*linear-gradient[^}]*\}', css))
+check('page titles, masthead, heads and admin tabs are no longer gradients',
+      not any(k in sels for k in ('.maintitle', '.topbar', '.topic-head', '.posthead', '.adminnav')), sels)
+cat = rule_body(r'\.cat-row')
+check('category band runs title-a to cat', 'linear-gradient(180deg, var(--title-a), var(--cat))' in cat, cat[:80])
+check('page title is plain with a bottom rule',
+      'border-bottom' in rule_body(r'\.maintitle') and 'linear-gradient' not in rule_body(r'\.maintitle'))
+
+# contrast of the chrome pairs, every skin and mode, from the stylesheet itself
+blocks = {}
+for m in re.finditer(r'^(:root|body\.[a-z.\-]+) \{([^}]*)\}', css, re.M):
+    blocks[m.group(1)] = decls(m.group(2))
+for skin in ('classic', 'midnight', 'silver'):
+    for mode in ('light', 'dark'):
+        pal = dict(blocks[':root'])
+        pal.update(blocks.get('body.skin-' + skin, {}))
+        if mode == 'dark':
+            pal.update(blocks['body.theme-dark'])
+            pal.update(blocks.get('body.skin-%s.theme-dark' % skin, {}))
+        for name, fg, bg in (('masthead', '--header-text', '--header-bg'),
+                             ('category top', '--strong-text', '--title-a'),
+                             ('category bottom', '--strong-text', '--cat')):
+            r = ratio(pal[fg], pal[bg])
+            check('%s/%s %s meets 4.5:1' % (skin, mode, name), r >= 4.5, '%.2f' % r)
+
+# type scale
+sizes = set(re.findall(r'font-size:\s*(\d+(?:\.\d+)?)px', css))
+check('type scale has no size below 11px', all(float(x) >= 11 for x in sizes), sorted(sizes))
+check('chrome sizes come from 11/12/13/15/16/18 (plus avatar and stat display sizes)',
+      sizes <= {'11', '12', '13', '15', '16', '18', '20', '24', '28', '38'}, sorted(sizes))
+check('body is 15px on a 1.55 line height', re.search(r'body \{[^}]*font:15px/1\.55', css) is not None)
+check('AdminCP link in the userbox is a neutral small button, not an accent pill',
+      re.search(r'class="smallbtn"[^>]*>AdminCP', ahome) is not None
+      and re.search(r'class="pill"[^>]*>AdminCP', ahome) is None)
 
 # --- Board accessibility semantics (issue #128, spec #125) -------------------
 def first_focusable(html):

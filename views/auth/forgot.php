@@ -1,5 +1,5 @@
 <?php /** @var bool $sent */ /** @var bool|null $badlink */ ?>
-<div class="maintitle">Forgot password</div>
+<h1 class="maintitle">Forgot password</h1>
 <?php if (!empty($badlink)): ?><div class="flash-error">That reset link is invalid or expired — request a fresh one below.</div><?php endif; ?>
 <?php if ($sent): ?>
 <div class="flash-ok">If an account matches, mail with a one-hour reset link is on its way. Nothing arrived? Check spam, or ask the board admin.</div>

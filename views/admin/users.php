@@ -1,5 +1,5 @@
 <?php /** @var array $users */ ?>
-<div class="maintitle">AdminCP — Users (latest 50)</div>
+<h1 class="maintitle">AdminCP — Users (latest 50)</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'users']); ?>
 <?php $me = \RetroBB\Core\Auth::user(); $iAmSuper = \RetroBB\Core\Auth::isSuper(); ?>
 <div class="recent-list">

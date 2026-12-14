@@ -1,11 +1,11 @@
 <?php /** @var array $cats */ /** @var array $parents */ ?>
-<div class="maintitle">AdminCP — Structure</div>
+<h1 class="maintitle">AdminCP — Structure</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'structure']); ?>
 <div class="admin-grid">
 <div>
-<div class="cat-row">Add category</div>
+<h2 class="cat-row">Add category</h2>
 <form method="post" action="<?= e(url('/admin/add-category')) ?>" class="form"><?= \RetroBB\Core\Csrf::field() ?><input name="title" placeholder="Category title" required> <button class="btn" type="submit">Add</button></form>
-<div class="cat-row">Add forum</div>
+<h2 class="cat-row">Add forum</h2>
 <form method="post" action="<?= e(url('/admin/add-forum')) ?>" class="form"><?= \RetroBB\Core\Csrf::field() ?>
 <select name="category_id"><?php foreach ($cats as $c): ?><option value="<?= (int) $c['id'] ?>"><?= e($c['title']) ?></option><?php endforeach; ?></select>
 <select name="parent_id"><option value="0">— Top level —</option><?php foreach ($parents as $p): ?><option value="<?= (int) $p['id'] ?>"><?= e(str_repeat('— ', max(0, (int) $p['depth'] - 1)) . $p['name']) ?></option><?php endforeach; ?></select>
@@ -14,7 +14,7 @@
 <button class="btn" type="submit">Add forum</button></form>
 </div>
 <div>
-<div class="cat-row">Order (↑↓ to reorder)</div>
+<h2 class="cat-row">Order (↑↓ to reorder)</h2>
 <?php foreach ($cats as $c): ?>
 <div class="struct-cat">
   <form method="post" action="<?= e(url('/admin/category/' . (int) $c['id'] . '/move/up')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn" title="Move up">↑</button></form>
