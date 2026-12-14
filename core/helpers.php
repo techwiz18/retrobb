@@ -552,8 +552,10 @@ function avatar_html(array $user, bool|string $size = 'post'): string
     $initial = mb_strtoupper(mb_substr($name, 0, 1));
     $lg = $size === 'profile' ? ' avatar-lg' : '';
     // design-exempt(avatar-hue): the one computed colour; the hygiene guard proves its worst hue (3:1).
+    // The glyph size lives in CSS (.avatar-ch, 46% of the box's short side) so it follows the
+    // rendered box; an inline px size survived the phone breakpoint and overflowed it (#142).
     $box = 'width:' . $w . 'px;aspect-ratio:' . $w . '/' . $h;
-    return '<span class="avatar' . $lg . '" style="' . $box . ';font-size:' . (int) round(min($w, $h) * 0.46) . 'px;color:#fff;background:hsl(' . $hue . ',45%,38%)">' . e($initial) . '</span>';
+    return '<span class="avatar' . $lg . '" style="' . $box . ';color:#fff;background:hsl(' . $hue . ',45%,38%)"><span class="avatar-ch">' . e($initial) . '</span></span>';
 }
 
 /**
