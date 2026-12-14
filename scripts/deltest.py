@@ -255,6 +255,18 @@ def run():
     check('staff can purge the topic it hid',
           ('/topic/%d/purge' % gtid) in get(admin, '/topic/x.t%d' % gtid)[2])
 
+    # A locked topic freezes member deletes: the page button and the endpoint
+    # share one policy, so both must refuse (#162).
+    ltid = new_topic(member, 'deltest locked ' + STAMP, 'opening ' + STAMP)
+    lpid = reply(member, ltid, 'deltest locked reply ' + STAMP)
+    del_form = '/post/%d/delete' % lpid
+    check('delete button shows in an unlocked topic', del_form in get(member, '/topic/x.t%d' % ltid)[2])
+    sql("UPDATE topics SET locked=1 WHERE id=%d" % ltid)
+    check('delete button hidden in a locked topic', del_form not in get(member, '/topic/x.t%d' % ltid)[2])
+    check('member delete endpoint refused in a locked topic', forbidden(member, del_form, ltid))
+    check('the locked topic reply survives', post_flags(lpid)[0] == 0, post_flags(lpid))
+    check('staff can still delete in a locked topic', del_form in get(mod, '/topic/x.t%d' % ltid)[2])
+
 
 try:
     note('deltest stamp %s' % STAMP)
