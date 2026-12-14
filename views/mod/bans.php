@@ -16,7 +16,7 @@ if (!empty($b['expires_at']) && !empty($b['created_at'])) {
 }
 ?>
 <div class="recent-row" style="align-items:flex-start"><span><b><?= username_html($b, false) ?></b>
-<?php if ($active): ?><b style="color:#a00">[ACTIVE]</b>
+<?php if ($active): ?><b class="status-bad">[ACTIVE]</b>
 <?php elseif ($expired): ?><span class="muted">[expired — <?= e($span) ?>]</span>
 <?php else: ?><span class="muted">[ended]</span><?php endif; ?><br>
 <small class="muted"><?= e($b['reason']) ?> · by <?= e($b['banned_by_name']) ?> · <?= $b['expires_at'] ? 'until ' . e($b['expires_at']) : 'permanent' ?></small></span>

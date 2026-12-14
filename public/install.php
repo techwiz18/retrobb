@@ -148,10 +148,10 @@ if ($needVerify && $verifiedAt <= time() - 900) {
         . '<h1>Confirm reinstall</h1>'
         . '<p>Re-running the installer can overwrite this board. Prove it is you: get an emailed code, then enter it with your password.</p>';
     foreach ($vErrors as $ve) {
-        echo '<p style="color:#a00">' . e($ve) . '</p>';
+        echo '<p class="status-bad">' . e($ve) . '</p>';
     }
     if ($vSent) {
-        echo '<p style="color:#060">Code sent — check your inbox.</p>';
+        echo '<p class="status-ok">Code sent — check your inbox.</p>';
     }
     echo '<form method="post" action="install.php?force=1">' . $csrf
         . '<input type="hidden" name="vform" value="send">'
@@ -191,7 +191,7 @@ foreach (($GLOBALS['_SESSION']['rb_install'] ?? []) as $k => $v) {
 function req_row(string $label, bool $ok, string $hint = ''): string
 {
     return '<div class="recent-row"><span>' . e($label) . '<br><small class="muted">' . e($hint) . '</small></span>'
-        . '<b style="color:' . ($ok ? '#080' : '#a00') . '">' . ($ok ? '✓' : '✗') . '</b></div>';
+        . '<b class="' . ($ok ? 'status-ok' : 'status-bad') . '">' . ($ok ? 'OK' : 'Missing') . '</b></div>';
 }
 
 function step_bar(string $current): string
@@ -606,7 +606,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
 <title>Install RetroBB</title>
 <link rel="stylesheet" href="<?= e(url('/assets/style-retro.css')) ?>">
 <style>
-.steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--title-b),var(--title-a));color:#fff;font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}.reqok{color:#080}.reqbad{color:#a00}
+.steps{display:flex;gap:6px;margin:12px 0}.step{flex:1;text-align:center;font-size:12px;padding:6px;border:1px solid var(--border);border-radius:3px;background:var(--bar-bg);color:var(--muted)}.step.on{background:linear-gradient(180deg,var(--title-b),var(--title-a));color:var(--strong-text);font-weight:bold}.step.done{background:var(--row2);color:var(--muted)}.installbox{max-width:640px;margin:0 auto}
 </style>
 </head><body class="skin-classic theme-auto">
 <div class="page-wrap"><div class="topbar"><div class="logo"><a href="<?= e(url('/')) ?>"><svg class="floppy" viewBox="0 0 32 32" aria-hidden="true" style="width:22px;height:22px;vertical-align:-4px"><rect x="3" y="4" width="26" height="25" rx="2" fill="#3A6EA5"/><rect x="9" y="4" width="14" height="9" fill="#c9d2e4"/><rect x="19" y="4" width="4" height="9" fill="#232c40"/><rect x="6" y="17" width="20" height="9" rx="1" fill="#f4f6fb"/><rect x="9" y="20" width="14" height="2" fill="#98a5b3"/></svg> RetroBB</a> <span class="tagline">installation</span></div></div>
@@ -635,7 +635,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
   <div class="maintitle">Before we begin…</div>
   <div class="recent-list">
     <?php foreach ($requirements as $r): ?>
-    <div class="recent-row"><span><?= e($r[0]) ?><?php if ($r[2]): ?> <small class="muted">(optional)</small><?php endif; ?><br><small class="muted"><?= e($r[3]) ?></small></span><b class="<?= $r[1] ? 'reqok' : 'reqbad' ?>"><?= $r[1] ? '✓' : '✗' ?></b></div>
+    <div class="recent-row"><span><?= e($r[0]) ?><?php if ($r[2]): ?> <small class="muted">(optional)</small><?php endif; ?><br><small class="muted"><?= e($r[3]) ?></small></span><b class="<?= $r[1] ? 'status-ok' : 'status-bad' ?>"><?= $r[1] ? 'OK' : 'Missing' ?></b></div>
     <?php endforeach; ?>
   </div>
   <br>

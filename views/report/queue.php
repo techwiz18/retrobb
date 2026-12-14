@@ -21,6 +21,6 @@
     </span>
   </div>
 <?php endforeach; ?>
-<?php if (!$reports): ?><div class="empty">Queue is clear. Touch grass. 🌿</div><?php endif; ?>
+<?php if (!$reports): ?><div class="empty">Queue is clear.</div><?php endif; ?>
 </div>
 <?php \RetroBB\Core\View::partial('partials/page-pager', ['page' => $page]); ?>
