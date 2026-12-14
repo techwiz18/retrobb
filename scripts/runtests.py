@@ -75,6 +75,7 @@ SUITES = [
     'mfatest',
     'qrcodcheck',
     'upgradetest',
+    'prunetest',
 ]
 
 
