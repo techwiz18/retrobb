@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+
+## [1.0.0-rc.1] - 2026-12-14
 ### Security
 - Re-audit fixes (audit R-1 to R-4): a remember-me cookie no longer signs in past a second factor, and enrolling or resetting a factor revokes every remembered browser; changing your email needs your current password and leaves the new address unverified until its link is used; verification mail is capped at three per account per hour; the sign-in MFA gate, remember-me resume and forum permissions fail closed when the database cannot answer (only a missing table reads as "nothing configured").
 ### Added
