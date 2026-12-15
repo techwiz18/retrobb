@@ -39,6 +39,8 @@ SUITES = [
     'smoke',
     'avatartest',
     'maintenancetest',
+    'schemagaptest',
+    'enginetest',
     'hygienecheck',
     'doccheck_selftest',
     'vulntest',
