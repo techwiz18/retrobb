@@ -11,6 +11,56 @@ require_once __DIR__ . '/Plugins.php';
  *  updates" all call this one method; none of them includes a CLI script. */
 final class Migrator
 {
+    /** Settings key holding the newest core migration this database has had. */
+    public const LEVEL_KEY = 'schema_level';
+
+    /** Newest core migration file shipped with these application files. */
+    public static function shippedLevel(): string
+    {
+        $files = glob(dirname(__DIR__) . '/migrations/*.sql') ?: [];
+        sort($files);
+        return $files ? basename((string) end($files)) : '';
+    }
+
+    /**
+     * InnoDB cannot reference a MyISAM table (errno 150). Hosts whose default
+     * engine is MyISAM created every early table that way, so before a
+     * migration declares a foreign key, convert the existing tables it points
+     * at. Only referenced parents move; the rest keep their engine.
+     */
+    private static function innodbParents(\PDO $pdo, string $sql): void
+    {
+        if (!preg_match_all('/REFERENCES\s+`?([A-Za-z0-9_]+)`?/i', $sql, $m)) {
+            return;
+        }
+        foreach (array_unique($m[1]) as $table) {
+            $st = $pdo->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+            $st->execute([$table]);
+            $engine = $st->fetchColumn();
+            if ($engine !== false && strcasecmp((string) $engine, 'InnoDB') !== 0) {
+                echo 'Converting ' . $table . ' from ' . $engine . " to InnoDB (needed for foreign keys)...\n";
+                $pdo->exec('ALTER TABLE `' . $table . '` ENGINE=InnoDB');
+            }
+        }
+    }
+
+    /**
+     * True when the files on disk carry a migration this database has not run
+     * (a file-only deploy). Boards from before the marker existed read as
+     * pending until the migrator runs once; that run is harmless.
+     */
+    public static function pending(): bool
+    {
+        try {
+            $st = Db::pdo()->prepare('SELECT `value` FROM settings WHERE `key`=?');
+            $st->execute([self::LEVEL_KEY]);
+            $have = (string) ($st->fetchColumn() ?: '');
+        } catch (\Throwable) {
+            return false;
+        }
+        return strcmp($have, self::shippedLevel()) < 0;
+    }
+
     /** Apply core and plugin migrations, seed setting defaults and normalize
      *  charsets. $seed also loads the demo seeder (CLI --seed only). */
     public static function run(bool $seed = false): void
@@ -41,6 +91,7 @@ final class Migrator
         $migrations = glob($root . '/migrations/*.sql');
         sort($migrations);
         foreach ($migrations as $file) {
+            self::innodbParents($pdo, (string) file_get_contents($file));
             echo 'Applying ' . basename($file) . "...\n";
             $applySqlFile($file);
         }
@@ -169,6 +220,9 @@ final class Migrator
         } catch (\Throwable $t) {
             echo 'Charset check skipped (' . $t->getMessage() . ")\n";
         }
+
+        $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
+            ->execute([self::LEVEL_KEY, self::shippedLevel()]);
 
         echo "Migrations done.\n";
 

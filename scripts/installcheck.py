@@ -168,6 +168,10 @@ try:
     raw = sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B', DB,
              '-e', "SELECT `key`, `value` FROM settings").stdout
     rows = dict(line.split('\t', 1) for line in raw.splitlines() if '\t' in line)
+    # schema_level is the migrator's own marker (newest migration applied), not
+    # a seeded setting; its value moves with every release, so check it apart.
+    newest = sorted(f for f in os.listdir(os.path.join(ROOT, 'migrations')) if f.endswith('.sql'))[-1]
+    check('migrator records the newest migration as schema_level', rows.pop('schema_level', None) == newest)
     check('fresh migrate seeds exactly the golden settings', rows == EXPECTED,
           str(sorted(set(rows.items()) ^ set(EXPECTED.items()))))
 

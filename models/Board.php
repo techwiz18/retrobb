@@ -187,7 +187,10 @@ class Board
             );
             $st->execute($params);
             return $st->fetchAll();
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            // An un-migrated schema (files deployed, "Database updates" not
+            // run) lands here; say so rather than showing a silently empty board.
+            error_log('RetroBB forum list failed (run Maintenance > Database updates?): ' . $t->getMessage());
             return [];
         }
     }
