@@ -255,23 +255,17 @@ def run():
     check('staff can purge the topic it hid',
           ('/topic/%d/purge' % gtid) in get(admin, '/topic/x.t%d' % gtid)[2])
 
-    # --- a locked topic refuses member deletes: buttons and endpoint (#162) -
+    # A locked topic freezes member deletes: the page button and the endpoint
+    # share one policy, so both must refuse (#162).
     ltid = new_topic(member, 'deltest locked ' + STAMP, 'opening ' + STAMP)
     lpid = reply(member, ltid, 'deltest locked reply ' + STAMP)
+    del_form = '/post/%d/delete' % lpid
+    check('delete button shows in an unlocked topic', del_form in get(member, '/topic/x.t%d' % ltid)[2])
     sql("UPDATE topics SET locked=1 WHERE id=%d" % ltid)
-    page = get(member, '/topic/x.t%d' % ltid)[2]
-    check('locked topic shows no delete button to its author',
-          ('/post/%d/delete' % lpid) not in page)
-    try:
-        post(member, '/post/%d/delete' % lpid, {'csrf': csrf(get(member, '/')[2])})
-        refused = False
-    except urllib.error.HTTPError as e:
-        refused = e.code == 403
-    check('locked topic: member delete endpoint refuses with 403', refused)
-    check('locked topic: the post is still visible', post_flags(lpid)[0] == 0, post_flags(lpid))
-    sql("UPDATE topics SET locked=0 WHERE id=%d" % ltid)
-    check('unlocked again shows the delete button',
-          ('/post/%d/delete' % lpid) in get(member, '/topic/x.t%d' % ltid)[2])
+    check('delete button hidden in a locked topic', del_form not in get(member, '/topic/x.t%d' % ltid)[2])
+    check('member delete endpoint refused in a locked topic', forbidden(member, del_form, ltid))
+    check('the locked topic reply survives', post_flags(lpid)[0] == 0, post_flags(lpid))
+    check('staff can still delete in a locked topic', del_form in get(mod, '/topic/x.t%d' % ltid)[2])
 
 
 try:
