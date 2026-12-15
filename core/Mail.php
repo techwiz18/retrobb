@@ -53,4 +53,10 @@ class Mail
     {
         return canonical_absolute_url('/reset-password?token=' . $token);
     }
+
+    /** '' when board_url is unset — callers must not send the activation mail. */
+    public static function verifyLink(string $token): string
+    {
+        return canonical_absolute_url('/verify-email?token=' . $token);
+    }
 }

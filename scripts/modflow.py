@@ -43,8 +43,9 @@ def post(op, formpage, path, fields):
     """Fetch formpage for a CSRF token, then POST path. Returns (body, code)."""
     html = op.open(base + formpage).read().decode()
     fields['csrf'] = csrf(html)
+    data = urllib.parse.urlencode(fields, doseq=True).encode()
     try:
-        r = op.open(urllib.request.Request(base + path, data=urllib.parse.urlencode(fields).encode()))
+        r = op.open(urllib.request.Request(base + path, data=data))
         return r.read().decode(), None
     except urllib.error.HTTPError as e:
         return e.read().decode(), e.code
@@ -409,6 +410,141 @@ aq = mod.open(base + '/admin/reports').read().decode()
 check('mod on the AdminCP queue gets ModCP nav', '/mod/bans' in aq)
 check('mod on the AdminCP queue sees no admin-only nav',
       '/admin/structure' not in aq and '/admin/settings' not in aq)
+
+# --- bulk moderation actions (issue #66) ---------------------------------
+# Staff get checkbox selection on the forum view; the confirm step lists the
+# chosen topics and the POST applies the whole batch in one transaction.
+forum_slug = sql('SELECT slug FROM forums WHERE id=2')
+forum_path = '/forum/%s.f2' % forum_slug
+cap = int(sql("SELECT `value` FROM settings WHERE `key`='topics_per_page'"))
+
+l1_url, l1_tid, _ = mk_topic(4, 'Bulk lock one ' + stamp, now)
+l2_url, l2_tid, _ = mk_topic(4, 'Bulk lock two ' + stamp, now)
+sql('UPDATE topics SET locked=1 WHERE id=%d' % l2_tid)
+
+fhtml = mod.open(base + forum_path).read().decode()
+check('staff see bulk selection on a forum page',
+      'data-bulk-all' in fhtml and 'name="topic_ids[]"' in fhtml and '/mod/topics/bulk' in fhtml)
+check('members see no bulk selection',
+      'data-bulk-all' not in a_html.open(base + forum_path).read().decode())
+
+confirm = '/mod/topics/bulk?action=lock&topic_ids[]=%d&topic_ids[]=%d' % (l1_tid, l2_tid)
+cm = mod.open(base + confirm).read().decode()
+check('bulk confirm step lists the selected topics',
+      'Bulk lock one ' + stamp in cm and 'Bulk lock two ' + stamp in cm)
+check('bulk confirm step is a CSRF-guarded form', 'name="csrf"' in cm and '/mod/topics/bulk' in cm)
+
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'lock', 'topic_ids[]': [l1_tid, l2_tid], 'return': forum_path})
+check('bulk lock accepted', code is None, code)
+check('bulk lock applies to every selected topic, mixed prior states included',
+      sql('SELECT locked FROM topics WHERE id=%d' % l1_tid) == '1'
+      and sql('SELECT locked FROM topics WHERE id=%d' % l2_tid) == '1')
+check('bulk lock logs the topic it changed',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='lock' AND target_id=%d AND actor_id=2" % l1_tid) == '1')
+check('bulk lock logs nothing for an already-locked topic',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='lock' AND target_id=%d" % l2_tid) == '0')
+check('bulk result reports every topic outcome',
+      ('Bulk lock one %s: locked' % stamp) in b and ('Bulk lock two %s: unchanged' % stamp) in b, b[:300])
+
+sql('UPDATE topics SET pinned=1 WHERE id=%d' % l1_tid)
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'unpin', 'topic_ids[]': [l1_tid, l2_tid], 'return': forum_path})
+check('bulk unpin clears the flag on every selected topic',
+      sql('SELECT pinned FROM topics WHERE id=%d' % l1_tid) == '0'
+      and sql('SELECT pinned FROM topics WHERE id=%d' % l2_tid) == '0')
+check('bulk unpin logged the pinned topic only',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='unpin' AND target_id IN (%d,%d) AND actor_id=2"
+          % (l1_tid, l2_tid)) == '1')
+
+x1_url, x1_tid, _ = mk_topic(4, 'Bulk delete one ' + stamp, now)
+x2_url, x2_tid, _ = mk_topic(4, 'Bulk delete two ' + stamp, now)
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'delete', 'topic_ids[]': [x1_tid, x2_tid], 'return': forum_path})
+check('bulk delete accepted', code is None, code)
+check('bulk delete hides every selected topic',
+      sql('SELECT deleted FROM topics WHERE id=%d' % x1_tid) == '1'
+      and sql('SELECT deleted FROM topics WHERE id=%d' % x2_tid) == '1')
+check('bulk delete keeps the rows (soft delete)',
+      sql('SELECT COUNT(*) FROM topics WHERE id IN (%d,%d)' % (x1_tid, x2_tid)) == '2')
+check('bulk delete logged each affected topic',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='delete' AND target_id IN (%d,%d) AND actor_id=2"
+          % (x1_tid, x2_tid)) == '2')
+
+dest = int(sql('SELECT id FROM forums WHERE id <> 2 ORDER BY id LIMIT 1'))
+mv1_url, mv1_tid, _ = mk_topic(4, 'Bulk move one ' + stamp, now)
+mv2_url, mv2_tid, _ = mk_topic(4, 'Bulk move two ' + stamp, now)
+mvconf = mod.open(base + '/mod/topics/bulk?action=move&topic_ids[]=%d&topic_ids[]=%d'
+                  % (mv1_tid, mv2_tid)).read().decode()
+check('bulk move offers a destination picker',
+      'name="forum_id"' in mvconf and '<option value="%d"' % dest in mvconf)
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'move', 'forum_id': dest, 'topic_ids[]': [mv1_tid, mv2_tid],
+                'return': forum_path})
+check('bulk move accepted', code is None, code)
+check('bulk move moved every selected topic',
+      sql('SELECT forum_id FROM topics WHERE id=%d' % mv1_tid) == str(dest)
+      and sql('SELECT forum_id FROM topics WHERE id=%d' % mv2_tid) == str(dest))
+check('bulk move logged each affected topic',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='move' AND target_id IN (%d,%d) AND actor_id=2"
+          % (mv1_tid, mv2_tid)) == '2')
+
+# A destination the actor may not start topics in is neither offered nor taken.
+sql("INSERT INTO forum_permissions (forum_id, group_name, can_view, can_reply, can_start) "
+    "VALUES (%d,'mod',NULL,NULL,0) ON DUPLICATE KEY UPDATE can_start=0" % dest)
+try:
+    mvconf = mod.open(base + '/mod/topics/bulk?action=move&topic_ids[]=%d'
+                      % mv1_tid).read().decode()
+    check('bulk move omits a destination the actor may not use',
+          '<option value="%d"' % dest not in mvconf)
+    b, code = post(mod, forum_path, '/mod/topics/bulk',
+                   {'action': 'move', 'forum_id': dest, 'topic_ids[]': [mv1_tid],
+                    'return': forum_path})
+    check('bulk move into a forbidden destination is refused',
+          code == 403 and 'cannot move topics into that forum' in b.lower(), code)
+    check('refused bulk move left the topic where it was',
+          sql('SELECT forum_id FROM topics WHERE id=%d' % mv1_tid) == str(dest))
+finally:
+    sql("DELETE FROM forum_permissions WHERE forum_id=%d AND group_name='mod'" % dest)
+
+# A refusal inside the batch rolls the whole batch back, modlog rows included.
+r1_url, r1_tid, _ = mk_topic(4, 'Bulk rollback member ' + stamp, now)
+r2_url, r2_tid, _ = mk_topic(1, 'Bulk rollback staff ' + stamp, now)
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'delete', 'topic_ids[]': [r1_tid, r2_tid], 'return': forum_path})
+check('refused bulk delete says why',
+      'super admins can delete staff topics' in b.lower(), b[:300])
+check('refused batch rolled the first topic back',
+      sql('SELECT deleted FROM topics WHERE id=%d' % r1_tid) == '0')
+check('refused batch rolled its modlog row back',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='delete' AND target_id=%d" % r1_tid) == '0')
+check('refused batch left the staff topic alone',
+      sql('SELECT deleted FROM topics WHERE id=%d' % r2_tid) == '0')
+
+# The request itself is bounded, member-proof and token-guarded.
+spam = [str(i) for i in range(1, cap + 6)]
+b, _ = post(mod, forum_path, '/mod/topics/bulk',
+            {'action': 'lock', 'topic_ids[]': spam, 'return': forum_path})
+check('oversized bulk request refused', 'at most %d' % cap in b, b[:200])
+b, _ = post(mod, forum_path, '/mod/topics/bulk',
+            {'action': 'obliterate', 'topic_ids[]': [mv2_tid], 'return': forum_path})
+check('unknown bulk action refused', 'pick an action' in b.lower(), b[:200])
+check('refused bulk action changed nothing',
+      sql('SELECT locked FROM topics WHERE id=%d' % mv2_tid) == '0')
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'lock', 'topic_ids[]': ['99999999'], 'return': forum_path})
+check('bulk request naming an unknown topic is refused', code == 404, code)
+b, code = raw(mod, '/mod/topics/bulk', {'action': 'lock', 'topic_ids[]': [mv2_tid]})
+check('bulk POST without a token is refused', 'session expired' in b.lower(), code)
+check('refused bulk POST changed nothing',
+      sql('SELECT locked FROM topics WHERE id=%d' % mv2_tid) == '0')
+b, code = post(a_html, forum_path, '/mod/topics/bulk',
+               {'action': 'lock', 'topic_ids[]': [mv2_tid], 'return': forum_path})
+check('members cannot run a bulk action', code == 403, code)
+
+# Fixtures leave through the single-topic delete so counters stay consistent.
+for tid in (l1_tid, l2_tid, mv1_tid, mv2_tid, r1_tid, r2_tid):
+    post(admin, forum_path, '/topic/%d/delete' % tid, {})
 
 # Leave the shared queue empty for whichever suite runs next (order-independence).
 for _ in range(10):

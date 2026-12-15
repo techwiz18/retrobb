@@ -30,15 +30,17 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 # Order is incidental — suites are self-contained (they seed/discover ids and
 # clean up shared state) so they pass in any order.
 #
-# Deliberately NOT here: installflow (drives the web installer against its own
-# empty DBs/board, not this fixture), avatartest (needs an image-capable PHP —
-# the dev image has no GD), and v2test (superseded by v22test/v23test).
+# Deliberately NOT here: v2test (superseded by v22test/v23test). The web
+# installer's own path is covered by installcheck.
 # upgradetest is here because it is cheap with cached zips and it was silently
 # broken by settings added after #12: run it in every gate. With no zips and no
 # network it prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
 SUITES = [
     'smoke',
+    'avatartest',
+    'maintenancetest',
     'hygienecheck',
+    'doccheck_selftest',
     'vulntest',
     'supertest',
     'authzcheck',
@@ -60,6 +62,7 @@ SUITES = [
     'viewcount',
     'viewstrict',
     'rebuildcheck',
+    'importcheck',
     'postbodycheck',
     'emojicheck',
     'hostcheck',
@@ -68,8 +71,11 @@ SUITES = [
     'subpathcheck',
     'guardcheck',
     'cryptocheck',
+    'proxycheck',
     'mfatest',
+    'qrcodcheck',
     'upgradetest',
+    'prunetest',
 ]
 
 
@@ -103,8 +109,22 @@ def run_suite(name):
     return ok, secs, tail, out
 
 
+def failure_lines(out, limit=10):
+    """The failing assertions (`FAIL name — detail`), ignoring the FAILED summary."""
+    return [ln.strip() for ln in out.splitlines() if ln.startswith('FAIL ')][:limit]
+
+
 def main(argv):
-    suites = [a for a in argv if not a.startswith('-')]
+    suites = [a for a in argv if a != '--up'] or SUITES
+
+    # The name builds both a script path and a failure-log path, so a typo or
+    # path-like argument must not reach run_suite.
+    unknown = [n for n in suites if n not in SUITES]
+    if unknown:
+        print('runtests: unknown suite(s): %s' % ', '.join(unknown), file=sys.stderr)
+        print('runtests: known suites: %s' % ' '.join(SUITES), file=sys.stderr)
+        return 2
+
     if '--up' in argv:
         print('runtests: building test environment (scripts/testenv.sh)…\n')
         r = subprocess.run(['sh', 'scripts/testenv.sh'], cwd=str(ROOT))
@@ -112,8 +132,6 @@ def main(argv):
             print('runtests: testenv.sh failed', file=sys.stderr)
             return 2
         print()
-    if not suites:
-        suites = SUITES
 
     print('runtests: %s  (db %s)' % (BASE, DB))
     print('-' * 60)
@@ -124,7 +142,8 @@ def main(argv):
         results.append((name, ok, secs))
         print('%-14s %-4s  %5.1fs' % (name, 'ok' if ok else 'FAIL', secs))
         if not ok:
-            for ln in tail:
+            # Failing assertions first; the output tail only when none (a crash).
+            for ln in failure_lines(out) or tail:
                 print('              | ' + ln)
             failure_dir.mkdir(parents=True, exist_ok=True)
             log = failure_dir / (name + '.log')

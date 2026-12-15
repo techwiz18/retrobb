@@ -1,5 +1,5 @@
 <?php /** @var string $title */ /** @var string $message */ /** @var string $action */ /** @var string $cancel */ /** @var array<string,string> $fields */ ?>
-<div class="maintitle"><?= e($title) ?></div>
+<h1 class="maintitle"><?= e($title) ?></h1>
 <div class="flash-error"><?= e($message) ?></div>
 <form method="post" action="<?= e(url($action)) ?>" class="form">
 <?= \RetroBB\Core\Csrf::field() ?>

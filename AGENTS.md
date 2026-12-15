@@ -4,36 +4,54 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 
 ## Where things live
 
-- **Repo root is the directory containing this file** (dedicated workspace; moved
-  here from inside RandomProjects on 2026-10-08). NEVER use the old nested path.
-- **Start from `origin/main`.** Fetch first and branch from `origin/main`; the
-  workspace can open detached at `live` or on a stale local branch.
-- Always confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb)
-  before any git operation.
-- The parent RandomProjects dir is a DIFFERENT repo. A past `git add -A` there
-  caused a bad push — never stage/commit outside this repo.
+- **Repo root is the directory containing this file.** Never use the old nested
+  path inside RandomProjects.
+- **Start from `origin/main`.** Fetch first; the workspace can open detached
+  at `live` or on a stale branch (check `git branch --show-current` and
+  `git rev-list --count HEAD..origin/main`). Never "resume from HEAD".
+- **The main checkout lives on the `workspace` branch** (a local branch cut from
+  `origin/main`, never given a PR, so nothing deletes it). Keep it current with
+  `git merge --ff-only origin/main`. Do ticket work in a worktree cut from
+  `origin/main`, never by checking a PR branch out in the main checkout: PR
+  branches are deleted when their PR closes and strand the checkout on a dead
+  branch. A skill that says "commit to the current branch" still gets a
+  worktree: `workspace` stays commit-free. Local `main` cannot be used here;
+  another worktree holds it.
+- Confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb) before any
+  git operation. The parent RandomProjects dir is a different repo: never
+  stage or commit outside this one.
 - **Security artifacts:** `docs/security/audit-1.0.md` (audit method, findings,
   residual risk) and `docs/security/route-matrix.md` (every route; a new route
   adds a row, a new POST adds an `authzcheck` probe).
+- **AdminCP layout guard:** `scripts/admincheck.py` enforces one module per
+  area and the exact route-to-action map. It checks controller source for
+  `Settings::forPage` usage and recognized `theme_overrides` upsert patterns;
+  these checks do not verify what actually persists.
 
 ## Running commands
 
-- Run the shell with working directory set to the repo root.
-- Dev scripts live in `scripts/` and run from the repo root: `sh scripts/serve.sh`,
-  `python3 scripts/smoke.py`, etc. Test suites accept `RETROBB_TEST_BASE` env.
-- **Run the regression suite deterministically** (issue #9). One namespace
+- Run everything from the repo root. Dev scripts live in `scripts/`
+  (`sh scripts/serve.sh`, `python3 scripts/smoke.py`); suites accept
+  `RETROBB_TEST_BASE`.
+- **Run the regression suite deterministically.** One namespace
   derives every name, so parallel worktrees cannot collide:
-  `sh scripts/gate.sh <ns 0-99> [suite…]` builds the throwaway board
+  `sh scripts/gate.sh <ns 0-99|auto> [suite…]` builds the throwaway board
   (`retrobb_<ns>`, `:81<ns>`, `retrobb-test-<ns>`) and runs the suites against
   the same values, which it writes to `storage/test.env` (exported, so
   `. storage/test.env` gives the matching env). `sh scripts/testenv.sh` alone
-  only rebuilds the board. Adding a migration? Read `docs/ops/migrations.md`
-  first. HTTP suites: import `scripts/_webtest.py` (`session`, `get`, `post`,
+  only rebuilds the board; it takes no namespace argument (only
+  `RETROBB_TEST_NS` or `--down`) and rejects anything else. Adding a migration?
+  Read `docs/ops/migrations.md` first. HTTP suites: import `scripts/_webtest.py` (`session`, `get`, `post`,
   `csrf`, `login`, `sql`) instead of hand-rolling helpers.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.
-- If file tools fail on paths, use the shell from the repo root instead.
+- No host PHP: lint and test in Docker via `sh scripts/lint.sh` and
+  `sh scripts/gate.sh <ns|auto> [suite…]`. Gate namespaces are shared across
+  concurrent checkouts. **Use `auto` by default for concurrent work**: it
+  reserves the lowest free namespace and prints it. A hand-picked one must be
+  one no other worktree or running `retrobb-test-<ns>` container holds (a foreign container is refused, not
+  adopted, and `storage/test.env` names only the latest run).
 
 ## Infrastructure (Docker)
 
@@ -42,11 +60,16 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 - `retrobb-mailpit` → dev SMTP sink + inbox UI on :8025 (started by
   `serve.sh`; PHP `mail()` relays via msmtp — nothing leaves the machine).
 - `retrobb-mysql` → MySQL 8, persistent via the `retrobb-mysql-data` volume
-  (survives reboots/recreates — verified 2026-10-10 after a wipe scare). Databases: `retrobb_live` (USER DATA,
-  never drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
+  (survives reboots/recreates). Databases: `retrobb_live` (USER DATA, never
+  drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
   staging for installer tests).
+- **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
+- `sh scripts/testenv.sh --down` tears down what `testenv`/`gate` left behind:
+  the container named in `storage/test.env`, that file's
+  `RETROBB_TEST_DB`/`RETROBB_INSTALL_DB`, and the env file itself. It refuses
+  any database that is not a test one, so it cannot reach `retrobb_live`.
 
 ## Test discipline (learned the hard way)
 
@@ -55,11 +78,14 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   sidesteps this by using the disposable `retrobb_test` DB.)
 - Suites must be **self-contained**: discover or create the ids they need, and
   clean up shared state (reports, bans) so they pass in any order. Hardcoding a
-  fixture id or depending on another suite's leftovers is the bug that made the
-  old suites fail against drifted databases (issue #9).
+  fixture id or depending on another suite's leftovers fails against drifted
+  databases.
 - The test board runs with `opcache.enable=0` (`scripts/testenv.sh`), so config
   rewrites are visible on the next request. Do not add opcache revalidation
   sleeps; keep only waits that exercise real time.
+- CLI suites run `php -r` snippets that mutate `$_SERVER` between calls in one
+  process (`sessiontest` sets HTTPS on, then off, and expects both answers).
+  Anything caching request state must key on the array, or those suites fail.
 - The user tests concurrently in their browser — page-text counts race; assert
   on DB truth instead.
 - `require_once` is for class files ONLY. `config.php` returns a value, so it
@@ -68,26 +94,23 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 - `install.php` deletes itself on success (`unlink`, fallback to
   `storage/install.disabled.php.bak` outside `public/`); restore the
   name to re-test the wizard.
-- Never commit/push without `git status` plus a remote check inside THIS repo.
-- **Check the branch before every commit.** `git checkout live` for a deploy
-  merge leaves you on `live`; a follow-up `git add`/`commit` then lands the
-  feature commit on the deploy branch and `main` silently misses it. Run
-  `git branch --show-current` immediately before committing, not just before
-  pushing.
+- **Check the branch before every commit** (`git branch --show-current`, not
+  just before pushing), with `git status`. A deploy merge leaves you on
+  `live`, and a feature commit there never reaches `main`.
 - **Integrate ticket branches with `sh scripts/merge-ticket.sh <branch>`.** It
-  refuses a dirty tree or a non-integration branch, merges `--no-ff`, asserts
-  the old tip is still an ancestor (a merge only adds history), and prints the
-  real new SHA. A merge report's SHA is untrusted until `git rev-parse` agrees.
+  refuses a dirty tree, a non-integration branch or an already-contained branch
+  (error on stderr, exit 2), merges `--no-ff`, asserts the old tip is still an
+  ancestor, and prints the new SHA. Treat a merge report's SHA as untrusted
+  until `git rev-parse` agrees.
 - `avatartest`'s "valid upload ok: False" is normal in the dev container: it
   uploads 100×100 while the test DB caps at 90×90, and the image has no GD, so
   the code correctly rejects instead of resizing. Only treat it as a failure
   if the caps are larger than the fixture.
-- **Never leave a clone shallow.** The deploy checkout at
-  `/media/dan/data/ai/RetroBB-Live` was a shallow clone (`.git/shallow` grafted
-  at its tip), which made `live` look like an orphan branch: `git merge origin/main`
-  failed with "refusing to merge unrelated histories" and the tempting fix,
-  `--allow-unrelated-histories`, would have given `live` a second root. Run
-  `git fetch --unshallow` on any fresh clone; check with `ls .git/shallow`.
+- **Clean up merged branches and worktrees** with `sh scripts/prune-merged.sh --help`
+  (dry run by default; never `git branch -D` by hand).
+- **Never leave a clone shallow** (`ls .git/shallow`; fix with
+  `git fetch --unshallow`, never `--allow-unrelated-histories`). See
+  `docs/ops/shallow-clone.md`.
 
 ## Current state
 
@@ -97,9 +120,8 @@ Pointers, not snapshots — these change every release:
   the running version is `RETROBB_VERSION` in `core/helpers.php`.
 - **Open work:** `gh issue list --state open` — the v1.0 milestone is the gate.
 - **Suites:** the authoritative list is `SUITES` in `scripts/runtests.py`, which
-  `gate.sh` runs. Deliberately not default: `installflow`, `avatartest`, `v2test`.
-- Remaining roadmap work is in README (v0.4→v0.7); changelog Ideas is the raw
-  backlog.
+  `gate.sh` runs. Deliberately not default: `avatartest`, `v2test`.
+- **Roadmap:** README (v0.4→v0.7); changelog Ideas is the raw backlog.
 
 Durable facts:
 
@@ -111,9 +133,13 @@ Durable facts:
   `sh scripts/livecheck.sh`.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
   *Branch discipline* below). Run `--remote` after any push; a pre-push hook
-  is installed with `--install-hook`.
+  is installed with `--install-hook`, which also installs a pre-commit hook that
+  refuses commits on `workspace`.
 
 ## Branch discipline
+
+`main` is protected — pushes need a branch + PR + approval + a green `suite`
+check, so a direct `git push origin main` is rejected (`GH013`).
 
 `live` is `main` plus site-only files. Two rules, both checked by
 `python3 scripts/branchcheck.py`:
@@ -128,6 +154,13 @@ Durable facts:
 These are commit-reachability rules, deliberately not a file diff: a diff
 cannot tell "main is one commit ahead, merge pending" (normal) from "live has
 work main never got" (drift).
+
+Integrate in a dedicated worktree (the `retrobb-integration` precedent), never
+the main checkout: the user edits the main checkout concurrently, and
+`merge-ticket.sh` refuses a dirty tree for exactly that reason. A spec ships
+as one `integration/<spec>` branch and PR; a spec's "N pull requests" note is
+advisory. After a feature-branch push, a rule-1 `branchcheck --remote` failure
+means the `live` deploy is pending — report it, don't block the push.
 
 The pre-push hook blocks a dirty `live` push on either rule and a `main` push
 on rule 2 only — checking rule 1 when pushing `main` would block the normal
@@ -146,6 +179,14 @@ See `docs/ops/release.md` before zipping or publishing anything. Build only
 with `sh scripts/package-release.sh <version>` from a clean tree.
 
 ## Agent skills
+
+### Skills
+
+The `mattpocock-skills` plugin is enabled in `.claude/settings.json`. Use its
+skills instead of improvising: `tdd`, `diagnosing-bugs`, `code-review` before
+integrating, `domain-modeling` for `GLOSSARY.md`/ADR edits,
+`resolving-merge-conflicts`. If one isn't listed, search for it via
+ToolSearch before assuming it is missing.
 
 ### Issue tracker
 

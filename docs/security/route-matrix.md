@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 50 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 68 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **117 routes:** 57 GET, 60 POST.
-- **Tiers:** public 20, public/guest 2, member 35, staff 22, admin 16, super 22.
-- **CSRF:** 60/60 POST routes; 58 session tokens, 2 anonymous.
+- **130 routes:** 60 GET, 70 POST.
+- **Tiers:** public 22, public/guest 2, member 36, staff 28, admin 19, super 23.
+- **CSRF:** 70/70 POST routes; 68 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -108,20 +108,20 @@ page (or flashes and returns) and the action never runs.
 | 58 | POST | `/members/unban/(\d+)` | ProfileController::unban | staff | session | yes |
 | 59 | GET | `/admin` | Admin\MaintenanceAdminController::index | admin | — | — |
 | 60 | GET | `/admin/maintenance` | Admin\MaintenanceAdminController::maintenancePage | super | — | — |
-| 61 | GET | `/admin/settings` | Admin\MaintenanceAdminController::settingsPage | super | — | — |
-| 62 | GET | `/admin/theme` | Admin\MaintenanceAdminController::themePage | super | — | — |
-| 63 | POST | `/admin/theme/save` | Admin\MaintenanceAdminController::saveTheme | super | session | yes |
-| 64 | POST | `/admin/theme/reset/(classic\|midnight\|silver)` | Admin\MaintenanceAdminController::resetSkin | super | session | yes |
-| 65 | POST | `/admin/theme/reset-all` | Admin\MaintenanceAdminController::resetAll | super | session | yes |
-| 66 | GET | `/admin/features` | Admin\MaintenanceAdminController::featuresPage | super | — | — |
-| 67 | POST | `/admin/features` | Admin\MaintenanceAdminController::saveFeatures | super | session | yes |
+| 61 | GET | `/admin/settings` | Admin\SettingsAdminController::settingsPage | super | — | — |
+| 62 | GET | `/admin/theme` | Admin\ThemeAdminController::themePage | super | — | — |
+| 63 | POST | `/admin/theme/save` | Admin\ThemeAdminController::saveTheme | super | session | yes |
+| 64 | POST | `/admin/theme/reset/(classic\|midnight\|silver)` | Admin\ThemeAdminController::resetSkin | super | session | yes |
+| 65 | POST | `/admin/theme/reset-all` | Admin\ThemeAdminController::resetAll | super | session | yes |
+| 66 | GET | `/admin/features` | Admin\SettingsAdminController::featuresPage | super | — | — |
+| 67 | POST | `/admin/features` | Admin\SettingsAdminController::saveFeatures | super | session | yes |
 | 68 | GET | `/admin/import` | ImportController::form | super | — | — |
 | 69 | GET | `/admin/plugins` | Admin\PluginsAdminController::pluginsPage | super | — | — |
 | 70 | POST | `/admin/plugin/([A-Za-z0-9_-]+)` | Admin\PluginsAdminController::pluginToggle | super | session | yes |
 | 71 | POST | `/admin/plugin/([A-Za-z0-9_-]+)/uninstall` | Admin\PluginsAdminController::pluginUninstall | super | session | yes |
 | 72 | POST | `/admin/import/test` | ImportController::test | super | session | yes |
 | 73 | POST | `/admin/import/run` | ImportController::run | super | session | yes |
-| 74 | GET | `/admin/spam` | Admin\MaintenanceAdminController::spamPage | super | — | — |
+| 74 | GET | `/admin/spam` | Admin\SettingsAdminController::spamPage | super | — | — |
 | 75 | GET | `/admin/structure` | Admin\StructureAdminController::structurePage | admin | — | — |
 | 76 | GET | `/admin/bans` | Admin\UsersAdminController::bansPage | admin | — | — |
 | 77 | GET | `/admin/users` | Admin\UsersAdminController::usersPage | admin | — | — |
@@ -129,7 +129,7 @@ page (or flashes and returns) and the action never runs.
 | 79 | GET | `/admin/reports` | ReportController::queue | staff | — | — |
 | 80 | GET | `/admin/report/(\d+)/resolve` | ReportController::resolveForm | staff | — | — |
 | 81 | GET | `/admin/report/(\d+)/warn` | ReportController::warnForm | staff | — | — |
-| 82 | POST | `/admin/settings` | Admin\MaintenanceAdminController::saveSettings | super | session | yes |
+| 82 | POST | `/admin/settings` | Admin\SettingsAdminController::saveSettings | super | session | yes |
 | 83 | POST | `/admin/add-forum` | Admin\StructureAdminController::addForum | admin | session | yes |
 | 84 | POST | `/admin/add-category` | Admin\StructureAdminController::addCategory | admin | session | yes |
 | 85 | POST | `/admin/user/(\d+)/group` | Admin\UsersAdminController::setGroup | super | session | yes |
@@ -163,11 +163,34 @@ page (or flashes and returns) and the action never runs.
 | 113 | POST | `/settings/security/regenerate` | MfaController::regenerateCodes | member | session | yes |
 | 114 | GET | `/settings/security/passkey/new` | MfaController::passkeyNewForm | member | — | — |
 | 115 | POST | `/settings/security/passkey/new` | MfaController::passkeyAdd | member | session | yes |
-| 116 | GET | `/admin/security` | Admin\MaintenanceAdminController::securityPage | super | — | — |
+| 116 | GET | `/admin/security` | Admin\SettingsAdminController::securityPage | super | — | — |
 | 117 | POST | `/admin/user/(\d+)/mfa-reset` | Admin\UsersAdminController::mfaReset | super | session | yes |
+| 118 | POST | `/admin/security/app-key` | Admin\SettingsAdminController::generateAppKey | super | session | yes |
+| 119 | GET | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::permissionsForm | admin | — | — |
+| 120 | POST | `/admin/forum/(\d+)/permissions` | Admin\StructureAdminController::savePermissions | admin | session | yes |
+| 121 | GET | `/verify-email` | AuthController::verifyEmailPage | public | — | — |
+| 122 | POST | `/verify-email` | AuthController::verifyEmailSubmit | public | session | yes |
+| 123 | POST | `/verify-email/resend` | AuthController::resendVerification | member | session | yes |
+| 124 | POST | `/admin/user/(\d+)/verify` | Admin\UsersAdminController::verifyUser | admin | session | yes |
+| 125 | POST | `/topic/(\d+)/restore` | TopicController::restore | staff | session | yes |
+| 126 | POST | `/topic/(\d+)/purge` | TopicController::purge | staff | session | yes |
+| 127 | POST | `/post/(\d+)/restore` | TopicController::restorePost | staff | session | yes |
+| 128 | POST | `/post/(\d+)/purge` | TopicController::purgePost | staff | session | yes |
+| 129 | GET | `/mod/topics/bulk` | ModController::bulkForm | staff | — | — |
+| 130 | POST | `/mod/topics/bulk` | ModController::bulkSubmit | staff | session | yes |
 
 ## Notes
 
+- **Step-up and credential routes.** `/settings/security/*` POSTs,
+  `/admin/security*`, `/admin/user/N/mfa-reset` and the profile email/password
+  POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
+  `/login/mfa` is public but needs an `mfa_pending` session; `/verify-email`
+  is public and the single-use token is the credential.
+- **Session-state GETs (re-audit 2026-12-14).** `GET /login/mfa`,
+  `/settings/security/stepup`, `/settings/security/passkey/new` and
+  `/settings/security/enroll` write a WebAuthn challenge or enrollment state
+  into the session; `GET /settings/security` consumes the one-time
+  `mfa_new_codes` display (Low, see audit R-5).
 - **No destructive GET.** Four GETs write a read marker or cache, not security
   state: `/topic/...` bumps `topics.views`, `/alerts` marks the viewer's alerts
   read, `/pm/{id}` marks that message read, and `/admin` refreshes the cached
@@ -178,6 +201,16 @@ page (or flashes and returns) and the action never runs.
   user; the report queue takes a row lock; warn/ban use the staff-target
   shield. The matrix records the primary guard; the handler enforces the
   record rule after it.
+- **Deletes are hides (#65).** `POST /topic/{id}/delete` and
+  `POST /post/{id}/delete` set the row's `deleted` flag; only the staff
+  `restore`/`purge` routes remove content for good. Purging is refused unless
+  the row is already hidden, so a purge never refunds the counters twice.
+- **Bulk actions (#66).** `GET /mod/topics/bulk` is the confirm step and
+  `POST` applies one batch in a single transaction: a refusal on any topic
+  rolls the whole batch back. The selection is capped at `topics_per_page`,
+  every selected topic must be visible to the actor, and a move destination
+  must pass `ForumAccess::allowed(..., START)` — the same check as a
+  single-topic move.
 - **`/admin/reports` and `/admin/report/{id}/...` are staff, not admin.** They
   are the shared moderation queue with AdminCP chrome. A moderator may use
   them; a non-super administrator may not use the super-only routes.
@@ -190,10 +223,10 @@ page (or flashes and returns) and the action never runs.
   `scripts/installcheck.py` and the audit's installer section, not by this
   router table.
 - **Auth forms.** `POST /register`, `/login`, `/login/mfa`, `/forgot-password`,
-  `/reset-password` and `/logout` are public by tier, but every POST requires
-  a session token. `authzcheck` drives a stale-token POST for each session
-  type and asserts no account, reset token or logout happened; the full flows
-  live in `scripts/sessiontest.py`.
+  `/reset-password`, `/verify-email` and `/logout` are public by tier, but every
+  POST requires a session token. `authzcheck` drives a stale-token POST for each
+  session type and asserts no account, reset token or logout happened; the full
+  flows live in `scripts/sessiontest.py`.
 
 ## Adding a route
 

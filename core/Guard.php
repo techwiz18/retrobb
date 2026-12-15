@@ -48,6 +48,21 @@ final class Guard
         redirect('/login?next=' . rawurlencode($to));
     }
 
+    /**
+     * Posting needs a confirmed address (ticket #60), then an enrolled factor
+     * when the MFA policy names the account (ticket #81). Refuse to the
+     * verify page, which says what to do and offers a fresh link; a policy
+     * subject is sent to enrollment instead.
+     */
+    public static function requireVerified(): void
+    {
+        if (!Auth::isVerified()) {
+            self::flashThenReturn('/verify-email',
+                'Verify your email address before posting. Request a new link below.');
+        }
+        self::requireEnrollment();
+    }
+
     /** Require staff (moderator or administrator). */
     public static function requireModerator(): void
     {
@@ -76,9 +91,10 @@ final class Guard
     }
 
     /**
-     * Staff under an MFA policy who have not enrolled are sent to enrollment,
-     * not refused: the role check already passed, so this is a prompt (spec
-     * #49). With the policy off it is a no-op for everyone.
+     * An account an MFA policy names that has not enrolled is sent to
+     * enrollment, not refused: the caller already admitted the visitor (the
+     * role or posting gate), so this is a prompt (spec #49, ticket #81). With
+     * the policy off it is a no-op for everyone.
      */
     private static function requireEnrollment(): void
     {
@@ -112,6 +128,38 @@ final class Guard
         if (!feature($feature)) {
             self::notFound($path);
         }
+    }
+
+    /**
+     * Board-wide closed state (#63): every board route renders the notice for
+     * non-staff. Staff keep working, and the sign-in/logout paths stay open so
+     * a staff member can reach AdminCP and reopen the board.
+     */
+    public static function boardClosed(string $path = ''): void
+    {
+        if (setting('board_closed', '0') !== '1' || Auth::isMod()) {
+            return;
+        }
+        $path = $path !== '' ? $path : Router::currentPath();
+        $bare = Router::stripBase($path) ?? $path;
+        foreach ([$path, $bare] as $open) {
+            if (in_array($open, ['/login', '/login/mfa', '/logout'], true)) {
+                return;
+            }
+        }
+        self::maintenance();
+    }
+
+    /** The board is closed: the notice page, 503, and a Retry-After hint. */
+    public static function maintenance(): never
+    {
+        http_response_code(503);
+        header('Retry-After: 300');
+        View::render('errors/503', [
+            'pageTitle' => 'Board closed — ' . board_name(),
+            'message' => setting('board_closed_message', Settings::DEFS['board_closed_message']['default']),
+        ]);
+        exit;
     }
 
     /**

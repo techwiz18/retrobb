@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Modlog;
+use RetroBB\Core\Page;
 use RetroBB\Core\Router;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -21,6 +23,7 @@ class ReportController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/report');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
         View::render('report/new', ['post' => $post, 'pageTitle' => 'Report post — ' . board_name(), 'error' => null]);
     }
 
@@ -31,6 +34,7 @@ class ReportController
         if (!$post) {
             Guard::notFound('/post/' . $postId . '/report');
         }
+        ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
         Guard::csrf(Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_title']]) . '#p' . $postId);
         if ((int) $post['user_id'] === (int) Auth::user()['id']) {
             View::render('report/new', ['post' => $post, 'pageTitle' => 'Report post', 'error' => 'You cannot report your own post.']);
@@ -48,12 +52,12 @@ class ReportController
     public function queue(): void
     {
         Guard::requireModerator();
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $data = Report::openList($page);
-        $pages = max(1, (int) ceil($data['total'] / 25));
+        $data = Report::openList(Auth::user(), Page::requestedPage());
+        $page = Page::fromRequest($data['total'], 25);
+        $page->redirectIfOutOfRange();
         View::render('report/queue', [
             'reports' => $data['reports'], 'total' => $data['total'],
-            'page' => $page, 'pages' => $pages,
+            'page' => $page,
             // AdminCP entry (/admin/reports) keeps the admin chrome for
             // admins; moderators get the ModCP chrome they can navigate.
             'admin' => $this->adminChrome(),
@@ -130,10 +134,25 @@ class ReportController
         }
     }
 
+    /** 404 when the report's topic is gone or sits in a forum the viewer may
+        not view (ADR 0003). Runs before any report content is read or written,
+        so a nonexistent and a hidden report are indistinguishable. */
+    private function requireVisibleReport(int $id): void
+    {
+        $forumId = Report::topicForumId($id);
+        if ($forumId <= 0) {
+            Guard::notFound('/mod/report/' . $id);
+        }
+        ForumAccess::requireView(Auth::user(), $forumId, '/mod/report/' . $id);
+    }
+
     public function handle(int $id): void
     {
         Guard::requireModerator();
+        // CSRF first: a stale token still returns to the queue (even for a
+        // bogus id), while a valid token against a missing report is a 404.
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
+        $this->requireVisibleReport($id);
         $status = ($_POST['status'] ?? '') === 'resolved' ? 'resolved' : 'dismissed';
         $note = mb_substr(trim((string) ($_POST['note'] ?? '')), 0, 500);
         // Resolving claims action was taken: a note is required so the
@@ -155,6 +174,7 @@ class ReportController
     public function resolveForm(int $id, ?string $error = null): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         $rep = Report::find($id);
         if (!$rep || $rep['status'] !== 'open') {
             $this->queueReturn();
@@ -173,6 +193,7 @@ class ReportController
     {
         Guard::requireModerator();
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
+        $this->requireVisibleReport($id);
         // Redirect target escapes the closure: redirect() exits, and exiting
         // inside the lock would roll the delete back.
         $goto = null;
@@ -183,9 +204,12 @@ class ReportController
                 $_SESSION['flash_error'] = $err;
                 return;
             }
-            $topicId = $post ? Post::delete((int) $rep['post_id']) : null;
+            $topicId = $post ? Post::hide((int) $rep['post_id'], $me) : null;
             Report::handle($id, $me, 'resolved', 'reported post deleted');
             Modlog::log($me, 'delete', 'post', (int) $rep['post_id'], 'via report #' . $id);
+            if ($post && $topicId === null) {
+                Modlog::log($me, 'delete', 'topic', (int) $post['topic_id'], 'opening post via report #' . $id);
+            }
             $_SESSION['flash_ok'] = 'Reported post deleted.';
             if ($topicId !== null) {
                 $topic = \RetroBB\Models\Topic::find($topicId);
@@ -202,6 +226,7 @@ class ReportController
     public function warnForm(int $id, ?string $error = null): void
     {
         Guard::requireModerator();
+        $this->requireVisibleReport($id);
         $rep = Report::find($id);
         if (!$rep || $rep['status'] !== 'open') {
             $this->queueReturn();
@@ -220,6 +245,7 @@ class ReportController
     {
         Guard::requireModerator();
         Guard::csrfThenReturn($this->queuePath(), 'Your security token expired — nothing was changed.');
+        $this->requireVisibleReport($id);
         $reason = mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 500);
         if (mb_strlen($reason) < 3) {
             $this->warnForm($id, 'Write the warning reason (3+ chars) — the user sees it.');

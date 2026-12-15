@@ -67,7 +67,11 @@ class User
         return $r ?: null;
     }
 
-    public static function create(string $username, string $email, string $password): array
+    /**
+     * $verified is true only for accounts the board owner created (installer):
+     * self-registration starts unverified and must activate by email (#60).
+     */
+    public static function create(string $username, string $email, string $password, bool $verified = false): array
     {
         $errors = [];
         if (!preg_match('/^[A-Za-z0-9_\- ]{3,30}$/', $username)) {
@@ -91,22 +95,42 @@ class User
             return ['ok' => false, 'errors' => ['Username or email already taken.']];
         }
         $hash = password_hash_safe($password);
+        $values = [$username, $email, $hash, 'member', date('Y-m-d H:i:s')];
         try {
-            $st = Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, created_at) VALUES (?,?,?,?,?)');
-            $st->execute([$username, $email, $hash, 'member', date('Y-m-d H:i:s')]);
-            return ['ok' => true, 'id' => (int) Db::pdo()->lastInsertId()];
+            $st = Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) VALUES (?,?,?,?,?,?)');
+            $st->execute([$username, $email, $hash, 'member', $verified ? 1 : 0, date('Y-m-d H:i:s')]);
         } catch (\Throwable $t) {
-            return ['ok' => false, 'errors' => ['Username or email already taken.']];
+            // Pre-024 schema without the verified column: register, but the
+            // account cannot be gated until the owner runs the migration.
+            try {
+                $st = Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, created_at) VALUES (?,?,?,?,?)');
+                $st->execute($values);
+            } catch (\Throwable) {
+                return ['ok' => false, 'errors' => ['Username or email already taken.']];
+            }
         }
+        return ['ok' => true, 'id' => (int) Db::pdo()->lastInsertId()];
+    }
+
+    /** Mark an account's address verified and retire its activation tokens. */
+    public static function markVerified(int $id): bool
+    {
+        try {
+            Db::pdo()->prepare('UPDATE users SET email_verified=1 WHERE id=?')->execute([$id]);
+        } catch (\Throwable) {
+            return false;
+        }
+        EmailVerification::retire($id);
+        return true;
     }
 
     public static function all(int $limit = 100): array
     {
         $limit = max(1, min(1000, $limit));
         try {
-            return Db::pdo()->query('SELECT id, username, user_group, is_super, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
+            return Db::pdo()->query('SELECT id, username, user_group, is_super, email_verified, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
         } catch (\Throwable) {
-            // Pre-tier schema without is_super.
+            // Pre-tier schema without is_super / email_verified.
             return Db::pdo()->query('SELECT id, username, user_group, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
         }
     }
@@ -146,6 +170,30 @@ class User
         }
     }
 
+    /**
+     * One page of the AdminCP Users list (issue #107). Carries email_verified,
+     * which the public members page does not need. ORDER BY created_at, id keeps
+     * the oldest-first order the list always had, with id as a stable tiebreak.
+     */
+    public static function adminPage(int $page = 1, int $perPage = 50): array
+    {
+        $perPage = max(1, min(200, $perPage));
+        $offset = (max(1, $page) - 1) * $perPage;
+        $run = static function (string $cols) use ($perPage, $offset): array {
+            $st = Db::pdo()->prepare('SELECT ' . $cols . ' FROM users ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?');
+            $st->bindValue(1, $perPage, \PDO::PARAM_INT);
+            $st->bindValue(2, $offset, \PDO::PARAM_INT);
+            $st->execute();
+            return $st->fetchAll();
+        };
+        try {
+            return $run('id, username, user_group, is_super, email_verified, avatar_kind, avatar_url, avatar_file, posts_count, created_at');
+        } catch (\Throwable) {
+            // Pre-tier schema without is_super / email_verified.
+            return $run('id, username, user_group, posts_count, created_at');
+        }
+    }
+
     public static function setGroup(int $id, string $group): void
     {
         $group = in_array($group, ['admin', 'mod', 'member'], true) ? $group : 'member';
@@ -181,6 +229,20 @@ class User
         }
         // Canonical empty: real NULL, never '' — one representation, no ambiguity.
         $bio = trim($bio) === '' ? null : mb_substr(trim($bio), 0, 1000);
+        $cur = self::find($id);
+        $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
+        if ($changed) {
+            // A new address proves nothing yet: unverify it (audit R-2).
+            try {
+                Db::pdo()->prepare('UPDATE users SET email=?, bio=?, email_verified=0 WHERE id=?')
+                    ->execute([$email, $bio, $id]);
+            } catch (\Throwable) {
+                // Pre-026 schema without the column.
+                Db::pdo()->prepare('UPDATE users SET email=?, bio=? WHERE id=?')
+                    ->execute([$email, $bio, $id]);
+            }
+            return ['ok' => true, 'email_changed' => true];
+        }
         Db::pdo()->prepare('UPDATE users SET email=?, bio=? WHERE id=?')
             ->execute([$email, $bio, $id]);
         return ['ok' => true];

@@ -46,7 +46,7 @@ class TopicRead
         }
         try {
             $pdo = Db::pdo();
-            $m = $pdo->query('SELECT MAX(id) m FROM posts WHERE topic_id=' . $topicId)->fetch()['m'] ?? 0;
+            $m = $pdo->query('SELECT MAX(id) m FROM posts WHERE topic_id=' . $topicId . ' AND deleted=0')->fetch()['m'] ?? 0;
             $pdo->prepare(
                 'INSERT INTO topic_reads (user_id, topic_id, last_post_id, updated_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE last_post_id=VALUES(last_post_id), updated_at=VALUES(updated_at)'
             )->execute([$userId, $topicId, (int) $m, date('Y-m-d H:i:s')]);
@@ -57,6 +57,8 @@ class TopicRead
     /** @return array<int,true> unread topic ids out of the given list. */
     public static function unreadMap(int $userId, array $topicIds): array
     {
+        // hygiene-exempt(unread-ids): derives unread forum ids, not rendered
+        // content (out of scope, spec #97).
         $topicIds = array_values(array_unique(array_map('intval', $topicIds)));
         if (!$topicIds || $userId <= 0) {
             return [];
@@ -65,7 +67,7 @@ class TopicRead
             $cut = self::joinPostId($userId);
             $in = implode(',', $topicIds);
             $rows = Db::pdo()->query(
-                "SELECT t.id, (SELECT MAX(p.id) FROM posts p WHERE p.topic_id=t.id) AS lastpid, COALESCE((SELECT r.last_post_id FROM topic_reads r WHERE r.user_id=$userId AND r.topic_id=t.id),0) AS mark FROM topics t WHERE t.id IN ($in)"
+                "SELECT t.id, (SELECT MAX(p.id) FROM posts p WHERE p.topic_id=t.id AND p.deleted=0) AS lastpid, COALESCE((SELECT r.last_post_id FROM topic_reads r WHERE r.user_id=$userId AND r.topic_id=t.id),0) AS mark FROM topics t WHERE t.id IN ($in)"
             )->fetchAll();
         } catch (\Throwable) {
             return [];
@@ -88,7 +90,7 @@ class TopicRead
         try {
             $cut = self::joinPostId($userId);
             $rows = Db::pdo()->query(
-                "SELECT DISTINCT t.forum_id AS fid FROM topics t WHERE (SELECT MAX(p.id) FROM posts p WHERE p.topic_id=t.id) > GREATEST(COALESCE((SELECT r.last_post_id FROM topic_reads r WHERE r.user_id=$userId AND r.topic_id=t.id),0), $cut)"
+                "SELECT DISTINCT t.forum_id AS fid FROM topics t WHERE (SELECT MAX(p.id) FROM posts p WHERE p.topic_id=t.id AND p.deleted=0) > GREATEST(COALESCE((SELECT r.last_post_id FROM topic_reads r WHERE r.user_id=$userId AND r.topic_id=t.id),0), $cut)"
             )->fetchAll();
         } catch (\Throwable) {
             return [];

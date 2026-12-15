@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 
 class Notification
 {
@@ -37,10 +38,22 @@ class Notification
         }
     }
 
-    public static function unreadCount(int $userId): int
+    /** The alerts list and its bell badge share this one filter so the badge
+        and the page cannot drift (issue #100): an alert with no topic (for
+        example a warning) and one whose topic row is gone stay visible, and
+        the rest follow the viewer's forum scope. The topics alias is "t" in
+        every query that applies it. */
+    private static function viewerFilter(?array $viewer): string
+    {
+        return ' AND (n.topic_id=0 OR t.id IS NULL OR ' . ForumAccess::visibleSql($viewer, 't.forum_id') . ')';
+    }
+
+    public static function unreadCount(int $userId, ?array $viewer): int
     {
         try {
-            $st = Db::pdo()->prepare('SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read_at IS NULL');
+            $st = Db::pdo()->prepare(
+                'SELECT COUNT(*) c FROM notifications n LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=? AND read_at IS NULL' . self::viewerFilter($viewer)
+            );
             $st->execute([$userId]);
             return (int) $st->fetch()['c'];
         } catch (\Throwable) {
@@ -49,15 +62,16 @@ class Notification
     }
 
     /** @return array{items: array, total: int} */
-    public static function list(int $userId, int $page = 1, int $perPage = 25): array
+    public static function list(int $userId, ?array $viewer, int $page = 1, int $perPage = 25): array
     {
         $pdo = Db::pdo();
-        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM notifications WHERE user_id=?');
+        $filter = self::viewerFilter($viewer);
+        $cnt = $pdo->prepare('SELECT COUNT(*) c FROM notifications n LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=?' . $filter);
         $cnt->execute([$userId]);
         $total = (int) $cnt->fetch()['c'];
         $offset = max(0, ($page - 1) * $perPage);
         $st = $pdo->prepare(
-            'SELECT n.*, a.username AS actor_name, t.title AS topic_title FROM notifications n LEFT JOIN users a ON a.id=n.actor_id LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=? ORDER BY n.id DESC LIMIT ? OFFSET ?'
+            'SELECT n.*, a.username AS actor_name, t.title AS topic_title FROM notifications n LEFT JOIN users a ON a.id=n.actor_id LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=?' . $filter . ' ORDER BY n.id DESC LIMIT ? OFFSET ?'
         );
         $st->bindValue(1, $userId, \PDO::PARAM_INT);
         $st->bindValue(2, $perPage, \PDO::PARAM_INT);

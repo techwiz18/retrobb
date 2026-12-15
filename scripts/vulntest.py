@@ -64,6 +64,8 @@ code, body, _ = raw(mem, 'POST', '/register', dict(fields, csrf=csrf(html)))
 check('test member registered', 'Log out' in body, '')
 vm = re.search(r'/members/([a-z0-9\-]+)\.u(\d+)', body)
 vslug, vid = vm.group(1), vm.group(2)
+# The probe posts throughout this suite; verification (#60) is sessiontest's job.
+sql("UPDATE users SET email_verified=1 WHERE id=%s" % vid)
 vemail = 'vuln%s@example.com' % suffix
 # discover live ids (seed churns them): first forum, its first topic, first post
 _, _, hhome, _ = get(mem, '/')

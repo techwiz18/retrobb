@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, session, login, csrf
+from _webtest import BASE as base, session, login, csrf, get, sql as db_sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 op = session()
@@ -14,6 +14,16 @@ check('structure has no stray topic rows', 'topic-row' not in struct)
 check('users page lists members', 'dialup_dan' in op.open(base + '/admin/users').read().decode())
 check('modlog page renders', 'Mod log' in op.open(base + '/admin/modlog').read().decode())
 check('bans page renders', 'Bans' in op.open(base + '/admin/bans').read().decode())
+
+# --- MFA enrollment overview (issue #80) --------------------------------
+sec = op.open(base + '/admin/security').read().decode()
+check('security tab renders the enrollment overview', 'mfa-overview' in sec)
+check('security overview offers every enrollment filter',
+      all(('data-filter="%s"' % f) in sec
+          for f in ('all', 'enrolled', 'not-enrolled', 'required-missing')))
+member_id = db_sql("SELECT id FROM users WHERE username='dialup_dan'")
+check('security overview resets through the existing user route',
+      '/admin/user/%s/mfa-reset' % member_id in sec, member_id)
 
 # --- settings registry contract (issue #45) ------------------------------
 def field(html, name):
@@ -41,6 +51,7 @@ prior_src = op.open(base + '/admin/settings').read().decode()
 PRIOR = {k: field(prior_src, k) for k in
          ('board_name', 'posts_per_page',
           'flood_seconds', 'edit_window_mins', 'delete_window_mins')}
+PRIOR_HOME = db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'")
 PRIOR_PROVIDER = selected(op.open(base + '/admin/spam').read().decode(), 'captcha_provider')
 PRIOR_FEATURES = op.open(base + '/admin/features').read().decode()
 FEATURE_KEYS = ['feature_alerts', 'feature_mentions', 'feature_reactions', 'feature_pms',
@@ -70,6 +81,19 @@ check('settings save clamps through the registry', settings_field('posts_per_pag
 save_settings({'return': 'settings', 'flood_seconds': '7200', 'edit_window_mins': '7200', 'delete_window_mins': '7200'})
 windows = [settings_field(k) for k in ('flood_seconds', 'edit_window_mins', 'delete_window_mins')]
 check('settings save keeps windows above an hour', windows == ['7200', '7200', '7200'], windows)
+
+# Optional homepage link (issue #61): a full absolute http(s) URL, or empty.
+# Anything else is refused with a message and the stored value stays put.
+HOME = 'https://example.org/portal'
+save_settings({'return': 'settings', 'homepage_url': HOME})
+check('homepage setting stores a valid absolute URL',
+      db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'") == HOME,
+      db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'"))
+for bad in ('/portal', 'javascript:alert(1)', 'example.org', 'https://exa mple.org', 'https://'):
+    page = save_settings({'return': 'settings', 'homepage_url': bad})
+    check('homepage setting rejects ' + repr(bad),
+          db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'") == HOME
+          and 'flash-error' in page and 'Homepage link was not saved' in page)
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': 'builtin'})
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': 'bogus'})
 spam_html = op.open(base + '/admin/spam').read().decode()
@@ -78,7 +102,7 @@ check('spam save rejects a provider outside the registry allowlist',
 
 # Restore the captured values so later suites and the operator's board see the
 # same settings they had before this suite ran.
-save_settings(dict(PRIOR, **{'return': 'settings'}))
+save_settings(dict(PRIOR, **{'return': 'settings', 'homepage_url': PRIOR_HOME}))
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': PRIOR_PROVIDER})
 submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
 # --- theme customization contract (issue #15) ----------------------------
@@ -143,6 +167,37 @@ r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/ap
 check('theme_overrides registry validation is strict', r.returncode == 0,
       (r.stdout + r.stderr).strip()[:200])
 
+# The homepage link is a registry rule too (issue #61): absolute http(s) or
+# empty, never a relative path, script URL or malformed address.
+php = r'''
+require "/app/core/Settings.php";
+$cases = [
+  ["", ""],
+  ["https://example.org/portal", "https://example.org/portal"],
+  ["http://example.org", "http://example.org"],
+  ["/portal", null],
+  ["example.org", null],
+  ["javascript:alert(1)", null],
+  ["ftp://example.org", null],
+  ["https://", null],
+  ["https://exa mple.org", null],
+];
+$bad = 0;
+foreach ($cases as [$in, $want]) {
+  $got = \RetroBB\Core\Settings::coerce("homepage_url", $in);
+  if ($got !== $want) {
+    $bad++;
+    fwrite(STDERR, "coerce(" . $in . ") = " . var_export($got, true) . " want " . var_export($want, true) . "\n");
+  }
+}
+exit($bad ? 1 : 0);
+'''
+r = subprocess.run(['docker', 'run', '--rm', '-v', ROOT + ':/app:ro', '-w', '/app',
+                    'retrobb-php', 'php', '-r', php],
+                   capture_output=True, text=True)
+check('homepage_url registry validation is strict', r.returncode == 0,
+      (r.stdout + r.stderr).strip()[:200])
+
 # A non-super admin POST gets 403 (the promoted member, per the fixture note).
 submit('/admin/users', '/admin/user/3/group', {'group': 'admin'})
 member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -183,6 +238,8 @@ check('non-super admin cannot rebuild content',
       try_post(member, '/admin/repair-html', {'op': 'run'}) == 403)
 check('maintenance entry is hidden from the non-super dashboard and nav',
       '/admin/maintenance' not in member.open(base + '/admin').read().decode())
+check('non-super admin blocked from the security tab',
+      try_get(member, '/admin/security') == 403)
 submit('/admin/users', '/admin/user/3/group', {'group': 'member'})
 
 # --- AdminCP Maintenance area (issue #16) --------------------------------
@@ -216,6 +273,31 @@ def sql(q):
                        env=dict(os.environ,
                                 RETROBB_TEST_DB=os.environ.get('RETROBB_TEST_DB', 'retrobb_test')))
     return r.stdout.strip()
+
+# --- per-forum permission matrix (issue #64) ----------------------------
+forum_id = int(sql("SELECT id FROM forums ORDER BY id LIMIT 1"))
+forum_seg = sql("SELECT CONCAT(slug, '.f', id) FROM forums WHERE id=%d" % forum_id)
+edit = op.open(base + '/admin/forum/%d/edit' % forum_id).read().decode()
+check('forum edit links to its permission matrix',
+      '/admin/forum/%d/permissions' % forum_id in edit)
+matrix = op.open(base + '/admin/forum/%d/permissions' % forum_id).read().decode()
+check('matrix page renders every built-in group',
+      all(('name="perm_%s_view"' % g) in matrix for g in ('guest', 'member', 'mod', 'admin')))
+submit('/admin/forum/%d/permissions' % forum_id,
+       '/admin/forum/%d/permissions' % forum_id, {'perm_guest_view': '0'})
+check('matrix save stores the override',
+      sql("SELECT can_view FROM forum_permissions WHERE forum_id=%d AND group_name='guest'"
+          % forum_id) == '0')
+check('matrix save modlogs the change',
+      sql("SELECT COUNT(*) FROM modlog WHERE action='permissions' AND target_type='forum' "
+          "AND target_id=%d" % forum_id) != '0')
+submit('/admin/forum/%d/permissions' % forum_id, '/admin/forum/%d/permissions' % forum_id, {})
+check('saving all-inherit removes the overrides',
+      sql('SELECT COUNT(*) FROM forum_permissions WHERE forum_id=%d' % forum_id) == '0')
+guestop = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+check('default matrix leaves the forum public again',
+      try_get(guestop, '/forum/' + forum_seg) == 200)
 
 mmark = 'maintcheck-%d' % os.getpid()
 sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) VALUES "
@@ -374,80 +456,262 @@ check('skin allowlist comes from Settings',
       and "'classic', 'midnight', 'silver'" not in source('core/helpers.php')
       and "'classic', 'midnight', 'silver'" not in source('public/index.php'))
 
-# --- AdminCP splits by area (issue #47) ----------------------------------
-# The 28-action class is gone: each area owns one module, the route table
-# resolves to it, and no module grows back into a god class. Behaviour is
-# covered by the page checks above.
+# --- AdminCP splits by area (issues #47, #110) ---------------------------
+# Each area owns one module, every route keeps its exact action, and no module
+# grows back into a god class. Behaviour is covered by the page checks above.
 index_src = open(os.path.join(ROOT, 'public', 'index.php')).read()
 routes = {}
+targets = {}
+duplicates = []
 for line in index_src.splitlines():
-    if '/admin' not in line or 'Controllers\\' not in line:
+    m = re.search(r"\$r->(get|post)\('#\^([^#]+)\$#', \[\\RetroBB\\Controllers\\([\w\\]+)::class, '(\w+)'\]", line)
+    if not m or '/admin' not in m.group(2):
         continue
-    m = re.search(r"Controllers\\([\w\\]+)::class, '(\w+)'", line)
-    if m:
-        routes.setdefault(m.group(1), set()).add(m.group(2))
+    method, pattern, cls, action = m.groups()
+    key = (method, pattern)
+    target = (cls, action)
+    prior = targets.setdefault(key, target)
+    if prior != target:
+        duplicates.append(f'{method} {pattern}: {prior[0]}::{prior[1]} / {cls}::{action}')
+    by_route = routes.setdefault(cls, {})
+    by_route[key] = action
+
+check('no AdminCP method and pattern maps to two targets', not duplicates, duplicates)
 
 EXPECTED = {
     'Admin\\StructureAdminController': {
-        'structurePage', 'addForum', 'addCategory', 'moveCategory', 'moveForum',
-        'editCategoryForm', 'renameCategory', 'deleteCategory', 'editForumForm',
-        'renameForum', 'deleteForum',
+        ('get', '/admin/structure'): 'structurePage',
+        ('post', '/admin/add-forum'): 'addForum',
+        ('post', '/admin/add-category'): 'addCategory',
+        ('post', r'/admin/category/(\d+)/move/(up|down)'): 'moveCategory',
+        ('get', r'/admin/category/(\d+)/edit'): 'editCategoryForm',
+        ('post', r'/admin/category/(\d+)/rename'): 'renameCategory',
+        ('post', r'/admin/category/(\d+)/delete'): 'deleteCategory',
+        ('post', r'/admin/forum/(\d+)/move/(up|down)'): 'moveForum',
+        ('get', r'/admin/forum/(\d+)/edit'): 'editForumForm',
+        ('get', r'/admin/forum/(\d+)/permissions'): 'permissionsForm',
+        ('post', r'/admin/forum/(\d+)/permissions'): 'savePermissions',
+        ('post', r'/admin/forum/(\d+)/rename'): 'renameForum',
+        ('post', r'/admin/forum/(\d+)/delete'): 'deleteForum',
     },
     'Admin\\UsersAdminController': {
-        'usersPage', 'setGroup', 'superToggle', 'bansPage', 'unban', 'mfaReset',
+        ('get', '/admin/users'): 'usersPage',
+        ('post', r'/admin/user/(\d+)/group'): 'setGroup',
+        ('post', r'/admin/user/(\d+)/super'): 'superToggle',
+        ('get', '/admin/bans'): 'bansPage',
+        ('post', r'/admin/unban/(\d+)'): 'unban',
+        ('post', r'/admin/user/(\d+)/mfa-reset'): 'mfaReset',
+        ('post', r'/admin/user/(\d+)/verify'): 'verifyUser',
     },
     'Admin\\PluginsAdminController': {
-        'pluginsPage', 'pluginToggle', 'pluginUninstall',
+        ('get', '/admin/plugins'): 'pluginsPage',
+        ('post', r'/admin/plugin/([A-Za-z0-9_-]+)'): 'pluginToggle',
+        ('post', r'/admin/plugin/([A-Za-z0-9_-]+)/uninstall'): 'pluginUninstall',
+    },
+    'Admin\\ThemeAdminController': {
+        ('get', '/admin/theme'): 'themePage',
+        ('post', '/admin/theme/save'): 'saveTheme',
+        ('post', r'/admin/theme/reset/(classic|midnight|silver)'): 'resetSkin',
+        ('post', '/admin/theme/reset-all'): 'resetAll',
+    },
+    'Admin\\SettingsAdminController': {
+        ('get', '/admin/settings'): 'settingsPage',
+        ('get', '/admin/features'): 'featuresPage',
+        ('post', '/admin/features'): 'saveFeatures',
+        ('get', '/admin/spam'): 'spamPage',
+        ('get', '/admin/security'): 'securityPage',
+        ('post', '/admin/security/app-key'): 'generateAppKey',
+        ('post', '/admin/settings'): 'saveSettings',
     },
     'Admin\\MaintenanceAdminController': {
-        'index', 'maintenancePage', 'settingsPage', 'featuresPage', 'spamPage',
-        'securityPage', 'saveSettings', 'saveFeatures', 'modlogPage', 'repairHtml',
-        'runMigrate', 'themePage', 'saveTheme', 'resetSkin', 'resetAll',
+        ('get', '/admin'): 'index',
+        ('get', '/admin/maintenance'): 'maintenancePage',
+        ('get', '/admin/modlog'): 'modlogPage',
+        ('post', '/admin/migrate'): 'runMigrate',
+        ('post', '/admin/repair-html'): 'repairHtml',
     },
 }
 
 sources = {}
-for cls, actions in EXPECTED.items():
+for cls, expected in EXPECTED.items():
     path = os.path.join(ROOT, 'controllers', 'Admin', cls.split('\\')[-1] + '.php')
     src = open(path).read() if os.path.isfile(path) else ''
     sources[cls] = src
     public = set(re.findall(r'public function (\w+)\(', src))
     check('%s exists with its routes' % cls,
-          src != '' and routes.get(cls) == actions,
-          'routes: %s' % sorted(routes.get(cls, set())))
-    check('%s declares every routed action' % cls, actions <= public,
-          sorted(actions - public))
+          src != '' and routes.get(cls) == expected,
+          'routes: %s' % sorted(routes.get(cls, {}).items()))
+    check('%s declares every routed action' % cls, set(expected.values()) <= public,
+          sorted(set(expected.values()) - public))
     check('%s exposes fewer than 20 actions' % cls, 0 < len(public) < 20, len(public))
 
 check('no catch-all AdminController remains',
       'AdminController' not in routes
       and not os.path.isfile(os.path.join(ROOT, 'controllers', 'AdminController.php')),
-      sorted(routes.get('AdminController', set())))
+      sorted(routes.get('AdminController', {}).items()))
 
 # Other /admin routes keep their shared controllers (import + mod queue).
 check('shared admin routes stay on their own controllers',
       set(routes) - set(EXPECTED) <= {'ImportController', 'ReportController'},
       sorted(set(routes) - set(EXPECTED)))
 
-# Each area's writes stay in its module: a structure change cannot need the
-# users module, and plugin/settings work goes through the settled owners.
+# Check the source conventions that keep each area's work in its own module.
 struct = sources['Admin\\StructureAdminController']
 users = sources['Admin\\UsersAdminController']
 plugins = sources['Admin\\PluginsAdminController']
-maint = sources['Admin\\MaintenanceAdminController']
+settings = sources['Admin\\SettingsAdminController']
 
 def only_in(needle, owner):
     return needle in sources[owner] and all(needle not in s for c, s in sources.items() if c != owner)
 
+# Forum/category rows are written by the structure module, with forum inserts
+# owned by models/Board.php so #67's re-parenting shares one path.
+board_src = open(os.path.join(ROOT, 'models', 'Board.php')).read()
 check('structure writes live only in the structure module',
-      only_in('INSERT INTO forums', 'Admin\\StructureAdminController')
-      and only_in('INSERT INTO categories', 'Admin\\StructureAdminController'))
+      only_in('INSERT INTO categories', 'Admin\\StructureAdminController')
+      and 'INSERT INTO forums' in board_src
+      and not any('INSERT INTO forums' in s for c, s in sources.items()))
 check('user tier writes live only in the users module',
       only_in('User::setGroup', 'Admin\\UsersAdminController')
       and only_in('User::setSuper', 'Admin\\UsersAdminController'))
 check('plugin lifecycle calls go through core Plugins',
       only_in('Plugins::', 'Admin\\PluginsAdminController') and 'Plugins::toggle' in plugins
       and 'Plugins::loadOne' in plugins)
-check('settings writes go through core Settings',
-      only_in('Settings::forPage', 'Admin\\MaintenanceAdminController') and 'Settings::coerce' in maint)
+# --- admin lists adopt the page value (issue #116, ADR 0004) --------------
+# Page truth comes from the DB at test time (issue #9); fixtures are removed
+# in finally blocks so the suite stays order-independent. A no-redirect
+# opener shares the admin session's cookie jar so redirect targets are visible.
+class NoRedir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        return None
+
+red_jar = http.cookiejar.CookieJar()
+redop = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(red_jar))
+login(redop, 'admin', 'admin123')
+noredir = urllib.request.build_opener(NoRedir(),
+                                      urllib.request.HTTPCookieProcessor(red_jar))
+
+def redirect_target(op, path):
+    try:
+        op.open(base + path).read()
+        return None, ''
+    except urllib.error.HTTPError as e:
+        e.read()
+        return e.code, e.headers.get('Location', '')
+
+def on_last_page(loc, pages, tail):
+    target = urllib.parse.urlsplit(loc)
+    query = urllib.parse.parse_qs(target.query, keep_blank_values=True)
+    if not target.path.endswith(tail):
+        return False
+    if pages > 1:
+        return query.get('page') == [str(pages)]
+    return 'page' not in query
+
+MARK = 'zz116 admin paging probe'
+db_sql("DELETE FROM modlog WHERE action='%s'" % MARK)
+actor_id = db_sql("SELECT id FROM users WHERE username='admin' LIMIT 1")
+db_sql("INSERT INTO modlog (actor_id, action, target_type, target_id, detail, created_at) VALUES "
+       + ','.join("(%s,'%s','board',0,'probe %d',NOW())" % (actor_id, MARK, i) for i in range(120)))
+try:
+    total = int(db_sql("SELECT COUNT(*) FROM modlog") or 0)
+    pages = (total + 49) // 50
+    code, loc = redirect_target(noredir, '/admin/modlog?page=999')
+    check('modlog out-of-range page redirects 302 to the last page',
+          code == 302 and on_last_page(loc, pages, '/admin/modlog'), (code, loc, pages))
+    _, _, last_html = get(op, loc)
+    check('modlog last page renders rows', 'recent-row' in last_html)
+    check('modlog uses the shared pager markup', '<div class="pagination">Pages:' in last_html)
+    check('modlog pager links ?page=N', '?page=' in last_html)
+    check('modlog pager no longer links modpage', 'modpage=' not in last_html)
+    code, _, old_html = get(op, '/admin/modlog?modpage=3')
+    check('old ?modpage=3 renders page one with 200, no error',
+          code == 200 and '<b>1</b>' in old_html and 'modpage=' not in old_html,
+          (code, '<b>1</b>' in old_html, 'modpage=' in old_html))
+finally:
+    db_sql("DELETE FROM modlog WHERE action='%s'" % MARK)
+
+bans_total = int(db_sql("SELECT COUNT(*) FROM bans") or 0)
+bans_pages = max(1, (bans_total + 49) // 50)
+code, loc = redirect_target(noredir, '/admin/bans?page=999')
+check('admin ban list out-of-range page redirects 302 to the last page',
+      code == 302 and on_last_page(loc, bans_pages, '/admin/bans'), (code, loc, bans_pages))
+_, _, bans_html = get(op, loc)
+check('admin ban list last page still lists bans', 'recent-row' in bans_html or 'No bans on record.' in bans_html)
+
+# --- AdminCP Users list pages past 50 accounts (issue #107) ---------------
+users_total = int(db_sql("SELECT COUNT(*) FROM users") or 0)
+users_pages = max(1, (users_total + 49) // 50)
+code, loc = redirect_target(noredir, '/admin/users?page=999')
+check('admin users out-of-range page redirects 302 to the last page',
+      code == 302 and on_last_page(loc, users_pages, '/admin/users'), (code, loc, users_pages))
+PAGER_PREFIX = 'zz107u'
+try:
+    db_sql("INSERT INTO users (username, email, password_hash, user_group, created_at) "
+           "SELECT CONCAT('%s', n), CONCAT('%s', n, '@example.invalid'), 'x', 'member', NOW() "
+           "FROM (SELECT a.N + b.N * 10 AS n FROM "
+           "(SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a, "
+           "(SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b) t"
+           % (PAGER_PREFIX, PAGER_PREFIX))
+    total = int(db_sql("SELECT COUNT(*) FROM users") or 0)
+    last = (total + 49) // 50
+    _, _, p1 = get(op, '/admin/users')
+    _, _, plast = get(op, '/admin/users?page=%d' % last)
+    check('admin users page 1 shows a pager when over 50 accounts', 'page=2' in p1, total)
+    newest = db_sql("SELECT username FROM users ORDER BY id DESC LIMIT 1")
+    check('admin users last page reaches the newest account', newest in plast, newest)
+    check('admin users page 1 is capped at 50 rows', p1.count('class="recent-row"') == 50,
+          p1.count('class="recent-row"'))
+finally:
+    db_sql("DELETE FROM users WHERE username LIKE '%s%%'" % PAGER_PREFIX)
+
+dan_id = db_sql("SELECT id FROM users WHERE username='dialup_dan' LIMIT 1")
+db_sql("INSERT INTO mfa_credentials (user_id, factor_type, secret_ciphertext, created_at)"
+       " VALUES (%s, 'totp', 'zz116probe', NOW())" % dan_id)
+try:
+    enrolled = int(db_sql("SELECT COUNT(DISTINCT user_id) FROM mfa_credentials") or 0)
+    mfa_pages = (enrolled + 99) // 100
+    code, loc = redirect_target(noredir, '/admin/security?filter=enrolled&page=999')
+    check('filtered mfa out-of-range page redirects 302', code == 302, (code, loc))
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(loc).query)
+    check('mfa redirect keeps the enrollment filter', query.get('filter') == ['enrolled'], loc)
+    check('mfa redirect lands on that filter last page',
+          on_last_page(loc, mfa_pages, '/admin/security'), (loc, mfa_pages))
+    _, _, land = get(op, loc)
+    check('mfa landing keeps the filter tab active',
+          re.search(r'data-filter="enrolled"[^>]*class="on"', land) is not None)
+    expected_ids = db_sql("SELECT DISTINCT user_id FROM mfa_credentials ORDER BY user_id"
+                          " LIMIT 100 OFFSET %d" % ((mfa_pages - 1) * 100)).splitlines()
+    rows = re.findall(r'<tr data-user="(\d+)"([^>]*)>', land)
+    actual_ids = [user_id for user_id, _ in rows]
+    check('mfa filtered landing shows the last page of enrolled users',
+          actual_ids == expected_ids, (actual_ids, expected_ids))
+    check('mfa filtered landing marks every row enrolled',
+          bool(rows) and all(' data-enrolled="yes"' in attrs for _, attrs in rows))
+finally:
+    db_sql("DELETE FROM mfa_credentials WHERE secret_ciphertext='zz116probe'")
+check('settings controller uses the core Settings registry',
+      only_in('Settings::forPage', 'Admin\\SettingsAdminController')
+      and 'Settings::coerce' in settings)
+# Look for a literal theme key bound to a prepared settings insert/upsert.
+# Reads and coercion can mention the key without writing it.
+def has_theme_upsert(src):
+    statements = re.findall(
+        r"""(\$\w+)\s*=\s*[^;]*?->\s*prepare\s*\(\s*['"]\s*INSERT\s+INTO\s+(?:settings|`settings`)(?=\s|\()""",
+        src, re.IGNORECASE)
+    return any(re.search(
+        rf"""(?<!\w){re.escape(stmt)}\s*->\s*execute\s*\(\s*\[\s*(['"])theme_overrides\1\s*,""",
+        src) for stmt in set(statements))
+
+
+controller_sources = {}
+for dirpath, _, names in os.walk(os.path.join(ROOT, 'controllers')):
+    for name in sorted(names):
+        if name.endswith('.php'):
+            path = os.path.join(dirpath, name)
+            controller_sources[os.path.relpath(path, ROOT)] = open(path).read()
+theme_owners = sorted(p for p, src in controller_sources.items() if has_theme_upsert(src))
+check('theme override upsert pattern appears only in the theme controller',
+      theme_owners == [os.path.join('controllers', 'Admin', 'ThemeAdminController.php')],
+      theme_owners)
 finish()

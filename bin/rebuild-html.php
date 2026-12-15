@@ -14,28 +14,15 @@ declare(strict_types=1);
 // plugin filters and old formatting on legitimate rows are left untouched.
 // Plugins are loaded so `post_body_html` filters reproduce the web output.
 
-if (PHP_SAPI !== 'cli') {
-    http_response_code(404);
-    exit;
-}
+$root = dirname(__DIR__);
+require_once $root . '/core/Bootstrap.php';
+\RetroBB\Core\Bootstrap::cli($root);
 
 $args = $argv ?? [];
 if (in_array('--help', $args, true) || in_array('-h', $args, true)) {
     echo "Usage: php bin/rebuild-html.php [--dry-run] [--all] [--batch=N] [--limit=N]\n";
     exit(0);
 }
-
-$root = dirname(__DIR__);
-require_once $root . '/core/Db.php';
-require_once $root . '/core/helpers.php';
-require_once $root . '/core/Slug.php';
-require_once $root . '/core/Hooks.php';
-require_once $root . '/core/BBCode.php';
-require_once $root . '/core/Mentions.php';
-require_once $root . '/core/Auth.php';
-require_once $root . '/core/Plugins.php';
-require_once $root . '/core/HtmlRepair.php';
-require_once $root . '/models/User.php';
 
 use RetroBB\Core\Db;
 use RetroBB\Core\HtmlRepair;

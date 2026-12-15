@@ -16,22 +16,23 @@ class UsersAdminController
     public function usersPage(): void
     {
         Guard::requireAdmin();
-        View::render('admin/users', ['users' => User::all(50), 'pageTitle' => 'Users — AdminCP']);
+        $page = \RetroBB\Core\Page::fromRequest(User::count(), 50);
+        $page->redirectIfOutOfRange();
+        View::render('admin/users', [
+            'users' => User::adminPage($page->page(), 50),
+            'page' => $page,
+            'pageTitle' => 'Users — AdminCP',
+        ]);
     }
 
     public function bansPage(): void
     {
         Guard::requireAdmin();
-        $perPage = 50;
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $pages = max(1, (int) ceil(\RetroBB\Models\Moderation::banCount() / $perPage));
-        if ($page > $pages) {
-            $page = $pages;
-        }
+        $page = \RetroBB\Core\Page::fromRequest(\RetroBB\Models\Moderation::banCount(), 50);
+        $page->redirectIfOutOfRange();
         View::render('admin/bans', [
-            'bans' => \RetroBB\Models\Moderation::banPage($page, $perPage),
+            'bans' => \RetroBB\Models\Moderation::banPage($page->page(), 50),
             'page' => $page,
-            'pages' => $pages,
             'pageTitle' => 'Bans — AdminCP',
         ]);
     }
@@ -88,6 +89,22 @@ class UsersAdminController
         }
         \RetroBB\Core\Modlog::log((int) $me['id'], 'mfa_reset', 'user', $id, (string) $target['username']);
         Guard::flashThenReturn('/admin/users', 'MFA reset for ' . $target['username'] . '.', true);
+    }
+
+    /** Staff verify an account by hand (ticket #60): for boards without mail. */
+    public function verifyUser(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/users');
+        $target = User::find($id);
+        if (!$target) {
+            Guard::flashThenReturn('/admin/users', 'That member no longer exists.');
+        }
+        if (!User::markVerified($id)) {
+            Guard::flashThenReturn('/admin/users', 'Could not verify that member — try again.');
+        }
+        \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'verify_email', 'user', $id, (string) $target['username']);
+        Guard::flashThenReturn('/admin/users', $target['username'] . ' marked as verified.', true);
     }
 
     public function unban(int $banId): void

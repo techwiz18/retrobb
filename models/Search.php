@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 
 /**
  * Keyword search over topic titles and post bodies (LIKE-based: predictable
@@ -47,20 +48,24 @@ class Search
     }
 
     /** @return array{topics: array, total: int} */
-    public static function query(array $terms, int $page = 1, int $perPage = 15): array
+    public static function query(array $terms, ?array $viewer, int $page = 1, int $perPage = 15): array
     {
         $pdo = Db::pdo();
         if (!$terms) {
             return ['topics' => [], 'total' => 0];
         }
+        // The viewer's forum scope is part of the query itself: a viewer who
+        // may see no forum gets the literal "0=1", never an unfiltered list.
         // Cap the page: deep OFFSETs on a LIKE scan cost more than they return.
         $page = max(1, min(self::MAX_PAGE, $page));
-        $where = [];
+        // Hidden content never matches: a soft-deleted topic and its posts
+        // (or a single hidden post) are gone as far as search is concerned.
+        $where = ['t.deleted=0', ForumAccess::visibleSql($viewer, 't.forum_id')];
         $whereParams = [];
         foreach ($terms as $t) {
             // LIKE metacharacters in user input match literally, not as wildcards.
             $like = self::like($t);
-            $where[] = '(t.title LIKE ? OR EXISTS (SELECT 1 FROM posts p WHERE p.topic_id=t.id AND p.body_bbcode LIKE ?))';
+            $where[] = '(t.title LIKE ? OR EXISTS (SELECT 1 FROM posts p WHERE p.topic_id=t.id AND p.deleted=0 AND p.body_bbcode LIKE ?))';
             $whereParams[] = $like;
             $whereParams[] = $like;
         }
@@ -80,7 +85,7 @@ class Search
         $st = $pdo->prepare(
             "SELECT t.id, t.title, t.slug, t.user_id, t.posts_count, t.last_post_at, f.id AS forum_id, f.name AS forum_name,
               ($orderSql) AS title_hits,
-              (SELECT p.body_bbcode FROM posts p WHERE p.topic_id=t.id ORDER BY p.id LIMIT 1) AS snippet
+              (SELECT p.body_bbcode FROM posts p WHERE p.topic_id=t.id AND p.deleted=0 ORDER BY p.id LIMIT 1) AS snippet
              FROM topics t JOIN forums f ON f.id=t.forum_id
              WHERE $whereSql ORDER BY title_hits DESC, t.last_post_at DESC LIMIT ? OFFSET ?"
         );
@@ -92,12 +97,5 @@ class Search
         $st->bindValue($i++, $offset, \PDO::PARAM_INT);
         $st->execute();
         return ['topics' => $st->fetchAll(), 'total' => $total];
-    }
-
-    /** How many pages exist for a result set, never above the hard cap. */
-    public static function pageCount(int $total, int $perPage = 15): int
-    {
-        $pages = (int) ceil($total / max(1, $perPage));
-        return max(1, min(self::MAX_PAGE, $pages));
     }
 }

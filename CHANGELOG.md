@@ -1,7 +1,278 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+
+## [1.0.0-rc.1] - 2026-12-14
+### Security
+- Re-audit fixes (audit R-1 to R-4): a remember-me cookie no longer signs in past a second factor, and enrolling or resetting a factor revokes every remembered browser; changing your email needs your current password and leaves the new address unverified until its link is used; verification mail is capped at three per account per hour; the sign-in MFA gate, remember-me resume and forum permissions fail closed when the database cannot answer (only a missing table reads as "nothing configured").
 ### Added
+- `scripts/prune-merged.sh` removes local branches (and their clean worktrees) already merged into `origin/main`; dry run by default, `--delete` to act, `--remote` for the matching `origin` branch. Covered by the `prunetest` suite (#140).
+
+### Changed
+- `scripts/prune-merged.sh` accepts branch names to limit a run, and `--help`; `branchcheck.py --install-hook` also installs a pre-commit hook that refuses commits on `workspace`; `lint.sh` says so when ruff is missing instead of skipping silently; `hygienecheck.py` no longer prints an invalid-escape warning (agent-environment retro).
+- Post prose is capped at 34em so lines run about 75 characters instead of about 89 beside the avatar column (#127).
+- Design-integrity review fixes (#125): the installer's active step, the avatar initial and the midnight light muted text now meet their contrast floors in every skin and mode (`Muted text on page background` joins `Theme::CONTRAST_PAIRS`), the retro page frame and avatar no longer paint an opaque white inset shadow (the design guard now scans `box-shadow`), and the AdminCP dashboard cards no longer borrow the flame and lock state icons.
+- Design guard (issue #131, spec #125): the static hygiene suite now enforces
+  the design contract with five rules, each proven on deliberately bad
+  fixtures: no colour literal outside the token blocks (stylesheet, `<style>`
+  blocks, inline styles), the stylesheet's token set equals `Theme::TOKENS`
+  for every skin and mode, complete dark maps with matching auto maps, shipped
+  palettes meeting every contrast pair (plus the avatar initial at its worst
+  hue), and no decorative emoji in view chrome. The guard is file-level, not a
+  browser; limits are listed in `scripts/hygienecheck.py`. Leaks it found are
+  fixed: ban, plugin and installer status colours now use `.status-ok/-bad/-warn`
+  tokens, the installer's requirement ticks read OK/Missing, the sitemap
+  stylesheet uses the board stylesheet and tokens, and stray decorative
+  emoji (mention alert, empty report queue, super-admin star) are gone.
+  The theme suite adds the skin x theme render matrix.
+- Board chrome hierarchy (issue #127, spec #125): the masthead is a solid
+  `header-bg` surface with header-text tagline; the category band
+  (`title-a` to `cat`) is the only gradient bar. Each page now has one `h1`
+  and `h2` sections (page titles are plain headings with a rule, the empty
+  "Board Index" bar is gone; the board index heading is "Forums"). Type is
+  15px on a 1.55 line height on the 11/12/13/15/16/18px scale and the panel
+  is 880px wide. AdminCP/ModCP in the user box are neutral small buttons;
+  New/Pinned/Locked text badges render at every width. Class names and
+  breakpoints are unchanged.
+
+- Board accessibility (issue #128, spec #125): a skip link is the first
+  focusable element and targets `main#main`; the search field has a visually
+  hidden label (placeholder kept); one global `:focus-visible` ring uses the
+  link token; the skin/theme controls are 24px tall (44px on phones); generated
+  avatar initials are now 45% saturation / 38% lightness with white text, at or
+  above 3:1 for every hue. No JavaScript added.
+- Board chrome draws its own icons: one inline SVG sprite (folder, folder-new, topic, hot, lock, pin) replaces the system emoji on forum and topic rows, the Info Center, locked and warning notices and the AdminCP/ModCP card labels. Folders use the accent token; the rest follow the text colour. State icons carry a hidden text label. Reaction emoji and the picker are unchanged (#129).
+- The theme token contract is complete (issue #126, spec #125): thirteen tokens
+  (`header-bg`, `header-text`, `accent`, `accent-text`, `strong-text`,
+  `code-bg`, `code-text`, `success-*`, `danger-*`, `warn-*`) join the existing
+  twenty-two, every skin defines them in both modes, and the composer toolbar,
+  locked notice, flash messages, group badges, code block, pill and avatar text
+  now follow the active skin and mode instead of fixed colours. Every dark map
+  now defines the category value that used to fall back to the light one.
+  Existing override documents stay valid; the editor lists the new tokens.
+  `Theme::shippedPalette()` and `Theme::effectivePalette()` expose the palettes.
+- The AdminCP theme editor and the installer show the real palette (issue #130,
+  spec #125). One server-rendered preview strip (masthead, category band, two
+  forum rows with a folder, a link, a chip and a button) shows the selected skin
+  and mode with the board's current colours; token inputs are grouped as Header,
+  Surfaces, Text and links, Accent and chips, Bars and buttons, Inputs, Notices
+  and Code. After a save, a text/background pair below 4.5:1 shows a non-blocking
+  warning naming the pair; saving, validation and reset are unchanged. The
+  installer's three hand-drawn swatches are now three cards, each with a light
+  and a dark half using the shipped values, and midnight is described as navy
+  bars on a white body. The silver light muted colour is darkened to reach 4.5:1
+  on the bar background.
+- Every CLI script now states its mode in one line (`Bootstrap::cli()`), which
+  owns the empty-404 refusal of a direct web request, so a new `bin/` script
+  cannot forget it and no script carries its own SAPI check or require list.
+
+- Every list now pages through one `?page=N` address and the one shared pager:
+  a `/topic/…/page-N` link redirects 301 to the query form, and an
+  out-of-range page redirects 302 to the last page without being cached instead
+  of rendering a blank list (issue #117, ADR 0004). The mod log takes `page`
+  like every other list, so the old `modpage` parameter is gone.
+- The AdminCP ban list, the mod log and the MFA enrollment overview page
+  through one shared page value: an out-of-range `?page=` request now
+  redirects 302 to the last page instead of rendering a blank list, and each
+  renders through the shared pager (issue #116, ADR 0004). The mod log pages
+  with `?page=N` like every other list; an old `?modpage=N` address renders
+  page one and is no longer read or linked. The MFA overview keeps its
+  enrollment filter on page links, and its model returns rows, counts, the
+  normalised filter and the filter's total instead of a page and page count.
+- The forum topic list pages through one shared page value: an out-of-range
+  `?page=` request now redirects 302 to the last page instead of rendering a
+  blank list, and the pager links `?page=N` with page one as the bare forum
+  address (issue #113, ADR 0004).
+- The members list, the ModCP ban list, private messages (inbox, sent, trash),
+  alerts and the report queue use the same page value and pager: an
+  out-of-range `?page=` request redirects 302 to the last page, and the
+  members and ModCP bans pre-fetch clamp is gone (issue #115, ADR 0004).
+### Internal
+- `Moderation::postActionError()` now takes a required `bool $topicLocked` (third argument) instead of reading `$post['locked'] ?? 0`, so a caller that forgets the lock can no longer read as unlocked; `TopicController::show()` no longer patches `locked` onto post rows (#162).
+- `scripts/runtests.py` now prints a failing suite's `FAIL` assertions in the gate summary instead of only the last output lines, so the failing check no longer hides behind server-log noise; `hygienecheck` covers `failure_lines`.
+- `User::adminPage(int $page, int $perPage)` is new: one page of the AdminCP Users list, oldest first, with `email_verified`. `UsersAdminController::usersPage` no longer calls `User::all(50)` (#107).
+- The design guard's contrast rule now also checks every text/background pair it can derive from the stylesheet (a rule that sets one token as `color` and tokens as `background`, gradients on both stops), not only `Theme::CONTRAST_PAIRS`, so an unlisted pair can no longer slip through. Limits are listed in the suite comments (#136).
+- `CHANGELOG.md` now merges with git's `union` driver (`.gitattributes`), so parallel branches that each add a bullet to the same section keep both sides without a conflict. `hygienecheck` fails when the Unreleased or newest release section holds a duplicated bullet or a repeated `###` heading, with deliberately bad fixtures so the rule cannot go quiet (#135).
+- New `icon(name, label)` helper in `core/helpers.php` renders a sprite icon (#129).
+- `Theme` gains `shippedPalette($skin, $mode)`, `effectivePalette($skin, $mode, ?$doc)` and
+  `shippedParseCount()`; `Theme::TOKENS` grows from 22 to 35 names (issue #126).
+- New `Theme::contrast($a, $b)`, `Theme::failingPairs($palette)`, `Theme::GROUPS`,
+  `Theme::CONTRAST_PAIRS`, and `core/ThemePreview.php` (`render($skin, $mode, ?$palette, $caption)`,
+  `skinCard($skin, $label, $description)`) (issue #130).
+- Avatar uploads now cross a shared image module (`core/ImageStore.php`,
+  `core/ImagePolicy.php`, `core/ImageResult.php`, issue #94): the byte cap,
+  type allowlist, generated names, move-or-resize and deletion live in one
+  place with identical messages, folders and name formats, so the logo
+  caller can move onto the same interface next (#95).
+- The shared dev/test image `retrobb-php` now ships GD with PNG, JPEG and
+  WebP support (issue #92), so the theme suite exercises the logo resize
+  branch instead of skipping it.
+- Uploaded board logos are no longer tracked by git: `public/logos/*` is
+  ignored the way `public/avatars/*` already was, while the folder ships with
+  a `.gitkeep` and its `.htaccess` stays tracked (issue #95).
+
+- `Search::pageCount()` is removed; use `Page::pageCount()` (ADR 0004, #117).
+  The forwarded-header helpers `proxy_header_name()`, `proxy_ranges()`,
+  `proxy_list_valid()` and `proxy_range_matches()` in `core/helpers.php` are
+  removed; `proxy_trust()` returns the `ProxyTrust` module that answers every
+  forwarded-header question (#111).
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->
+
+- `ForumAccess::visibleSql()` (added with issue #99) is now the only way every
+  topic listing scopes itself: search, the forum page's topic list, the merge
+  picker, a profile's recent posts, the alerts list and its bell badge, and
+  both sitemap lists take a required viewer (`?array`, null = guest) and apply
+  the predicate inside their queries. The interim optional predicate/id-list
+  parameters whose null meant "unfiltered" are gone — `Search::query()`,
+  `Board::topics()`, `Notification::list()`, `Notification::unreadCount()`
+  and `Moderation::warningsFor()` changed signature, so out-of-tree callers
+  passing the old arguments will fail with an argument error. On upgrade,
+  review calls to `Topic::search($q, $excludeId, $viewer)`:
+  the third argument now takes the viewer instead of a forum-ID list.
+- The moderation queue now requires a viewer:
+  `Report::openList($viewer)` (optionally pass `$page` and `$perPage`) and
+  `Report::openCount($viewer)`. `ForumAccess::forumIds()` is now private;
+  external callers should scope their queries with the SQL predicate from
+  `ForumAccess::visibleSql($viewer)`. It defaults to the `forum_id` column and
+  the `ForumAccess::VIEW` action; pass the column and action as the optional
+  second and third arguments.
+- The sitemap is scoped to the current viewer. Signed-in responses use
+  `Cache-Control: private, no-cache` and must be revalidated before reuse.
+  Guests still receive `Cache-Control: public, max-age=3600` (issue #100).
+
+<!-- /coderabbit-ai-generated:v1 -->
+- The visibility rule is now guarded statically and at the boundary
+  (issue #101): `hygienecheck` fails when a controller or model queries topics
+  without the visibility module (the importer, `Post::find` and unread-id
+  derivation are exempt) or when a module outside it builds a viewer forum-id
+  list (the forum counter/recount queries are exempt), and the HTTP suite
+  proves a member who may view no forum gets empty search, alerts and profile
+  pages with a 200, a matching zero badge, and no server error.
+
+### Fixed
+- The AdminCP Users list now pages (50 per page, same pager and out-of-range redirect as the ban list) instead of stopping at the oldest 50 accounts, which left every later account unreachable (#107).
+- Dark Midnight and dark Silver (and their Auto maps) now meet 4.5:1 on pairs the old guard never listed: the button label on the lighter gradient stop (`btn-a`) in both skins, and body text on Silver's table-header shade (`head-b`, behind the member-group badge). The three affected colours were darkened slightly (#136).
+- The generated avatar initial now scales with its box instead of carrying an inline pixel size, so at 360px it fits the shrunken avatar rather than overflowing it; desktop proportion is unchanged (46% of the box). On phones the Skin and Theme switchers wrap as two whole groups, so "Auto" no longer sits alone on its own line (#142).
+- `scripts/testenv.sh` now rejects an unknown positional argument with a usage message and exit 2 instead of silently building the default board on :8081 (#138).
+- The alert bell badge now counts exactly the alerts the alerts page shows:
+  both use one shared filter, so an alert with no topic (for example a
+  warning) and an alert whose topic row is gone keep appearing and count, and
+  alerts in forums the viewer may not view appear in neither (issue #100).
+- The moderation report queue no longer leaks a hidden forum: the list, its
+  count and the nav badge are filtered by the viewer's forum visibility, and
+  the resolve form, warn form, handle, delete-post and warn-author endpoints
+  return 404 for a report whose topic the viewer may not view — administrators
+  included, with no bypass. A guessed report id changes nothing (issue #99).
+- `/viewtopic.php?t=` now returns 404 for a topic in a forum the viewer may not
+  view instead of 301-redirecting to a URL that carries its title; visible
+  topics still redirect to their canonical URL (issue #99).
+- A resized transparent masthead logo keeps its alpha channel instead of
+  gaining a black background (issue #95): the logo upload path moved onto the
+  shared image module, which applies PNG/WebP alpha when downscaling. The
+  theme suite now uploads an oversized transparent PNG through the real form
+  and asserts the stored file still carries an alpha channel, plus WebP
+  transparency.
+- The two-step verification enrollment page painted a blank white square
+  instead of a scannable code (issue #87): `Qr::toSvg()` drew each dark run as
+  a bare horizontal line, which encloses no area, so the filled path rendered
+  nothing. Each run is now a closed 1-module-tall rectangle, and `qrcodcheck`
+  fails if the SVG path is anything but filled rectangles.
+
+## [0.7.0-beta.3] - 2026-11-30
+### Added
+- The installer's **Board URL** field now starts with the address the install
+  is being completed on (`https://<host>/`, or the detected scheme), so
+  canonical links, the sitemap and password-reset/verification email work
+  without the operator guessing; it stays editable, is skipped for an IP,
+  `localhost` or any host that is not a plain hostname, and is only stored
+  when the form is submitted. The label now says what the field is for, and
+  the success page points to **AdminCP → Settings** when it is left empty.
+
+### Fixed
+- A fresh install on a clean database no longer dies at the last step with the
+  generic **Installation error** page (`Class "RetroBB\Core\PostBody" not
+  found`, then `RetroBB\Models\Board`) before the welcome thread exists:
+  `public/install.php` now loads `core/PostBody.php` and `models/Board.php`,
+  which `Topic::create` needs, and `installcheck` completes the wizard on a
+  clean database and asserts the seeded welcome topic belongs to the new owner.
+
+## [0.7.0-beta.2] - 2026-11-30
+### Fixed
+- Fresh installs on hosts whose MySQL/MariaDB default engine is MyISAM (common
+  on cPanel) no longer die part-way through the migrations with
+  `ERROR 1824 Failed to open the referenced table 'users'`. The connection now
+  pins `default_storage_engine=InnoDB`, so every table is created InnoDB
+  (foreign keys and transactions work), and the installer refuses a server
+  without InnoDB up front with a message naming the setting to ask the host
+  for. `installcheck` now asserts the installed tables are InnoDB.
+
+## [0.7.0-beta.1] - 2026-11-30
+### Added
+- MFA policy `everyone` (issue #81): **AdminCP → Security** gains a fourth
+  two-step verification policy, **Required for everyone**, extending the
+  existing prompt-based enforcement from staff to every account. A member
+  the policy names who has not enrolled is sent to `/settings/security` at
+  sign-in, sees the reminder banner while browsing (no session is ever
+  broken mid-browse), and cannot start topics, reply or send private
+  messages until they enroll — the posting gate that already required a
+  verified address (issue #60), reused as-is, so browsing, reading and
+  profile changes are untouched and a first enrollment still mints the ten
+  recovery codes. There is no dated grace window: the prompt is the staff
+  model, immediate and stateless, and turning the policy off restores
+  normal access instantly with no data change. `docs/ops/mfa.md` documents
+  the policy and the support path (super-admin MFA reset) for a member who
+  loses every factor.
+- Mass moderation (issue #66): staff get checkbox selection on a forum's topic
+  list (with select-all-on-page) and a confirm step at `GET /mod/topics/bulk`.
+  Confirming applies one action — move, delete, lock, unlock, pin or unpin —
+  to the whole selection in a single transaction through
+  `POST /mod/topics/bulk`: a refusal on any topic rolls the batch back, the
+  flash reports every topic's outcome, and each affected topic is modlogged
+  with the actor and action. Delete goes through the soft-delete path, a move
+  offers and re-checks only destinations the actor may start topics in, and
+  the selection is capped at `topics_per_page`.
+- Soft deletions (issue #65): deleting a post or topic hides it and records who
+  did it and when (`deleted`, `deleted_by`, `deleted_at` on both tables)
+  instead of removing the row. Hidden content leaves forum and topic listings,
+  search, the sitemap, profile histories, forum stats, last-post cells and the
+  stored forum/user counts; staff see it in place with **Restore** and
+  **Purge** controls and can still open a hidden topic by URL. Deleting a
+  topic's opening post hides the whole topic, a purge is refused unless the
+  content is already hidden (so counts are never refunded twice), and every
+  hide, restore and purge is modlogged with the actor and target.
+- MFA enrollment QR code (issue #79): the enrollment page shows a scannable
+  QR code first, rendered as inline SVG by a new pure-PHP encoder
+  (`core/Qr.php`, byte mode, error-correction level M, automatic version,
+  4-module quiet zone — no GD, no JavaScript, no image endpoint, so the
+  provisioning URI never appears in a URL or an access log). A
+  "Can't scan? Enter this key" disclosure keeps the Base32 secret, a copy
+  button and the `otpauth://` link for manual entry; confirming a code is
+  unchanged. `scripts/qrcodcheck.py` verifies the encoder module-for-module
+  against committed golden matrices generated by an independent Python
+  implementation.
+- AdminCP app-key provisioning (issue #78): **AdminCP → Security** (super admin,
+  step-up) gains **Generate app key** when the board has none. It writes a
+  random 64-hex `app_key` into `config.php` by merging the existing returned
+  array through a sibling temp file and `rename()`, preserving the file mode, so
+  a failed write cannot truncate a live config. An unwritable `config.php`
+  shows the exact line to paste and the `RETROBB_APP_KEY` alternative instead;
+  the key is never stored in the settings table. An existing key is shown as
+  "key configured" with an 8-character fingerprint and is never rotated, and
+  each generation is one `mfa_app_key_generate` mod-log entry with no secret.
+  Member-facing copy for a keyless board is now neutral ("Two-step verification
+  isn't available on this board yet."); the actionable notice lives on the
+  AdminCP dashboard and Security tab.
+- Email verification (issue #60): registration mails one single-use activation
+  link (stored only as a SHA-256 hash, valid for a day), and a new link retires
+  the old one. A member may sign in before verifying but cannot start topics,
+  reply or send private messages until then — the refusal lands on
+  `/verify-email`, which requests a fresh link. Staff can verify an account by
+  hand from AdminCP (CSRF-guarded and modlogged), and the migration marks every
+  existing account verified so an upgrade blocks nobody. Responses never reveal
+  whether an address belongs to an account.
 - Mobile stacking (issue #1): on phones topic rows become one wrapping meta
   line (title, author, replies, views, last post), post header/footer actions
   and recent/profile rows wrap instead of squeezing, composer inputs never
@@ -50,6 +321,48 @@
   tabs over a thumb-sized grid insert at the cursor, the plain textarea keeps
   working without JavaScript, and the panel overlays the composer on wide
   screens but joins the flow above it on narrow ones.
+- Board-wide closed state (issue #63): a super admin can close the board from
+  AdminCP Settings with a configurable notice (CSRF-guarded, modlogged).
+  Non-staff get the notice with HTTP 503 and `Retry-After` on every board
+  route, while moderators and administrators browse and post normally.
+  Sign-in, sign-out, the installer and static assets stay reachable, and
+  reopening applies on the next request.
+- Optional homepage link (issue #61): AdminCP Settings takes an absolute
+  http(s) URL that adds one Home entry to the main nav on every skin; blank
+  shows nothing, and relative, `javascript:` or malformed values are refused
+  with a message instead of saved. Plugin nav links keep their order.
+- Importer re-run guard (issue #62): every imported user, category, forum,
+  topic and post records its local id in the new `import_links` table, so a
+  retried or interrupted phpBB/SMF import skips rows it already created instead
+  of duplicating them, and the AdminCP import page now says retries are safe.
+  Run database updates after upgrading or the importer asks for them.
+- Per-forum permissions by group (issue #64): each forum carries a
+  view/reply/start matrix for guest, member, moderator and administrator,
+  edited under **AdminCP → Structure → Permissions** (CSRF-guarded and
+  modlogged). The board index, forum and topic pages, search and the sitemap
+  hide what a viewer may not view, a direct URL answers 404 like a missing
+  forum, posting is checked on the server, and move/split/merge only offer
+  targets the actor may use. A forum with no overrides keeps today's
+  behaviour: public, members may post. After upgrading, run database updates
+  (AdminCP or `php bin/migrate.php`) to create the new table.
+
+### Internal
+- Soft deletion (#65) renamed `Post::delete($id)` and `Topic::delete($id)` to
+  `Post::hide($id, $actorId)` and `Topic::hide($id, $actorId)`; the old names
+  are gone, so out-of-tree callers fail with an undefined-method error.
+  `Post::posts($topicId, $page, $perPage, bool $includeHidden = false)` gained
+  a trailing parameter (staff views pass `true`).
+- Sub-forums (#67): `Board::renameForum($id, $name, $desc, $categoryId, $parentId = 0)`
+  gained a trailing `$parentId`, and `Board::addForum($categoryId, $name, $desc, $parentId = 0)`
+  is new.
+- Email verification (#60): `User::create($username, $email, $password, bool $verified = false)`
+  gained a trailing `$verified`; the installer passes `true`.
+- `AuthController::throttleKey()`, `loginBlocked($key, int $max = 10)`,
+  `loginFailed()` and `loginCleared()` are now public static so
+  `MfaController` shares the sign-in throttle (#53).
+- `ImportController::importUser()`, `importTopic()` and `importPost()` (private)
+  now return `bool`, and the private `mapTable()`, `putMap()` and `getMap()`
+  were removed (#62).
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and

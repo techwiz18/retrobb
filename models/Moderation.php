@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\ForumAccess;
 use RetroBB\Core\Modlog;
 
 class Moderation
@@ -40,13 +41,13 @@ class Moderation
         return true;
     }
 
-    /** @return array warnings newest first */
-    public static function warningsFor(int $userId): array
+    /** @return array warnings newest first; $viewer scopes the topic link. */
+    public static function warningsFor(?array $viewer, int $userId): array
     {
         $st = Db::pdo()->prepare(
             'SELECT w.*, u.username AS warned_by_name, t.slug AS topic_slug
              FROM warnings w JOIN users u ON u.id=w.warned_by
-             LEFT JOIN topics t ON t.id=w.topic_id
+             LEFT JOIN topics t ON t.id=w.topic_id AND ' . ForumAccess::visibleSql($viewer, 't.forum_id') . '
              WHERE w.user_id=? ORDER BY w.id DESC'
         );
         $st->execute([$userId]);
@@ -116,12 +117,24 @@ class Moderation
         return null;
     }
 
+    /** The same shield for topics (#35); single and bulk deletes both ask it. */
+    public static function staffTopicError(array $topic, int $actorId, bool $actorSuper, string $verb): ?string
+    {
+        if ((int) ($topic['user_id'] ?? 0) !== $actorId
+            && ($topic['author_group'] ?? 'member') !== 'member'
+            && !$actorSuper) {
+            return 'Only super admins can ' . $verb . ' staff topics.';
+        }
+        return null;
+    }
+
     /** Shared post edit/delete policy (#34): the topic page buttons and the
         endpoints consume the same rule. Null = allowed, else the refusal
-        message the endpoint flashes. $post must carry the topic's `locked`
-        flag (Post::find does); $firstPostId/$postCount let a listing pass the
-        values it already has instead of re-querying per post. */
-    public static function postActionError(array $post, string $action, ?int $firstPostId = null, ?int $postCount = null): ?string
+        message the endpoint flashes. $topicLocked is required, never read off
+        $post, so a caller cannot forget it and read as "unlocked";
+        $firstPostId/$postCount let a listing pass the values it already has
+        instead of re-querying per post. */
+    public static function postActionError(array $post, string $action, bool $topicLocked, ?int $firstPostId = null, ?int $postCount = null): ?string
     {
         $me = \RetroBB\Core\Auth::user();
         if (!$me) {
@@ -143,7 +156,7 @@ class Moderation
             }
             return null;
         }
-        if ((int) ($post['locked'] ?? 0) === 1) {
+        if ($topicLocked) {
             return 'This topic is locked.';
         }
         $mins = \RetroBB\Core\Settings::int('delete_window_mins');
@@ -154,7 +167,7 @@ class Moderation
         // only post (which removes the whole topic) — otherwise mods only.
         $firstPostId ??= Topic::firstPostId((int) $post['topic_id']);
         if ((int) $post['id'] === $firstPostId) {
-            $postCount ??= Db::countQuery('SELECT COUNT(*) c FROM posts WHERE topic_id=?', [(int) $post['topic_id']]);
+            $postCount ??= Db::countQuery('SELECT COUNT(*) c FROM posts WHERE topic_id=? AND deleted=0', [(int) $post['topic_id']]);
             if ($postCount > 1) {
                 return 'The opening post can only be removed by a moderator.';
             }
@@ -243,5 +256,121 @@ class Moderation
         $st->bindValue(2, $offset, \PDO::PARAM_INT);
         $st->execute();
         return $st->fetchAll();
+    }
+
+    /** Actions a bulk run may apply (#66). */
+    public const BULK_ACTIONS = ['move', 'delete', 'lock', 'unlock', 'pin', 'unpin'];
+
+    /**
+     * Apply one action to many topics in a single transaction (#66).
+     *
+     * Each topic goes through its single-topic write path — Topic::hide(),
+     * Topic::move(), Topic::setFlags() — so counters, ghosts and modlog rows
+     * come out exactly as they would one at a time. A refusal on any topic
+     * throws: the transaction rolls the whole batch back, modlog included.
+     * The caller has already checked ForumAccess for a move destination.
+     *
+     * @param int[] $ids topics in the order they should be applied
+     * @return array{ok: bool, error: string|null, results: array<int, array{id: int, title: string, ok: bool, message: string}>}
+     */
+    public static function bulkTopics(array $ids, string $action, int $destForumId = 0): array
+    {
+        $me = \RetroBB\Core\Auth::user();
+        $actor = (int) ($me['id'] ?? 0);
+        if (!in_array($action, self::BULK_ACTIONS, true)) {
+            // Never fall through to a write: the delete branch is the default.
+            return ['ok' => false, 'error' => 'Unknown bulk action.', 'results' => []];
+        }
+        $topics = [];
+        foreach (array_values(array_unique(array_map('intval', $ids))) as $id) {
+            $topic = Topic::find($id);
+            if (!$topic) {
+                return self::bulkRolledBack($topics, $id, 'That topic no longer exists.');
+            }
+            $topics[$id] = $topic;
+        }
+        $results = [];
+        $failure = null;
+        try {
+            Db::transact(function () use ($topics, $action, $destForumId, $actor, &$results, &$failure): void {
+                $flag = in_array($action, ['lock', 'unlock'], true) ? 'locked'
+                    : (in_array($action, ['pin', 'unpin'], true) ? 'pinned' : '');
+                foreach ($topics as $id => $topic) {
+                    $title = (string) $topic['title'];
+                    if ($flag !== '') {
+                        $want = ($action === 'lock' || $action === 'pin') ? 1 : 0;
+                        if ((int) $topic[$flag] === $want) {
+                            $results[$id] = ['ok' => true, 'message' => 'unchanged'];
+                            continue;
+                        }
+                        Topic::setFlags($id, $flag, $want);
+                        Modlog::log($actor, $action, 'topic', $id, mb_substr($title, 0, 150));
+                        $results[$id] = ['ok' => true, 'message' => $action === 'lock' ? 'locked'
+                            : ($action === 'unlock' ? 'unlocked' : ($action === 'pin' ? 'pinned' : 'unpinned'))];
+                        continue;
+                    }
+                    if ($action === 'move') {
+                        if ((int) $topic['forum_id'] === $destForumId) {
+                            $results[$id] = ['ok' => true, 'message' => 'already there'];
+                            continue;
+                        }
+                        // Topic::move writes its own modlog row and recounts both forums.
+                        $res = Topic::move($id, $destForumId, false, $actor);
+                        if (!$res['ok']) {
+                            $failure = [$id, (string) $res['error']];
+                            throw new \RuntimeException((string) $res['error']);
+                        }
+                        $results[$id] = ['ok' => true, 'message' => 'moved'];
+                        continue;
+                    }
+                    if ((int) $topic['deleted'] === 1) {
+                        $results[$id] = ['ok' => true, 'message' => 'already deleted'];
+                        continue;
+                    }
+                    // Same shield as the single-topic delete.
+                    if ($err = self::staffTopicError($topic, $actor, \RetroBB\Core\Auth::isSuper(), 'delete')) {
+                        $failure = [$id, $err];
+                        throw new \RuntimeException($err);
+                    }
+                    Topic::hide($id, $actor);
+                    Modlog::log($actor, 'delete', 'topic', $id, mb_substr($title, 0, 150));
+                    $results[$id] = ['ok' => true, 'message' => 'deleted'];
+                }
+            });
+        } catch (\Throwable $t) {
+            [$failId, $message] = $failure ?? [0, 'The batch was rolled back.'];
+            return self::bulkRolledBack($topics, $failId, $message);
+        }
+        $out = [];
+        foreach ($topics as $id => $topic) {
+            $out[] = [
+                'id' => $id,
+                'title' => (string) $topic['title'],
+                'ok' => true,
+                'message' => $results[$id]['message'] ?? 'unchanged',
+            ];
+        }
+        return ['ok' => true, 'error' => null, 'results' => $out];
+    }
+
+    /**
+     * Per-topic outcome after a rollback: the failing topic carries the reason,
+     * everything else says plainly that it was not applied.
+     *
+     * @param array<int, array> $topics
+     * @return array{ok: bool, error: string, results: array<int, array{id: int, title: string, ok: bool, message: string}>}
+     */
+    private static function bulkRolledBack(array $topics, int $failId, string $message): array
+    {
+        $out = [];
+        foreach ($topics as $id => $topic) {
+            $out[] = [
+                'id' => $id,
+                'title' => (string) $topic['title'],
+                'ok' => false,
+                'message' => $id === $failId ? $message : 'not applied (batch rolled back)',
+            ];
+        }
+        return ['ok' => false, 'error' => $message, 'results' => $out];
     }
 }

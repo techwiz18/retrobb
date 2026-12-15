@@ -6,15 +6,15 @@ $nextStep = is_array($next ?? null) ? (string) ($next['step'] ?? 'users') : 'use
 $nextOffset = is_array($next ?? null) ? (int) ($next['offset'] ?? 0) : 0;
 $importToken = (string) ($token ?? ($_SESSION['import_token'] ?? ''));
 ?>
-<div class="maintitle">AdminCP — Import</div>
+<h1 class="maintitle">AdminCP — Import</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'import']); ?>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($stage === 'form'): ?>
-<p class="muted">Bring over users (passwords keep working), categories, forums, topics and posts from phpBB 3.x or SMF 2.x. Your existing board stays put — imports only add. Skipped: polls, attachments, PMs, bans, avatars, permissions. Don't run twice: re-running imports everything again.</p>
+<p class="muted">Bring over users (passwords keep working), categories, forums, topics and posts from phpBB 3.x or SMF 2.x. Your existing board stays put — imports only add. Skipped: polls, attachments, PMs, bans, avatars, permissions. Retries are safe: rows already imported are skipped, so a stopped or interrupted import can simply be run again.</p>
 <form method="post" action="<?= e(url('/admin/import/test')) ?>" class="form" style="max-width:560px">
 <?= \RetroBB\Core\Csrf::field() ?>
 <label>Source board<br><select name="source"><option value="phpbb">phpBB 3.x</option><option value="smf">SMF 2.x</option></select></label><br><br>
-<div class="cat-row">Source database (read-only access is enough)</div>
+<h2 class="cat-row">Source database (read-only access is enough)</h2>
 <div class="admin-grid">
   <label>Host<br><input name="host" value="127.0.0.1"></label>
   <label>Port<br><input name="port" value="3306" size="6"></label>
@@ -43,7 +43,7 @@ $importToken = (string) ($token ?? ($_SESSION['import_token'] ?? ''));
 </form>
 <?php elseif ($stage === 'run'): ?>
 <?php /** @var string $step */ /** @var array $tally */ ?>
-<div class="maintitle">Importing: <?= e($step) ?>…</div>
+<h2 class="maintitle">Importing: <?= e($step) ?>…</h2>
 <div class="recent-list">
   <div class="recent-row"><span>Users</span><b><?= (int) ($tally['users'] ?? 0) ?></b></div>
   <div class="recent-row"><span>Forums</span><b><?= (int) ($tally['forums'] ?? 0) ?></b></div>

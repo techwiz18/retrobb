@@ -1,6 +1,6 @@
 import os, re, subprocess, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _harness import check, note, finish
+from _harness import check, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
@@ -81,7 +81,9 @@ post(mem2, '/settings/profile', {'csrf': csrf(ehtml), 'form': 'password', 'curre
 
 # sitemap xsl follows theme cookie
 dark = session(); set_theme(dark, 'dark')
-check('xsl dark', '#14161b' in dark.open(base + '/sitemap.xsl').read().decode())
+xdark = dark.open(base + '/sitemap.xsl').read().decode()
+check('xsl dark', 'class="skin-classic theme-dark"' in xdark and 'style-retro.css' in xdark)
 light = session(); set_theme(light, 'light')
-check('xsl light', '#dfe3ee' in light.open(base + '/sitemap.xsl').read().decode())
+xlight = light.open(base + '/sitemap.xsl').read().decode()
+check('xsl light', 'class="skin-classic theme-light"' in xlight and '#' not in xlight.split('<style>')[1].split('</style>')[0])
 finish()

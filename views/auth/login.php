@@ -1,5 +1,5 @@
 <?php /** @var string|null $error */ ?>
-<div class="maintitle">Log in</div>
+<h1 class="maintitle">Log in</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>

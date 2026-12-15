@@ -1,4 +1,4 @@
--- RetroBB 020: MFA storage (spec #49, ticket #51). TOTP secrets live only as
+-- RetroBB 021: MFA storage (spec #49, ticket #51). TOTP secrets live only as
 -- Crypto envelopes; recovery codes only as SHA-256 hashes. Passkey material
 -- is public and stored as-is.
 CREATE TABLE IF NOT EXISTS mfa_credentials (

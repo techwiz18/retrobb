@@ -13,12 +13,11 @@ class SitemapController
         header('Content-Type: application/xml; charset=utf-8');
         $pdo = Db::pdo();
 
-        // Crawlers re-fetch sitemaps constantly; the content only changes when
-        // a topic or forum does. Cache for an hour and answer conditional GETs
-        // with 304 instead of rebuilding both result sets every hit.
+        // Cache guest responses for an hour and answer matching conditional
+        // GETs with 304 instead of rebuilding both result sets every hit.
         $lastMod = 0;
         try {
-            $row = $pdo->query('SELECT MAX(last_post_at) m FROM topics')->fetch();
+            $row = $pdo->query('SELECT MAX(last_post_at) m FROM topics WHERE deleted=0')->fetch();
             if (!empty($row['m'])) {
                 $lastMod = (int) strtotime((string) $row['m']);
             }
@@ -30,17 +29,22 @@ class SitemapController
         // Include board_url in the validator: changing it changes every loc, so
         // a cached sitemap from before (or from a Host-poisoned era) must not
         // be answered with a 304.
-        $etag = 'sitemap-' . $lastMod . '-' . substr(md5((string) setting('board_url', '')), 0, 10);
-        header('Cache-Control: public, max-age=3600');
+        // The body follows the current viewer's matrix, so the validator must
+        // too: hiding a forum changes no last_post_at, and two viewers with
+        // different scopes must never share an ETag (a 304 would replay the
+        // wider viewer's cached body).
+        $viewer = \RetroBB\Core\Auth::user();
+        $scope = \RetroBB\Core\ForumAccess::visibleSql($viewer, 'id');
+        $etag = 'sitemap-' . $lastMod . '-' . substr(md5((string) setting('board_url', '') . '|' . $scope), 0, 10);
+        // Recheck the viewer's scope before a private cache reuses the body.
+        header('Cache-Control: ' . ($viewer ? 'private, no-cache' : 'public, max-age=3600'));
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastMod) . ' GMT');
         header('ETag: "' . $etag . '"');
-        $ifMod = (string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '');
         $ifNone = (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '');
-        // If both validators arrive, ETag wins (RFC 9110) — so a changed
-        // board_url cannot be masked by a stale If-Modified-Since.
-        $notModified = $ifNone !== ''
-            ? trim($ifNone, '"') === $etag
-            : ($ifMod !== '' && (int) strtotime($ifMod) >= $lastMod);
+        // Only the ETag can answer 304: Last-Modified is scope-blind, so
+        // honouring If-Modified-Since alone could replay another viewer's
+        // cached body.
+        $notModified = $ifNone !== '' && trim($ifNone, '"') === $etag;
         if ($notModified) {
             http_response_code(304);
             return;
@@ -51,14 +55,16 @@ class SitemapController
         echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
         // Sitemap locs must be absolute. Without board_url there is no safe
         // origin (never the request Host — H1), so omit them instead.
-        $forums = $pdo->query('SELECT id, name FROM forums')->fetchAll();
+        // The lists follow the current viewer's matrix: a hidden forum and its
+        // topics stay out of every viewer's sitemap.
+        $forums = $pdo->query("SELECT id, name FROM forums WHERE " . \RetroBB\Core\ForumAccess::visibleSql($viewer, 'id'))->fetchAll();
         foreach ($forums as $f) {
             $loc = canonical_absolute_url(rtrim(Slug::forumUrl($f), '/'));
             if ($loc !== '') {
                 echo '<url><loc>' . e($loc) . '</loc></url>' . "\n";
             }
         }
-        $topics = $pdo->query('SELECT id, title FROM topics ORDER BY last_post_at DESC LIMIT 500')->fetchAll();
+        $topics = $pdo->query("SELECT id, title FROM topics WHERE " . \RetroBB\Core\ForumAccess::visibleSql($viewer, 'forum_id') . " AND deleted=0 ORDER BY last_post_at DESC LIMIT 500")->fetchAll();
         foreach ($topics as $t) {
             $loc = canonical_absolute_url(rtrim(Slug::topicUrl($t), '/'));
             if ($loc !== '') {
@@ -74,14 +80,10 @@ class SitemapController
         header('Content-Type: application/xslt+xml; charset=utf-8');
         $t = theme();
         $home = \e(\url('/'));
-        // Explicit dark follows the toggle; auto falls back to the OS media query in the XSL.
-        $dark = $t === 'dark';
-        $bg = $dark ? '#14161b' : '#dfe3ee';
-        $panel = $dark ? '#1f232b' : '#fff';
-        $text = $dark ? '#d7dbe2' : '#222';
-        $link = $dark ? '#8fb4ff' : '#1a3f7a';
-        $muted = $dark ? '#9aa1b0' : '#667';
-        $border = $dark ? '#3a4354' : '#7a96c2';
+        // The board's own stylesheet and body classes carry the palette (spec #125):
+        // no colour is written here, so skin, theme and overrides all apply.
+        $css = \e(\url('/assets/style-retro.css'));
+        $bodyClass = \e('skin-' . skin() . ' theme-' . $t);
         echo <<<XSL
 <?xml version="1.0" encoding="UTF-8"?>
 <xsl:stylesheet version="1.0"
@@ -92,22 +94,16 @@ class SitemapController
     <html>
       <head>
         <title>RetroBB Sitemap</title>
+        <link rel="stylesheet" href="{$css}"/>
         <style>
-          body{font-family:Verdana,Tahoma,Arial,sans-serif;background:$bg;color:$text;margin:0}
-          .wrap{max-width:800px;margin:16px auto;background:$panel;border:1px solid $border;padding:16px}
-          h1{background:linear-gradient(180deg,#7db3e8,#3A6EA5);color:#fff;padding:8px 12px;margin:0 0 12px;font-size:16px}
-          li{margin:4px 0} a{color:$link}
-          .note{color:$muted;font-size:12px}
-          @media (prefers-color-scheme: dark){
-            body{background:#14161b;color:#d7dbe2}
-            .wrap{background:#1f232b;border-color:#3a4354}
-            h1{background:linear-gradient(180deg,#3d6a99,#2b4a6e)}
-            a{color:#8fb4ff} .note{color:#9aa1b0}
-          }
+          body{margin:0}
+          .wrap{max-width:800px;margin:16px auto;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:16px}
+          li{margin:4px 0}
+          .note{color:var(--muted);font-size:12px}
         </style>
       </head>
-      <body><div class="wrap">
-        <h1>RetroBB Sitemap</h1>
+      <body class="{$bodyClass}"><div class="wrap">
+        <h1 class="maintitle">RetroBB Sitemap</h1>
         <p class="note">This XML sitemap is for search engines — <a href="{$home}">back to the board index</a>.</p>
         <ul>
           <xsl:for-each select="s:urlset/s:url">

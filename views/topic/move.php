@@ -1,6 +1,6 @@
 <?php /** @var array $topic */ /** @var array $cats */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>"><?= e($topic['title']) ?></a> &raquo; Move</div>
-<div class="maintitle">Move topic</div>
+<h1 class="maintitle">Move topic</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>
@@ -8,8 +8,8 @@
   <select name="forum_id">
     <?php foreach ($cats as $c): ?>
     <optgroup label="<?= e($c['title']) ?>">
-      <?php foreach ($c['forums'] as $f): ?>
-      <option value="<?= (int) $f['id'] ?>" <?= (int) $f['id'] === (int) $topic['forum_id'] ? 'disabled' : '' ?>><?= e($f['name']) ?></option>
+      <?php foreach (\RetroBB\Models\Board::flatten($c['forums']) as $f): ?>
+      <option value="<?= (int) $f['id'] ?>" <?= (int) $f['id'] === (int) $topic['forum_id'] ? 'disabled' : '' ?>><?= e(str_repeat('— ', max(0, (int) ($f['depth'] ?? 1) - 1)) . $f['name']) ?></option>
       <?php endforeach; ?>
     </optgroup>
     <?php endforeach; ?>

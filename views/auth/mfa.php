@@ -1,8 +1,8 @@
 <?php /** @var string|null $error */ /** @var array|null $passkeyOptions */ ?>
-<div class="maintitle">Two-step verification</div>
+<h1 class="maintitle">Two-step verification</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if (!empty($passkeyOptions)): ?>
-<div class="maintitle">Use your passkey</div>
+<h2 class="maintitle">Use your passkey</h2>
 <p class="muted">Confirm with the passkey saved on this device — there is no code to type.</p>
 <form method="post" action="<?= e(url('/login/mfa')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>

@@ -1,8 +1,8 @@
 # RetroBB
 
 A self-hosted forum board. This glossary fixes the vocabulary for its
-authentication, proxy trust and plugin concepts so specs, code, tests and UI
-copy name the same concept the same way.
+authentication, forum permissions, proxy trust and plugin concepts so specs,
+code, tests and UI copy name the same concept the same way.
 
 ## Multi-factor authentication
 
@@ -22,7 +22,17 @@ _Avoid_: Method, provider
 **TOTP secret**:
 The shared secret behind an authenticator-app credential, from which its codes
 are derived.
-_Avoid_: Key, seed, QR code
+_Avoid_: Key, seed
+
+**QR code**:
+The scannable square on the enrollment page that carries the `otpauth://`
+provisioning link into the authenticator app.
+_Avoid_: Scan code, barcode
+
+**Provisioning link**:
+The `otpauth://` URI that hands an authenticator app the TOTP secret, issuer
+and account label in one string.
+_Avoid_: otpauth URL, setup link
 
 **Passkey**:
 A credential held by a device's platform authenticator, proven without typing
@@ -60,6 +70,30 @@ An administrator holding the super tier, which grants board-wide powers such as
 settings, plugins and MFA resets.
 _Avoid_: Root, owner
 
+## Forums and permissions
+
+**Viewer**:
+The user a request acts as: the signed-in member, or a guest when signed out.
+_Avoid_: Current user, actor
+
+**Forum permission**:
+One group's allow, block or inherit setting for one action on one forum; an
+unset setting inherits up the forum tree.
+_Avoid_: ACL, forum rule
+
+**Forum visibility**:
+Whether the viewer may view a forum. A forum the viewer may not view is hidden
+from every listing and every URL.
+_Avoid_: Read access, forum access
+
+**Hidden forum**:
+A forum the current viewer may not view.
+_Avoid_: Private forum, restricted forum, staff forum
+
+**Visible topic**:
+A topic in a forum the viewer may view.
+_Avoid_: Readable topic, allowed topic
+
 ## Hosts and proxies
 
 **Board URL**:
@@ -84,6 +118,13 @@ A high-entropy secret a trusted proxy presents to prove it forwarded the
 request.
 _Avoid_: Shared secret, API key
 
+**Proxy trust**:
+The decision that a request genuinely came from a trusted proxy, made before
+accepting a forwarded host or protocol. Legacy proxy header mode may accept
+a canonical forwarded host without a trusted address or credential when
+neither is configured. The forwarded protocol still requires a trusted proxy.
+_Avoid_: Proxy check, proxy detection, header trust
+
 **Forwarded host header**:
 The header carrying the public hostname from the trusted proxy to the origin.
 _Avoid_: Proxy header, host override
@@ -107,3 +148,38 @@ _Avoid_: Plugin key, plugin GUID
 A plugin manifest written before manifest IDs, identified by its directory
 name until it is updated.
 _Avoid_: Old plugin, beta plugin
+
+## Startup
+
+**Entry point**:
+The first PHP file a run executes: the front controller for web requests,
+the installer wizard for setup, or a CLI script for maintenance.
+_Avoid_: Boot file, index
+
+**Mode**:
+The kind of run an entry point declares to the startup module: web,
+installer or CLI, deciding which hardening and fallback apply.
+_Avoid_: Context, environment
+
+**Fallback page**:
+The last-resort page an entry point renders when its own rendering cannot be
+trusted: the themed 500 view for the web, the `file:line` page for the
+installer, the uncaught-exception trace for the CLI.
+_Avoid_: Error template, 500 page (alone)
+## Lists and pages
+
+**Page**:
+One numbered slice of a listing, such as the second page of a forum's topics.
+_Avoid_: Slice, offset, chunk, screen
+
+**Page count**:
+The number of pages a listing has, never less than one.
+_Avoid_: Total pages, pages
+
+**Pager**:
+The control on a listing that links its pages.
+_Avoid_: Pagination bar, page numbers
+
+**Out-of-range page**:
+A requested page number greater than the page count.
+_Avoid_: Invalid page, overflow page

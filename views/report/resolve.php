@@ -1,6 +1,6 @@
 <?php /** @var array $report */ /** @var array|null $post */ /** @var array|null $topic */ /** @var string|null $error */ /** @var bool|null $admin */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url(!empty($admin) ? '/admin/reports' : '/mod/reports')) ?>">Mod queue</a> &raquo; Resolve #<?= (int) $report['id'] ?></div>
-<div class="maintitle">Resolve report #<?= (int) $report['id'] ?></div>
+<h1 class="maintitle">Resolve report #<?= (int) $report['id'] ?></h1>
 <?php \RetroBB\Core\View::partial(!empty($admin) ? 'admin/_nav' : 'mod/_nav', ['active' => 'queue']); ?>
 <?php if ($post && $topic): ?>
 <div class="recent-list"><div class="recent-row"><span>

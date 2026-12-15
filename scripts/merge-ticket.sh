@@ -30,8 +30,20 @@ git rev-parse --verify --quiet "$BR^{commit}" >/dev/null || {
 }
 
 OLD="$(git rev-parse HEAD)"
-git merge --no-ff --no-edit -m "$MSG" "$BR"
+git merge --no-ff --no-edit -m "$MSG" "$BR" || {
+    echo "merge-ticket: conflicts above — resolve, 'git add' the result, then" >&2
+    echo "  'git commit --no-edit'; the ancestor assertions below still apply." >&2
+    exit 1
+}
 NEW="$(git rev-parse HEAD)"
+
+# A no-op merge means the branch was already integrated (often because the
+# caller committed here by mistake). Without this the report below claims a
+# merge that never happened, and the ancestry checks pass vacuously.
+if [ "$NEW" = "$OLD" ]; then
+    echo "merge-ticket: nothing new from $BR — already contained in $CUR; no merge created" >&2
+    exit 2
+fi
 
 git merge-base --is-ancestor "$OLD" "$NEW" || {
     echo "merge-ticket: merge rewrote history ($OLD is not an ancestor of $NEW)" >&2

@@ -440,6 +440,64 @@ The findings were re-fixed and re-verified, not waived.
 
 ---
 
+## Re-audit 2026-12-14 — `f06a142` → `064d99b`
+
+**Delta:** 294 commits, 221 files (+18k/−2k), 27 new routes (130 total: 60 GET,
+70 POST; the matrix is current and `authzcheck` probes every POST). New surface
+the original audit never saw: TOTP/passkey MFA (`MfaController`, `Mfa`,
+`Totp`, `WebAuthn`, `Cbor`, `Crypto`, `AppKey`, migrations 021–023), per-forum
+permissions (`ForumAccess`, 025/027), email verification (026), soft deletion
+(028), bulk moderation, `ImageStore`/`ImagePolicy`, the importer guard,
+`ProxyTrust`, `Migrator`/`Bootstrap` and the theme/settings admin split.
+**Method:** two fresh-context read-only reviews (standards axis against this
+document and `CODING_STANDARDS.md`; spec axis against the audit claims, route
+matrix, changelog and issues). Findings are from code reading; none were
+reproduced against a running board. No Critical or High was found.
+
+**Prior findings:** H1, M1–M5, NEW-2, L1, L3, L4, L8 still hold; L2 is
+unchanged but costlier (registration now sends mail, see R-3); L5–L7, L9 and
+NEW-3 remain accepted. Stale citations: headers and `X-Powered-By` moved to
+`core/Bootstrap.php`, host trust to `core/ProxyTrust.php`, session options to
+`Auth::configureSession()`, `authzcheck` is `runtests.py:46`. The route counts
+quoted above (103 / 52) describe `f06a142` only; current counts are in the
+matrix.
+
+| ID | Severity | Status | Finding |
+|----|----------|--------|---------|
+| R-1 | Medium | **Fixed** | Remember-me cookie bypasses the second factor and survives MFA enrolment/reset (`Auth::rememberResume` → `login()`; `Mfa::resetForUser`/`activateTotp` never `RememberToken::revokeAll`). Makes the migration-023 claim in `docs/ops/mfa.md` false for remember-me cookies. |
+| R-2 | Medium | **Fixed** | Changing the email keeps `email_verified`, needs no current password; with forgot-password a hijacked session can take over the account (`User::updateProfile`). |
+| R-3 | Low–Medium | **Fixed** | Verification mail unthrottled (`EmailVerification::issue`, `resendVerification`); with R-2 it mails arbitrary addresses. |
+| R-4 | Medium | **Fixed** | MFA gate fails open on a DB error (`Mfa::hasAnyCredential` returns false in `catch Throwable`); violates "security defaults fail closed". `ForumAccess::load` likewise falls back to defaults (opens every forum). |
+| R-5 | Low | **Open** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. |
+| R-6 | Low | **Open** | MFA code attempts throttled per IP+account only; no per-account counter. |
+| R-7 | Low | **Open** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). |
+| R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. |
+| R-9 | Low | **Open** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. |
+| R-10 | Low | **Open** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). |
+| R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. |
+| R-12 | Low | Informational | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. |
+
+R-1 to R-4 were fixed after this review: `Mfa::resetForUser`/`activateTotp`/
+`addPasskey` revoke remember tokens and `Auth::rememberResume` refuses an
+enrolled account; an email change requires the current password, unverifies
+the address and mails a new link; `EmailVerification::issue` caps three per
+account per hour; `Mfa::credentialState()` is tri-state (sign-in refuses,
+enrolment is demanded, remember-me does not resume on an unknown answer) and
+`ForumAccess` hides every forum when its table cannot be read. Regression
+tests: `sessiontest` section 9 (R-1 verified to fail without the fix, R-2,
+R-3); the R-4 paths are covered by review only. R-5 to R-12 remain open.
+
+Also open and unrelated to the table: issue #160 (stop consulting
+`HTTP_REFERER`) is not implemented.
+
+**Verified clean:** every new POST has CSRF and a matching tier; prepared
+statements throughout; `Guard::localPath` covers every `next`/`return`
+target; WebAuthn origin/RP ID come from `board_url`, challenges are
+single-use, credential lookups are scoped by `user_id`; TOTP replay and
+recovery-code claims are conditional updates; tokens are hashed and
+single-use; theme values are validated; upload names are generated and types
+come from `getimagesize`.
+
 ## Go / no-go
 
 **GO for 1.0.**

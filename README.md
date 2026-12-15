@@ -16,14 +16,14 @@ being hardened and has not reached 1.0 — the
 [v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
 tracks what's left. Known gaps:
 
-- **Not built yet:** email verification (registration is only as gated as your
-  CAPTCHA), maintenance mode, per-forum permissions, mass moderation actions,
-  soft (recoverable) deletions, and sub-forums.
+- **Not built yet:** maintenance mode, per-forum permissions, mass moderation
+  actions, soft (recoverable) deletions, and sub-forums.
 - **Mobile** responsiveness is a work in progress
   ([#1](https://github.com/techwiz18/retrobb/issues/1)).
 - **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
   sub-forums and skip polls, attachments, PMs, bans, avatars, and permissions.
-  Don't run an import twice — re-running adds everything again.
+  Retries are safe: an import remembers what it already created, so re-running
+  a stopped or finished import skips those rows.
 - **Avatars** need the GD extension to resize; without it, uploads that exceed
   the size caps are rejected, not scaled.
 - **Back up first.** Upgrades are drop-in (migrations only add and never
@@ -50,8 +50,9 @@ tracks what's left. Known gaps:
 - Real "new post" markers: per-user read tracking, not just recent activity
 - Search across titles and bodies; importers from phpBB and SMF
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
-- Two-step verification (MFA): authenticator apps with recovery codes, optional
-  passkeys, and an opt-in enforcement policy for staff — see
+- Two-step verification (MFA): authenticator apps (enrollment shows a QR
+  code) with recovery codes, optional passkeys, and an opt-in enforcement
+  policy for staff or the whole board — see
   [docs/ops/mfa.md](docs/ops/mfa.md)
 - Registration spam protection: invisible honeypot, built-in human check,
   or plug in Cloudflare Turnstile / hCaptcha / reCAPTCHA
@@ -65,7 +66,8 @@ tracks what's left. Known gaps:
 ## 🚀 Install it (5 minutes)
 
 **You need:** any shared host or VPS with **PHP 8.1+** and **MySQL 8+**
-(or MariaDB 10.6+ — most hosts include one of these).
+(or MariaDB 10.6+), with **InnoDB required** — it is the only engine
+RetroBB supports, because the schema needs foreign keys and transactions.
 
 **Option A — shared hosting (e.g. cPanel):**
 1. Download the latest zip from the
@@ -138,25 +140,30 @@ recovery codes, and optionally add passkeys. Sign-in is still password plus a
 factor; passkeys are a second factor, not passwordless sign-in.
 
 - **Enroll:** click your name → *Edit profile* → *Authenticator apps and
-  recovery codes* → **Add authenticator app**. Enter the shown key in your app
-  and confirm a live code. Ten recovery codes appear once — store them.
+  recovery codes* → **Add authenticator app**. Scan the shown QR code with
+  your app — or open *Can't scan? Enter this key* for the text key and
+  `otpauth://` link — and confirm a live code. Ten recovery codes appear
+  once — store them.
 - **Sign in:** enter your password, then a code from your app, a recovery code,
   or an enrolled passkey. Five bad proofs in fifteen minutes pause the
   challenge for fifteen minutes.
 - **Passkeys** need HTTPS or localhost as the **Board URL** (AdminCP →
   Settings). On a plain-HTTP board the Security page says so and authenticator
   apps keep working.
-- **Staff enforcement** is off by default. AdminCP → **Security** (super
-  admins) can require MFA for administrators or for all staff. An unenrolled
-  staffer is sent to their security page, kept off staff pages until they
-  enroll, and sees a reminder banner everywhere.
+- **Enforcement** is off by default. AdminCP → **Security** (super
+  admins) can require MFA for administrators, for all staff, or for every
+  account. An unenrolled account the policy names is sent to its security
+  page, kept off staff pages (staff policies) or unable to post
+  (`everyone`) until it enrolls, and sees a reminder banner everywhere.
 - **Lost device?** Use a recovery code. With none left, a super admin uses
   **Reset MFA** in AdminCP → Users — logged in the mod log and never against
   their own account. A password reset never clears MFA.
 - **Upgrading?** A fresh install gets an `app_key` automatically. An existing
-  board must add one to `config.php` (or set `RETROBB_APP_KEY`) before anyone
-  can enroll; without it enrollment is refused and the rest of the board,
-  including password-only sign-in, is unaffected.
+  board can have a super admin generate one in **AdminCP → Security** (it is
+  written into `config.php`; an unwritable file shows the line to paste), or add
+  it to `config.php` (or set `RETROBB_APP_KEY`) by hand. Without a key, members
+  see only "Two-step verification isn't available on this board yet" and the
+  rest of the board, including password-only sign-in, is unaffected.
 - **Sole super admin?** Keep your recovery codes off the board: nobody can
   reset your MFA for you.
 
@@ -285,27 +292,27 @@ scope, findings with status, residual risk and the go/no-go decision.
   auto-resize); subpath deployment behind a reverse proxy; security pass
   (installer hardening, login throttle, secure session cookies, single redirect
   choke point); version stamp + update check; mobile wrapping fixes
+- **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
+  queue, mobile finish (360px, last-post cells), and the audit hardening
 
-**Current pre-release — `0.6.0-beta.2`**
+**Current pre-release — `1.0.0-rc.1`**
 
-Plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod queue,
-mobile finish (360px, last-post cells), and the audit hardening below.
-Drop-in upgrade — run the database updates from AdminCP after uploading.
+Two-step verification, complete: authenticator apps, recovery codes, optional
+passkeys, step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP
+enrolment overview, `app_key` provisioning for existing boards, and the
+`off` / `admins` / `staff` / `everyone` policy.
 
-The next pre-release adds two-step verification (MFA): authenticator apps,
-recovery codes, optional passkeys, step-up on sensitive changes, and the
-off/admins/staff staff policy. Existing boards need an app_key before
-enrollment (the installer supplies one on fresh installs); see
-[docs/ops/mfa.md](docs/ops/mfa.md).
+The v1.0 feature floor: email verification that gates posting, per-forum
+permissions by group, recoverable soft deletions, bulk moderation, maintenance
+mode, sub-forums with inherited permissions, an optional homepage nav link, and
+imports that are safe to re-run. Drop-in upgrade — run the database updates
+from AdminCP after uploading.
 
 **Planned**
 
-- **v0.6** — moderation remainder (per-forum permissions, mass actions, soft
-  deletions, email verification, maintenance mode) plus structure and look:
-  sub-forums, appearance customization beyond the shipped skins, more visual
-  breakup, optional homepage link in the nav
 - **v0.7** — platform: plugin directory, API, translations, post signatures
-- **v1.0** — the stable, masses-ready release 🎉
+- **v1.0** — appearance customization beyond the shipped skins, then the
+  stable, masses-ready release 🎉
 
 Vote on features in [issues](https://github.com/techwiz18/retrobb/issues).
 

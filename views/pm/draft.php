@@ -1,6 +1,6 @@
 <?php /** @var array $draft */ /** @var string|null $error */ ?>
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/pm')) ?>">Messages</a> &raquo; <a href="<?= e(url('/pm/drafts')) ?>">Drafts</a> &raquo; <?= (int) $draft['id'] > 0 ? 'Edit' : 'New' ?></div>
-<div class="maintitle"><?= (int) $draft['id'] > 0 ? 'Edit draft' : 'New draft' ?></div>
+<h1 class="maintitle"><?= (int) $draft['id'] > 0 ? 'Edit draft' : 'New draft' ?></h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <form method="post" class="form" data-compose-guard action="<?= e(url((int) $draft['id'] > 0 ? '/pm/draft/' . (int) $draft['id'] : '/pm/draft/new')) ?>">
   <?= \RetroBB\Core\Csrf::field() ?>

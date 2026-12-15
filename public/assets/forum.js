@@ -301,3 +301,12 @@ document.addEventListener('keydown', (ev) => {
     emojiMove(btn, ev.key);
   }
 });
+// Bulk moderation selection (#66): the header tick mirrors every topic
+// checkbox in the same form.
+document.addEventListener('change', (ev) => {
+  const all = ev.target.closest ? ev.target.closest('[data-bulk-all]') : null;
+  if (!all || !all.form) return;
+  all.form.querySelectorAll('input[name="topic_ids[]"]').forEach((b) => {
+    b.checked = all.checked;
+  });
+});
