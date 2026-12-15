@@ -82,14 +82,13 @@ class TopicController
         // One policy decides the buttons and the endpoints (#34); the view
         // only reads these booleans.
         $firstPostId = Topic::firstPostId($id);
+        $topicLocked = (int) $topic['locked'] === 1;
         $postActions = [];
         if ($me) {
             foreach ($data['posts'] as $p) {
-                // postActionError reads the topic's lock off the row, as Post::find does.
-                $p['locked'] = (int) $topic['locked'];
                 $postActions[(int) $p['id']] = [
-                    'edit' => Moderation::postActionError($p, 'edit', $firstPostId, (int) $data['total']) === null,
-                    'delete' => Moderation::postActionError($p, 'delete', $firstPostId, (int) $data['total']) === null,
+                    'edit' => Moderation::postActionError($p, 'edit', $topicLocked, $firstPostId, (int) $data['total']) === null,
+                    'delete' => Moderation::postActionError($p, 'delete', $topicLocked, $firstPostId, (int) $data['total']) === null,
                 ];
             }
         }
@@ -450,7 +449,7 @@ class TopicController
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
-        $allowed = Moderation::postActionError($post, 'edit');
+        $allowed = Moderation::postActionError($post, 'edit', (int) $post['locked'] === 1);
         if ($allowed !== null) {
             Guard::forbidden($allowed);
         }
@@ -466,7 +465,7 @@ class TopicController
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
         $isFirst = $postId === Topic::firstPostId((int) $post['topic_id']);
-        $allowed = Moderation::postActionError($post, 'edit');
+        $allowed = Moderation::postActionError($post, 'edit', (int) $post['locked'] === 1);
         if ($allowed !== null) {
             Guard::forbidden($allowed);
         }
@@ -503,7 +502,7 @@ class TopicController
             Guard::notFound('/post/' . $postId);
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId);
-        $allowed = Moderation::postActionError($post, 'delete');
+        $allowed = Moderation::postActionError($post, 'delete', (int) $post['locked'] === 1);
         if ($allowed !== null) {
             Guard::forbidden($allowed);
         }
