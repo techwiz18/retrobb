@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Changed
+- Release packages no longer include dev-only files: `bin/seed.php` (demo seeder), `bin/import-sqlite.php` (pre-1.0 SQLite rescue importer) and `public/router.php` (built-in dev server router). They stay in the repository; `package-release.sh` fails the build if one leaks, and `php bin/migrate.php --seed` now says so instead of crashing when the seeder is absent.
 
 ## [1.0.0-rc.1] - 2026-12-14
 ### Security

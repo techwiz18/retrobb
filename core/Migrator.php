@@ -227,6 +227,11 @@ final class Migrator
         echo "Migrations done.\n";
 
         if ($seed) {
+            // Release packages omit bin/seed.php (demo content is dev-only).
+            if (!is_file($root . '/bin/seed.php')) {
+                fwrite(STDERR, "--seed needs bin/seed.php, which release packages do not include.\n");
+                exit(1);
+            }
             // seed.php reads $argv for --force, so keep the CLI args in scope
             // now that the seeder is included from a method rather than a script.
             $argv = $GLOBALS['argv'] ?? [];
