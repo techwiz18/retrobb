@@ -9,19 +9,16 @@ VER="${1:?usage: package-release.sh <version> [--worktree]}"
 ROOT="$(pwd)"
 HEAD_SHA="$(git rev-parse HEAD)"
 OUT="/tmp/retrobb-release/retrobb-${VER}.zip"
-# Everything the forum needs to install and run — and nothing else.
-# Dev-only files inside those dirs are excluded below (DEV_ONLY): the demo
-# seeder, the built-in-server router and the pre-1.0 SQLite rescue importer.
-# Keep this list in step with the pathspec/excludes in .cpanel.yml.
-# (Dev tooling, agent notes, and docs stay out: docker/ scripts/ AGENTS.md
-# README.md CHANGELOG.md docs/ .gitignore .gitattributes)
-FILES="public core controllers models views migrations plugins bin config.example.php .htaccess index.php LICENSE"
+# Everything the forum needs to install and run — and nothing else. The list
+# lives in scripts/runtime-set.txt, shared with build-live.sh and branchcheck.
+. "$(dirname "$0")/runtime-set.sh"
+FILES="$RUNTIME_INCLUDES"
 rm -f "$OUT"
 mkdir -p /tmp/retrobb-release /tmp/zipstage
 rm -rf /tmp/zipstage/rel && mkdir -p /tmp/zipstage/rel/storage
 if [ "$2" = "--worktree" ]; then
   # shellcheck disable=SC2086
-  zip -qr "$OUT" $FILES -x '*/storage/*' 'plugins/hub-shell/*' 'plugins/hello-world/*' 'bin/seed.php' 'bin/import-sqlite.php' 'public/router.php'
+  zip -qr "$OUT" $FILES -x '*/storage/*' $(for p in $RUNTIME_EXCLUDES; do printf "%s/* %s " "$p" "$p"; done)
 else
   if [ -n "$(git status --porcelain)" ]; then
     echo "Worktree is dirty — commit first or use --worktree."; exit 1;
@@ -35,7 +32,7 @@ else
     exit 1
   fi
   # shellcheck disable=SC2086
-  git archive --format=tar "HEAD" $FILES ':!plugins/hub-shell' ':!plugins/hello-world' ':!bin/seed.php' ':!bin/import-sqlite.php' ':!public/router.php' | tar -x -C /tmp/zipstage/rel
+  git archive --format=tar "HEAD" $FILES $(runtime_pathspec_excludes) | tar -x -C /tmp/zipstage/rel
   (cd /tmp/zipstage/rel && zip -qr "$OUT" .)
 fi
 # Sanity: front door present, no secrets.

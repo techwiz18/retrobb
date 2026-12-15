@@ -27,14 +27,17 @@ See `docs/adr/0006-versioning.md` and issue #32.
 
 - ONLY build with `sh scripts/package-release.sh <version>` from a clean tree
   (it refuses dirty worktrees unless passed `--worktree`). It allowlists
-  `public core controllers models views migrations plugins bin
-  config.example.php .htaccess index.php LICENSE` via `git archive`, strips
-  `plugins/hub-shell`, `plugins/hello-world`, and `storage/*`, writes to
+  the runtime set in `scripts/runtime-set.txt` via `git archive` (the same list
+  `scripts/build-live.sh` uses for `live`), strips `plugins/hub-shell`,
+  `plugins/hello-world`, `bin/seed.php`, `bin/import-sqlite.php`,
+  `public/router.php` and `storage/*`, writes to
   `/tmp/retrobb-release/retrobb-<ver>.zip`, and fails on MISSING front door or LEAK
-  (`config.php`, hub-shell, hello-world).
+  (`config.php`, hub-shell, hello-world, the dev-only bin/public files).
 - Order: bump `RETROBB_VERSION` in `core/helpers.php` on `main`, commit,
-  push `main`, merge to `live`, push `live`, tag `v<version>`, push tag, then
-  run the script. GitHub pre-release = that tag, not a hand zip.
+  push `main` via PR, tag `v<version>` on the merged commit and push the tag,
+  `sh scripts/build-live.sh v<version>`, review `git diff --stat origin/live
+  live-build`, push `live-build:live`, then run the packager. `live` is
+  generated; never merge `main` into it. GitHub pre-release = that tag, not a hand zip.
 - Publish the pre-release with `gh` (tag + zip already exist — this only
   creates the Release object, no rebuild/re-tag/re-push):
   1. Verify: `git rev-parse v<ver>` equals `git rev-parse main`;
