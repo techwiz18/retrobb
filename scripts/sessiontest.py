@@ -861,4 +861,50 @@ finally:
             os.remove(MAIL_LOG)
         open(MAIL_LOG, 'w').write(LOG_BEFORE)
 
+# 9. Re-audit R-1..R-3: remember-me vs a later factor, email change, resend cap.
+R1 = 'reaudit_probe'
+r1id = create_probe(R1)
+if r1id == 0:
+    note('re-audit probes skipped: probe member missing')
+else:
+    try:
+        cj, op = member_op()
+        login_as(op, R1, PROBE_PW, remember=True)
+        c = cookie(cj, REMEMBER)
+        check('R-1: remember cookie issued before enrolment', c is not None and token_rows(r1id) == 1)
+        value = c.value if c is not None else ''
+        # A factor appears (enrolment writes this row, then revokes tokens).
+        sql("INSERT INTO mfa_credentials (user_id,factor_type,label,secret_ciphertext,created_at) "
+            "VALUES (%d,'totp','probe','x','2026-01-01 00:00:00')" % r1id)
+        _, op2 = cookie_from(value)
+        check('R-1: a remember cookie no longer skips an enrolled factor', not logged_in(op2))
+        check('R-1: the refused token is revoked', token_rows(r1id) == 0)
+        sql("DELETE FROM mfa_credentials WHERE user_id=%d" % r1id)
+
+        # R-2: email change needs the current password and unverifies.
+        cj, op = member_op()
+        login_as(op, R1, PROBE_PW)
+        _, _, prof = get(op, '/settings/profile')
+        _, page = post(op, '/settings/profile', {'csrf': csrf(prof), 'form': 'profile',
+                       'email': 'reaudit_new@example.com', 'bio': ''})
+        check('R-2: email change without the password is refused',
+              sql("SELECT email FROM users WHERE id=%d" % r1id) == R1 + '@example.com')
+        _, _, prof = get(op, '/settings/profile')
+        post(op, '/settings/profile', {'csrf': csrf(prof), 'form': 'profile',
+             'email': 'reaudit_new@example.com', 'email_password': PROBE_PW, 'bio': ''})
+        check('R-2: email changes with the password',
+              sql("SELECT email FROM users WHERE id=%d" % r1id) == 'reaudit_new@example.com')
+        check('R-2: the new address starts unverified',
+              sql("SELECT email_verified FROM users WHERE id=%d" % r1id) == '0')
+
+        # R-3: resend is capped per hour.
+        for _i in range(6):
+            _, _, v = get(op, '/verify-email')
+            post(op, '/verify-email/resend', {'csrf': csrf(v)})
+        check('R-3: verification mail is capped at 3 per hour',
+              int(sql("SELECT COUNT(*) FROM email_verifications WHERE user_id=%d" % r1id) or 0) <= 3)
+    finally:
+        sql("DELETE FROM email_verifications WHERE user_id=%d" % r1id)
+        sql("DELETE FROM users WHERE id=%d" % r1id)
+
 finish()

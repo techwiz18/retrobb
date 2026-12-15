@@ -109,7 +109,7 @@ class AuthController
      * when the board cannot build an absolute link: exactly as with a reset, a
      * link made from the request Host could point at an attacker's site.
      */
-    private static function sendActivation(array $user): bool
+    public static function sendActivation(array $user): bool
     {
         $token = \RetroBB\Models\EmailVerification::issue((int) $user['id']);
         if ($token === '') {
@@ -236,7 +236,13 @@ class AuthController
         // The password is only the first factor. Hold the intent in the
         // session and leave Auth::login() to the challenge; nothing else on
         // the board may see this visitor as signed in.
-        if (Mfa::hasAnyCredential((int) $user['id'])) {
+        $mfaState = Mfa::credentialState((int) $user['id']);
+        if ($mfaState === null) {
+            // Cannot tell whether a second factor is owed: refuse, never skip.
+            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Sign-in is temporarily unavailable. Try again shortly.']);
+            return;
+        }
+        if ($mfaState === true) {
             $_SESSION[$key] = 0;
             self::loginCleared($tkey);
             $_SESSION['mfa_pending'] = [

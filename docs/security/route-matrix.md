@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 51 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 68 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -181,6 +181,16 @@ page (or flashes and returns) and the action never runs.
 
 ## Notes
 
+- **Step-up and credential routes.** `/settings/security/*` POSTs,
+  `/admin/security*`, `/admin/user/N/mfa-reset` and the profile email/password
+  POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
+  `/login/mfa` is public but needs an `mfa_pending` session; `/verify-email`
+  is public and the single-use token is the credential.
+- **Session-state GETs (re-audit 2026-12-14).** `GET /login/mfa`,
+  `/settings/security/stepup`, `/settings/security/passkey/new` and
+  `/settings/security/enroll` write a WebAuthn challenge or enrollment state
+  into the session; `GET /settings/security` consumes the one-time
+  `mfa_new_codes` display (Low, see audit R-5).
 - **No destructive GET.** Four GETs write a read marker or cache, not security
   state: `/topic/...` bumps `topics.views`, `/alerts` marks the viewer's alerts
   read, `/pm/{id}` marks that message read, and `/admin` refreshes the cached

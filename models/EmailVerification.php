@@ -13,6 +13,7 @@ use RetroBB\Core\Db;
 class EmailVerification
 {
     public const TTL = 86400;
+    public const MAX_PER_HOUR = 3;
 
     /** Issue a token; returns the raw token (to email) or '' on failure. */
     public static function issue(int $userId): string
@@ -23,6 +24,13 @@ class EmailVerification
         try {
             $pdo = Db::pdo();
             $now = date('Y-m-d H:i:s');
+            // At most MAX_PER_HOUR mails per account per hour (audit R-3);
+            // retired rows still count, so a resend loop cannot reset it.
+            $recent = $pdo->prepare('SELECT COUNT(*) FROM email_verifications WHERE user_id=? AND created_at > ?');
+            $recent->execute([$userId, date('Y-m-d H:i:s', time() - 3600)]);
+            if ((int) $recent->fetchColumn() >= self::MAX_PER_HOUR) {
+                return '';
+            }
             self::retire($userId);
             $pdo->prepare('DELETE FROM email_verifications WHERE expires_at < ?')->execute([$now]);
             $token = bin2hex(random_bytes(32));

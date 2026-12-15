@@ -30,6 +30,8 @@ final class ForumAccess
     /** @var array<int, array<string, array<string, bool|null>>> */
     private static array $rows = [];
     private static bool $loaded = false;
+    /** True when the permission table could not be read: every forum is then hidden. */
+    private static bool $broken = false;
 
     /**
      * Today's behaviour: every forum is public and members may post.
@@ -86,6 +88,9 @@ final class ForumAccess
      */
     private static function resolve(int $forumId, string $group, string $action): bool
     {
+        if (self::$broken) {
+            return false;
+        }
         $parents = Board::parentMap();
         $seen = [];
         for ($id = $forumId; $id > 0 && !isset($seen[$id]); $id = $parents[$id] ?? 0) {
@@ -272,6 +277,7 @@ final class ForumAccess
         }
         self::$rows = [];
         self::$loaded = false;
+        self::$broken = false;
         return $kept;
     }
 
@@ -296,8 +302,12 @@ final class ForumAccess
                     self::START => $row['can_start'] === null ? null : (bool) (int) $row['can_start'],
                 ];
             }
-        } catch (\Throwable) {
-            // Pre-migration schema: there is nothing to override.
+        } catch (\Throwable $t) {
+            // Pre-migration schema (no table): nothing to override. Any other
+            // failure hides every forum rather than opening them (audit R-4).
+            if (!($t instanceof \PDOException && (string) $t->getCode() === '42S02')) {
+                self::$broken = true;
+            }
         }
     }
 }

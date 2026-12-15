@@ -40,12 +40,24 @@ final class Mfa
     /** Whether this account has any factor (TOTP or passkey). */
     public static function hasAnyCredential(int $userId): bool
     {
+        return self::credentialState($userId) === true;
+    }
+
+    /**
+     * Tri-state: true/false when the database answered, null when it could
+     * not (audit R-4). Only a missing table (a board that has not run the
+     * migration) reads as "no credential"; any other failure is unknown, and
+     * a security gate must treat unknown as the safe answer for its own side:
+     * sign-in refuses, enrollment is demanded, remember-me does not resume.
+     */
+    public static function credentialState(int $userId): ?bool
+    {
         try {
             $st = Db::pdo()->prepare('SELECT 1 FROM mfa_credentials WHERE user_id=? LIMIT 1');
             $st->execute([$userId]);
             return $st->fetchColumn() !== false;
-        } catch (\Throwable) {
-            return false;
+        } catch (\Throwable $t) {
+            return $t instanceof \PDOException && (string) $t->getCode() === '42S02' ? false : null;
         }
     }
 
@@ -83,7 +95,7 @@ final class Mfa
         }
         $group = (string) ($user['user_group'] ?? '');
         return in_array($group, self::requiredGroups(), true)
-            && !self::hasAnyCredential((int) ($user['id'] ?? 0));
+            && self::credentialState((int) ($user['id'] ?? 0)) !== true;
     }
 
     /**
@@ -281,6 +293,7 @@ final class Mfa
             );
             $st->execute([$userId, $label, $credentialId, $publicKey,
                 min(max($signCount, 0), 2147483647), date('Y-m-d H:i:s')]);
+            RememberToken::revokeAll($userId);
             return true;
         } catch (\Throwable) {
             return false;
@@ -364,13 +377,15 @@ final class Mfa
             $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
             $pdo->prepare('UPDATE users SET mfa_epoch=mfa_epoch+1 WHERE id=?')->execute([$userId]);
             $pdo->commit();
-            return true;
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             return false;
         }
+        // A remembered browser must not outlive the reset (audit R-1).
+        RememberToken::revokeAll($userId);
+        return true;
     }
 
     /**
@@ -424,6 +439,8 @@ final class Mfa
             }
             throw $t;
         }
+        // Remember-me tokens predate the factor: drop them (audit R-1).
+        RememberToken::revokeAll($userId);
         return $codes;
     }
 

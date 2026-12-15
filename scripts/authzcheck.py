@@ -475,7 +475,7 @@ try:
               sql("SELECT bio FROM users WHERE id=%d" % SESS[who]['id']) == bios[who])
 
     drive('settings profile', 'member', '/settings/profile',
-          lambda who: {'form': 'profile', 'email': emails[who], 'bio': bios[who]},
+          lambda who: {'form': 'profile', 'email': emails[who], 'bio': bios[who], 'email_password': PW},
           truth=profile_truth)
 
     # MFA POSTs change credentials. Prove the tier gate with a stale token so
