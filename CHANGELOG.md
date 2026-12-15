@@ -1,6 +1,10 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+
+## [1.0.0-rc.2] - 2026-12-15
+### Fixed
+- Upgrading a board whose tables are MyISAM (MariaDB on cPanel defaults to it) no longer dies at migration 020: tables a migration references are converted to InnoDB first, so 021-028 apply. Admins now see a banner when the files are ahead of the database schema (`schema_level`), and the forum list logs the real SQL error instead of silently rendering categories with no forums (#169).
 ### Changed
 - `live` is now a generated deploy branch: `scripts/build-live.sh` builds it from the runtime set (`scripts/runtime-set.txt`, shared with `package-release.sh`) plus site-only files, so cPanel no longer pulls agent notes, docs, scripts or tests. `branchcheck.py` now checks that live carries only runtime and site-only files (`lean`) and matches main's runtime files (`deploy`); `.cpanel.yml` comes from `deploy/cpanel.yml`. See `docs/ops/branch-recovery.md`.
 - Release packages no longer include dev-only files: `bin/seed.php` (demo seeder), `bin/import-sqlite.php` (pre-1.0 SQLite rescue importer) and `public/router.php` (built-in dev server router). They stay in the repository; `package-release.sh` fails the build if one leaks, and `php bin/migrate.php --seed` now says so instead of crashing when the seeder is absent.

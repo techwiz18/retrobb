@@ -7,7 +7,7 @@ require_once __DIR__ . '/ProxyTrust.php';
 // Global helpers (no namespace for brevity in views).
 
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
-const RETROBB_VERSION = '1.0.0-rc.1';
+const RETROBB_VERSION = '1.0.0-rc.2';
 
 /**
  * Inline SVG icon from the layout sprite. Decorative by default; pass $label
