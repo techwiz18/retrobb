@@ -7,7 +7,7 @@
       "Bash(sh scripts/mysql-up.sh:*)",
       "Bash(python3 scripts/branchcheck.py)",
       "Bash(python3 scripts/branchcheck.py --remote)",
-      "Bash(python3 scripts/branchcheck.py --remote --rule stranded)",
+      "Bash(python3 scripts/branchcheck.py --remote --rule lean)",
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
       "Bash(gh pr list:*)",

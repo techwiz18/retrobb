@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Changed
+- `live` is now a generated deploy branch: `scripts/build-live.sh` builds it from the runtime set (`scripts/runtime-set.txt`, shared with `package-release.sh`) plus site-only files, so cPanel no longer pulls agent notes, docs, scripts or tests. `branchcheck.py` now checks that live carries only runtime and site-only files (`lean`) and matches main's runtime files (`deploy`); `.cpanel.yml` comes from `deploy/cpanel.yml`. See `docs/ops/branch-recovery.md`.
 - Release packages no longer include dev-only files: `bin/seed.php` (demo seeder), `bin/import-sqlite.php` (pre-1.0 SQLite rescue importer) and `public/router.php` (built-in dev server router). They stay in the repository; `package-release.sh` fails the build if one leaks, and `php bin/migrate.php --seed` now says so instead of crashing when the seeder is absent.
 
 ## [1.0.0-rc.1] - 2026-12-14

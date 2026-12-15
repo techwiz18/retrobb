@@ -27,14 +27,12 @@ jobs:
             echo "origin/main or origin/live unavailable — skipping branch check"
             exit 0
           fi
-          # A push to main is legitimately ahead of live until the merge, so
-          # only rule 2 (nothing stranded on live) applies there — same as the
-          # pre-push hook. Pushing live checks both rules.
-          if [ "${GITHUB_REF_NAME:-}" = "live" ]; then
-            python3 scripts/branchcheck.py --remote
-          else
-            python3 scripts/branchcheck.py --remote --rule stranded
-          fi
+          # `live` is generated at release time (scripts/build-live.sh), so
+          # main is legitimately ahead of it. Only the lean rule (no agent
+          # files or dev tooling on the deploy branch) is checked, and it
+          # warns rather than fails: the fix is a rebuild, not a code change.
+          python3 scripts/branchcheck.py --remote --rule lean \
+            || echo "::warning::origin/live carries files outside the runtime set; rebuild with scripts/build-live.sh"
 
       - name: Install Python linter
         run: python3 -m pip install --quiet ruff

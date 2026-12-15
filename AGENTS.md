@@ -125,9 +125,13 @@ Pointers, not snapshots — these change every release:
 
 Durable facts:
 
-- `live` = `main` + site-only files (`.cpanel.yml`, `DEPLOY.md`,
-  `plugins/hub-shell/`). Deploy = push `live`, then cPanel **Update from
-  Remote → Deploy**; the operator clicks that, not the agent.
+- `live` is GENERATED, never merged into: `sh scripts/build-live.sh [ref]`
+  builds the next commit from the runtime set (`scripts/runtime-set.txt`,
+  shared with the release zip) plus site-only files (`.cpanel.yml` from
+  `deploy/cpanel.yml`, `DEPLOY.md`, `plugins/hub-shell/`), so cPanel never
+  pulls agent notes, docs, scripts or tests. Deploy = push `live-build:live`,
+  then cPanel **Update from Remote → Deploy**; the operator clicks that, not
+  the agent.
 - **Live proxy:** `docs/ops/proxy-cutover.md` is the runbook; the Worker lives
   in `techwiz18/techwiz-dad-hub`. After a deploy, run
   `sh scripts/livecheck.sh`.
@@ -141,37 +145,34 @@ Durable facts:
 `main` is protected — pushes need a branch + PR + approval + a green `suite`
 check, so a direct `git push origin main` is rejected (`GH013`).
 
-`live` is `main` plus site-only files. Two rules, both checked by
+`live` is the generated deploy branch (see *Durable facts*). Never merge `main`
+into it and never commit product code on it. Two rules, both checked by
 `python3 scripts/branchcheck.py`:
 
-1. **deploy completeness** — `git rev-list live..main` is empty. Every fix on
-   `main` reached the deploy branch.
-2. **nothing stranded** — every non-merge commit in `main..live` touches only
-   the site-only whitelist (`.cpanel.yml`, `DEPLOY.md`,
-   `plugins/hub-shell/`). Catches a product change committed on `live` that
-   `main` never received.
-
-These are commit-reachability rules, deliberately not a file diff: a diff
-cannot tell "main is one commit ahead, merge pending" (normal) from "live has
-work main never got" (drift).
+1. **deploy** — live's runtime files equal `origin/main`'s. Advisory between
+   releases: main is legitimately ahead until the next build.
+2. **lean** — every file on live is in the runtime set or the site-only list
+   (`.cpanel.yml`, `DEPLOY.md`, `plugins/hub-shell/`). Catches agent files or
+   dev tooling reaching what cPanel pulls.
 
 Integrate in a dedicated worktree (the `retrobb-integration` precedent), never
 the main checkout: the user edits the main checkout concurrently, and
 `merge-ticket.sh` refuses a dirty tree for exactly that reason. A spec ships
 as one `integration/<spec>` branch and PR; a spec's "N pull requests" note is
-advisory. After a feature-branch push, a rule-1 `branchcheck --remote` failure
-means the `live` deploy is pending — report it, don't block the push.
+advisory. After a feature-branch push, a `deploy` failure from
+`branchcheck --remote` means the `live` build is pending — report it, don't
+block the push.
 
-The pre-push hook blocks a dirty `live` push on either rule and a `main` push
-on rule 2 only — checking rule 1 when pushing `main` would block the normal
-flow. Bypass one push with `--no-verify`. New site-only files under
-`plugins/hub-shell/` need no script edit; adding one elsewhere means adding it
-to `SITE_ONLY`.
+The pre-push hook checks the pushed commit on a `live` push against both rules;
+a `main` push only runs doccheck. Bypass one push with `--no-verify`. New
+site-only files under `plugins/hub-shell/` need no script edit; adding one
+elsewhere means adding it to `SITE_ONLY` and teaching `build-live.sh` to carry
+it. A new runtime directory goes in `scripts/runtime-set.txt` only.
 
-### If `live` is stranded
+### If `live` has extra files or has drifted
 
-See `docs/ops/branch-recovery.md`. The offending commit must leave `live`'s
-history; never fix it with another `--no-verify` push.
+See `docs/ops/branch-recovery.md`. Rebuild with `scripts/build-live.sh`; never
+fix it with another `--no-verify` push.
 
 ## Release packaging
 
