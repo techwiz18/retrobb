@@ -1,7 +1,0 @@
-# Keep runtime data out of git archives and checkouts.
-storage/ export-ignore
-config.php export-ignore
-# Branches merge CHANGELOG.md by keeping both sides (issue #135): parallel
-# tickets each append a bullet to the same section. hygienecheck fails a section
-# that ends up with a duplicated bullet or a repeated ### heading.
-CHANGELOG.md merge=union
