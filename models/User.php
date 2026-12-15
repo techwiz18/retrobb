@@ -229,6 +229,20 @@ class User
         }
         // Canonical empty: real NULL, never '' — one representation, no ambiguity.
         $bio = trim($bio) === '' ? null : mb_substr(trim($bio), 0, 1000);
+        $cur = self::find($id);
+        $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
+        if ($changed) {
+            // A new address proves nothing yet: unverify it (audit R-2).
+            try {
+                Db::pdo()->prepare('UPDATE users SET email=?, bio=?, email_verified=0 WHERE id=?')
+                    ->execute([$email, $bio, $id]);
+            } catch (\Throwable) {
+                // Pre-026 schema without the column.
+                Db::pdo()->prepare('UPDATE users SET email=?, bio=? WHERE id=?')
+                    ->execute([$email, $bio, $id]);
+            }
+            return ['ok' => true, 'email_changed' => true];
+        }
         Db::pdo()->prepare('UPDATE users SET email=?, bio=? WHERE id=?')
             ->execute([$email, $bio, $id]);
         return ['ok' => true];

@@ -364,6 +364,17 @@ class Auth
             \RetroBB\Models\RememberToken::clearCookie();
             return false;
         }
+        // A token issued before a factor was enrolled must not skip it, and an
+        // unknown answer must not either (audit R-1/R-4).
+        $state = \RetroBB\Models\Mfa::credentialState($id);
+        if ($state === true) {
+            \RetroBB\Models\RememberToken::revokeAll($id);
+            \RetroBB\Models\RememberToken::clearCookie();
+            return false;
+        }
+        if ($state === null) {
+            return false;
+        }
         // login() snapshots group and super status from the live row and
         // starts both clocks; no factor state is cached in the token.
         self::login($user);

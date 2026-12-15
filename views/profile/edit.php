@@ -7,6 +7,7 @@
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="profile">
   <label>Email<br><input type="email" name="email" value="<?= e($edituser['email']) ?>" required style="width:100%"></label><br><br>
+  <label>Current password (only to change your email)<br><input type="password" name="email_password" autocomplete="current-password" style="width:100%"></label><br><br>
   <label>Bio (shown on your profile)<br><textarea name="bio" rows="4" maxlength="1000" style="width:100%"><?= e($edituser['bio'] ?? '') ?></textarea></label><br><br>
   <button class="btn" type="submit">Save profile</button>
 </form>

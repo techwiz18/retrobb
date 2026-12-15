@@ -186,11 +186,25 @@ class ProfileController
         // Only a real email change needs the factor; a bio-only edit does not.
         if ($newEmail !== (string) $user['email']) {
             MfaController::requireRecent('/settings/profile');
+            // A hijacked session must not redirect recovery mail (audit R-2).
+            if (!\RetroBB\Core\Passwords::verify((string) ($_POST['email_password'] ?? ''), $user)) {
+                \RetroBB\Core\View::render('profile/edit', ['edituser' => $user, 'pageTitle' => 'Edit profile', 'error' => 'Enter your current password to change your email.']);
+                return;
+            }
         }
         $res = User::updateProfile((int) $me['id'], $newEmail, (string) ($_POST['bio'] ?? ''));
         if (!$res['ok']) {
             \RetroBB\Core\View::render('profile/edit', ['edituser' => $user, 'pageTitle' => 'Edit profile', 'error' => $res['error']]);
             return;
+        }
+        if (!empty($res['email_changed'])) {
+            \RetroBB\Core\Auth::refresh(User::find((int) $me['id']));
+            $fresh = User::find((int) $me['id']);
+            if ($fresh) {
+                \RetroBB\Controllers\AuthController::sendActivation($fresh);
+            }
+            $_SESSION['flash_ok'] = 'Profile updated. Check your new address for a verification link; posting resumes once you verify it.';
+            redirect(\RetroBB\Core\Slug::memberUrl($fresh ?? $user));
         }
         $_SESSION['flash_ok'] = 'Profile updated.';
         redirect(\RetroBB\Core\Slug::memberUrl(User::find((int) $me['id'])));

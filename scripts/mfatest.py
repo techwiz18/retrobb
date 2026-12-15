@@ -917,7 +917,7 @@ try:
 
         status, loc, _ = post_noredirect(probe, '/settings/profile',
                                          {'csrf': csrf(prof), 'form': 'profile',
-                                          'email': NEW_EMAIL, 'bio': 'sneaky'})
+                                          'email': NEW_EMAIL, 'email_password': NEW_PASS, 'bio': 'sneaky'})
         check('an email change without recent auth goes to step-up',
               status == 302 and '/settings/security/stepup' in loc, loc)
         check('the refused email change changes nothing',
@@ -1004,7 +1004,7 @@ try:
     _, _, prof = get(probe, '/settings/profile')
     _, page = post(probe, '/settings/profile',
                    {'csrf': csrf(prof), 'form': 'profile',
-                    'email': NEW_EMAIL, 'bio': 'moved'})
+                    'email': NEW_EMAIL, 'email_password': NEW_PASS, 'bio': 'moved'})
     check('the email change succeeds after step-up', 'Profile updated' in page)
     check('the stored email changed',
           sql('SELECT email FROM users WHERE id=%s' % probe_id()) == NEW_EMAIL)
