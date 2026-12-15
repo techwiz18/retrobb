@@ -96,7 +96,8 @@ so copy it first.
 
 **Prefer the command line?** Copy `config.example.php` to `config.php` and fill
 in your MySQL details (or set the `RETROBB_MYSQL_*` environment variables),
-then run `php bin/migrate.php --seed`.
+then run `php bin/migrate.php --seed` (a git clone only: release zips leave out
+the demo seeder, `bin/seed.php`, so run `php bin/migrate.php` there).
 
 **Behind nginx or another reverse proxy?** See
 [docs/reverse-proxy.md](docs/reverse-proxy.md) for the trust model, the
