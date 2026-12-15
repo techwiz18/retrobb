@@ -106,6 +106,12 @@
   ignored the way `public/avatars/*` already was, while the folder ships with
   a `.gitkeep` and its `.htaccess` stays tracked (issue #95).
 
+- `Search::pageCount()` is removed; use `Page::pageCount()` (ADR 0004, #117).
+  The forwarded-header helpers `proxy_header_name()`, `proxy_ranges()`,
+  `proxy_list_valid()` and `proxy_range_matches()` in `core/helpers.php` are
+  removed; `proxy_trust()` returns the `ProxyTrust` module that answers every
+  forwarded-header question (#111).
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:4754d3bbf64ac3b77f7f57ee97ae1c681dbd3b393975cf3785248d23b763afd1 -->
@@ -334,6 +340,24 @@
   targets the actor may use. A forum with no overrides keeps today's
   behaviour: public, members may post. After upgrading, run database updates
   (AdminCP or `php bin/migrate.php`) to create the new table.
+
+### Internal
+- Soft deletion (#65) renamed `Post::delete($id)` and `Topic::delete($id)` to
+  `Post::hide($id, $actorId)` and `Topic::hide($id, $actorId)`; the old names
+  are gone, so out-of-tree callers fail with an undefined-method error.
+  `Post::posts($topicId, $page, $perPage, bool $includeHidden = false)` gained
+  a trailing parameter (staff views pass `true`).
+- Sub-forums (#67): `Board::renameForum($id, $name, $desc, $categoryId, $parentId = 0)`
+  gained a trailing `$parentId`, and `Board::addForum($categoryId, $name, $desc, $parentId = 0)`
+  is new.
+- Email verification (#60): `User::create($username, $email, $password, bool $verified = false)`
+  gained a trailing `$verified`; the installer passes `true`.
+- `AuthController::throttleKey()`, `loginBlocked($key, int $max = 10)`,
+  `loginFailed()` and `loginCleared()` are now public static so
+  `MfaController` shares the sign-in throttle (#53).
+- `ImportController::importUser()`, `importTopic()` and `importPost()` (private)
+  now return `bool`, and the private `mapTable()`, `putMap()` and `getMap()`
+  were removed (#62).
 
 ### Fixed
 - Staff can reply in locked topics (issue #30): moderators, administrators and
