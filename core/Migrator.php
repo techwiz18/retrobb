@@ -90,6 +90,23 @@ final class Migrator
         return false;
     }
 
+    /**
+     * Cheap core-only check for the update closure: one settings read, no
+     * plugin globbing. True when the stored schema level is older than the
+     * newest shipped core migration. Fails open (false) if the read fails.
+     */
+    public static function coreBehind(): bool
+    {
+        try {
+            $st = Db::pdo()->prepare('SELECT `value` FROM settings WHERE `key`=?');
+            $st->execute([self::LEVEL_KEY]);
+            $have = (string) ($st->fetchColumn() ?: '');
+        } catch (\Throwable) {
+            return false;
+        }
+        return strcmp($have, self::shippedLevel()) < 0;
+    }
+
     /** Apply core and plugin migrations, seed setting defaults and normalize
      *  charsets. $seed also loads the demo seeder (CLI --seed only). */
     public static function run(bool $seed = false): void

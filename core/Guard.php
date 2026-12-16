@@ -137,7 +137,8 @@ final class Guard
      */
     public static function boardClosed(string $path = ''): void
     {
-        if (setting('board_closed', '0') !== '1' || Auth::isMod()) {
+        $updating = Migrator::coreBehind();
+        if ((!$updating && setting('board_closed', '0') !== '1') || Auth::isMod()) {
             return;
         }
         $path = $path !== '' ? $path : Router::currentPath();
@@ -147,17 +148,21 @@ final class Guard
                 return;
             }
         }
-        self::maintenance();
+        self::maintenance($updating);
     }
 
-    /** The board is closed: the notice page, 503, and a Retry-After hint. */
-    public static function maintenance(): never
+    /** The board is closed: the notice page, 503, and a Retry-After hint.
+     *  $updating selects the fixed update-closure notice over the owner's. */
+    public static function maintenance(bool $updating = false): never
     {
         http_response_code(503);
         header('Retry-After: 300');
         View::render('errors/503', [
             'pageTitle' => 'Board closed — ' . board_name(),
-            'message' => setting('board_closed_message', Settings::DEFS['board_closed_message']['default']),
+            'updating' => $updating,
+            'message' => $updating
+                ? 'The board is being updated and will be back shortly.'
+                : setting('board_closed_message', Settings::DEFS['board_closed_message']['default']),
         ]);
         exit;
     }
