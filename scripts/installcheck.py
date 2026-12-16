@@ -326,7 +326,7 @@ try:
     # --- skin previews (issue #130): three cards, light + dark halves, shipped values
     cards = re.findall(r'<div class="theme-preview"', page)
     check('wizard: board step shows six previews (three skins, light and dark)', len(cards) == 6, str(len(cards)))
-    for hexv in ('#dfe6f0', '#141b2c', '#d8e0ec', '#05080f', '#e8ecf2', '#101216'):
+    for hexv in ('#dfe6f0', '#141b2c', '#dbe8d6', '#000000', '#c4c8cf', '#101216'):
         check('wizard: board step carries the shipped %s' % hexv, '--bg:' + hexv in page)
     check('wizard: skin copy is honest (blue bars/light body, navy bars/white body, grey bars/light body)',
           'blue bars' in page and 'light body' in page and 'navy bars' in page and 'white body' in page
