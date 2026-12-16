@@ -25,13 +25,15 @@ See `docs/adr/0006-versioning.md` and issue #32.
 
 ## Packaging rules
 
-- ONLY build with `sh scripts/package-release.sh <version>` from a clean tree
+- ONLY build with `sh scripts/package-release.sh v<version>` (with the `v`: the
+  asset must be named `retrobb-v<version>.zip`, which the `upgrade` job downloads)
+  from a clean tree
   (it refuses dirty worktrees unless passed `--worktree`). It allowlists
   the runtime set in `scripts/runtime-set.txt` via `git archive` (the same list
   `scripts/build-live.sh` uses for `live`), strips `plugins/hub-shell`,
   `plugins/hello-world`, `bin/seed.php`, `bin/import-sqlite.php`,
   `public/router.php` and `storage/*`, writes to
-  `/tmp/retrobb-release/retrobb-<ver>.zip`, and fails on MISSING front door or LEAK
+  `/tmp/retrobb-release/retrobb-v<ver>.zip`, and fails on MISSING front door or LEAK
   (`config.php`, hub-shell, hello-world, the dev-only bin/public files).
 - Order: bump `RETROBB_VERSION` in `core/helpers.php` on `main`, commit,
   push `main` via PR, tag `v<version>` on the merged commit and push the tag,
@@ -41,11 +43,11 @@ See `docs/adr/0006-versioning.md` and issue #32.
 - Publish the pre-release with `gh` (tag + zip already exist — this only
   creates the Release object, no rebuild/re-tag/re-push):
   1. Verify: `git rev-parse v<ver>` equals `git rev-parse main`;
-     `ls -lh /tmp/retrobb-release/retrobb-<ver>.zip` (~170K);
+     `ls -lh /tmp/retrobb-release/retrobb-v<ver>.zip` (~170K);
      `python3 scripts/branchcheck.py --remote` holds;
      `gh release list | head` does NOT show the version yet.
   2. `gh release create v<ver> --prerelease --title "v<ver>" --notes "<one
-     line: what's in it + install via public/install.php>" /tmp/retrobb-release/retrobb-<ver>.zip`
+     line: what's in it + install via public/install.php>" /tmp/retrobb-release/retrobb-v<ver>.zip`
   3. Verify: `gh release view v<ver>` shows pre-release + the zip asset.
   4. Extend the upgrade matrix: append `v<ver>` to `scripts/upgrade-tags.txt`
      (oldest first, keep the two most recent tags — only tags whose release
