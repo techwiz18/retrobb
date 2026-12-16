@@ -19,6 +19,10 @@ Usage:
   python3 scripts/doccheck.py            # static checks
   python3 scripts/doccheck.py --live     # also run vulntest and compare counts
                                          # (needs a board on $RETROBB_TEST_BASE)
+  python3 scripts/doccheck.py --release  # also the release-time gate: CHANGELOG
+                                         # [Unreleased] is empty and its newest
+                                         # section is RETROBB_VERSION. Run by
+                                         # package-release.sh and on a live push.
 
 Exit 0 = claims consistent. Exit 1 = a claim contradicts source. Exit 2 = setup.
 """
@@ -244,6 +248,98 @@ def check_stability_claims(readme: str) -> None:
         ok(f"pre-release {version} makes no stability claims")
 
 
+def current_version() -> str:
+    m = re.search(r"const RETROBB_VERSION = '([^']+)'", read(HELPERS))
+    return m.group(1) if m else ""
+
+
+def parse_version(version: str) -> tuple[int, int, bool] | None:
+    """(major, minor, is_prerelease) or None when unparseable."""
+    m = re.match(r"(\d+)\.(\d+)\.\d+(-[0-9A-Za-z.]+)?$", version)
+    return (int(m.group(1)), int(m.group(2)), bool(m.group(3))) if m else None
+
+
+def readme_section(readme: str, start: str, end: str) -> str:
+    a = readme.find(start)
+    if a < 0:
+        return ""
+    b = readme.find(end, a + len(start))
+    return readme[a:b if b >= 0 else len(readme)]
+
+
+def check_status_claims(readme: str) -> None:
+    """The Status section must describe the release stage RETROBB_VERSION is in."""
+    v = parse_version(current_version())
+    if not v:
+        return
+    status = readme_section(readme, "## 🚦 Status", "\n## ").lower()
+    if not status:
+        return
+    major, _minor, pre = v
+    stale = []
+    if major >= 1:
+        for phrase in ("beta software", "has not reached 1.0"):
+            if phrase in status:
+                stale.append(phrase)
+    if major >= 1 and not pre:
+        for phrase in ("release candidate", "release-candidate", "soak"):
+            if phrase in status:
+                stale.append(phrase)
+    if stale:
+        fail(f"README Status describes an earlier stage than {current_version()}: {stale}")
+    else:
+        ok("README Status matches the release stage")
+
+    # "Not built yet" items must not also be listed as shipped.
+    m = re.search(r"Not built yet:\*\*([^\n]*(?:\n  [^\n]*)*)", readme)
+    if m:
+        shipped = readme_section(readme, "**Current pre-release", "**Next**").lower()
+        for item in re.split(r",\s*(?:and\s+)?|\s+and\s+", m.group(1).replace("\n", " ").strip(" .")):
+            words = re.findall(r"[a-z-]+", item.lower())
+            tail = " ".join(words[-2:])
+            if tail and tail in shipped:
+                fail(f"README says '{item.strip()}' is not built yet but lists it as shipped")
+
+
+def check_roadmap_planned(readme: str) -> None:
+    """Nothing under 'Planned' may be a version at or below the current one."""
+    v = parse_version(current_version())
+    block = readme_section(readme, "**Planned**", "\nVote on features")
+    if not v or not block:
+        return
+    major, minor, pre = v
+    bad = []
+    for m in re.finditer(r"^- \*\*v(\d+)\.(\d+)\*\*", block, re.M):
+        planned = (int(m.group(1)), int(m.group(2)))
+        # v1.0 is still "planned" while only a 1.0 pre-release exists.
+        if planned < (major, minor) or (planned == (major, minor) and not pre):
+            bad.append(f"v{planned[0]}.{planned[1]}")
+    if bad:
+        fail(f"README lists {bad} as planned but {current_version()} is already out")
+    else:
+        ok("roadmap 'Planned' lists only versions still ahead")
+
+
+def check_release_ready() -> None:
+    """Release-time gate (--release): the CHANGELOG is cut for this version."""
+    version = current_version()
+    text = read(CHANGELOG) if CHANGELOG.exists() else ""
+    sections = list(re.finditer(r"^## \[([^\]]+)\][^\n]*\n", text, re.M))
+    if not sections or sections[0].group(1).lower() != "unreleased":
+        fail("CHANGELOG has no [Unreleased] section at the top")
+        return
+    unreleased = text[sections[0].end():sections[1].start() if len(sections) > 1 else len(text)]
+    if unreleased.strip():
+        fail("CHANGELOG [Unreleased] is not empty: move it under the release being cut")
+    else:
+        ok("CHANGELOG [Unreleased] is empty")
+    if len(sections) < 2 or sections[1].group(1) != version:
+        newest = sections[1].group(1) if len(sections) > 1 else "none"
+        fail(f"newest CHANGELOG section is [{newest}], RETROBB_VERSION is {version}")
+    else:
+        ok(f"newest CHANGELOG section is [{version}]")
+
+
 def main() -> int:
     if not README.exists():
         print("SETUP: README.md not found")
@@ -267,6 +363,12 @@ def main() -> int:
     check_test_count(readme, live)
     print("- stability claims")
     check_stability_claims(readme)
+    print("- release stage (Status, roadmap)")
+    check_status_claims(readme)
+    check_roadmap_planned(readme)
+    if "--release" in sys.argv:
+        print("- release gate (CHANGELOG cut for this version)")
+        check_release_ready()
 
     if failures:
         print(f"\nRESULT: {len(failures)} claim(s) contradict source")

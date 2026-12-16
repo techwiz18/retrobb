@@ -23,6 +23,8 @@ else
   if [ -n "$(git status --porcelain)" ]; then
     echo "Worktree is dirty — commit first or use --worktree."; exit 1;
   fi
+  # The README and CHANGELOG must describe this version before it ships.
+  python3 "$(dirname "$0")/doccheck.py" --release || { echo "doccheck --release failed: fix the README/CHANGELOG first." >&2; exit 1; }
   # Shipping whatever HEAD happens to be is how a release once came from a
   # feature branch. Only origin/main (what CI gated) or a tag may be packaged.
   MAIN_SHA="$(git rev-parse --verify --quiet origin/main || true)"
