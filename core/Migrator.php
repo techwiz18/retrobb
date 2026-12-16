@@ -58,7 +58,36 @@ final class Migrator
         } catch (\Throwable) {
             return false;
         }
-        return strcmp($have, self::shippedLevel()) < 0;
+        return strcmp($have, self::shippedLevel()) < 0 || self::pluginPending();
+    }
+
+    /**
+     * True when a valid plugin directory (enabled or not, as run() covers)
+     * holds a migration file with no plugin_migrations row. Globs the plugin
+     * directories and queries a table, so only the admin banner calls it.
+     * Fails open when the table is unreadable.
+     */
+    private static function pluginPending(): bool
+    {
+        $files = glob(dirname(__DIR__) . '/plugins/*/migrations/*.sql') ?: [];
+        if ($files === []) {
+            return false;
+        }
+        try {
+            $applied = [];
+            foreach (Db::pdo()->query('SELECT `plugin`, `file` FROM plugin_migrations')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $applied[$r['plugin'] . '/' . $r['file']] = true;
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+        foreach ($files as $file) {
+            $key = basename(dirname($file, 2)) . '/' . basename($file);
+            if (!isset($applied[$key]) && Plugins::inspect(dirname($file, 2))['valid']) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Apply core and plugin migrations, seed setting defaults and normalize
