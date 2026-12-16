@@ -51,14 +51,7 @@ final class Migrator
      */
     public static function pending(): bool
     {
-        try {
-            $st = Db::pdo()->prepare('SELECT `value` FROM settings WHERE `key`=?');
-            $st->execute([self::LEVEL_KEY]);
-            $have = (string) ($st->fetchColumn() ?: '');
-        } catch (\Throwable) {
-            return false;
-        }
-        return strcmp($have, self::shippedLevel()) < 0 || self::pluginPending();
+        return self::coreBehind() || self::pluginPending();
     }
 
     /**
