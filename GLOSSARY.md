@@ -183,3 +183,25 @@ _Avoid_: Pagination bar, page numbers
 **Out-of-range page**:
 A requested page number greater than the page count.
 _Avoid_: Invalid page, overflow page
+
+## Upgrades
+
+**Schema level**:
+How far the database's structure has been brought forward by migrations.
+_Avoid_: DB version, migration level
+
+**Behind**:
+The state where the application files expect a newer schema level than the
+database has.
+_Avoid_: Out of date, unmigrated
+
+**Database updates**:
+Bringing the database forward to the schema level the files expect, whether
+run from AdminCP, the command line or the deploy.
+_Avoid_: Migration run, upgrade step
+
+**Update closure**:
+The closure that applies to non-staff visitors while the core schema is
+behind. It is separate from the owner-chosen board closed setting; if both
+apply, the update closure's notice wins.
+_Avoid_: Maintenance mode

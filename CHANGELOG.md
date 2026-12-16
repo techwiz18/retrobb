@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Added
+- Update closure: while the core schema is behind the application files, non-staff get a 503 with a fixed "being updated" notice (it wins over a custom board-closed message); staff, `/login` and `/logout` stay open, and the closure lifts once Database updates finish. New `Migrator::coreBehind()` is the cheap core-only check (#174, ADR 0007).
 
 ## [1.0.0-rc.2] - 2026-12-15
 ### Fixed
