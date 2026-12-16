@@ -177,7 +177,7 @@ fix it with another `--no-verify` push.
 ## Release packaging
 
 See `docs/ops/release.md` before zipping or publishing anything. Build only
-with `sh scripts/package-release.sh <version>` from a clean tree.
+with `sh scripts/package-release.sh v<version>` from a clean tree.
 
 ## Agent skills
 
