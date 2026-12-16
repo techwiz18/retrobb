@@ -3,6 +3,11 @@
 ## [Unreleased]
 ### Added
 - Update closure: while the core schema is behind the application files, non-staff get a 503 with a fixed "being updated" notice (it wins over a custom board-closed message); staff, `/login` and `/logout` stay open, and the closure lifts once Database updates finish. New `Migrator::coreBehind()` is the cheap core-only check (#174, ADR 0007).
+- The admin "database is behind" banner now also reports pending migrations of valid plugins, enabled or not; plugin-only pending never closes the board (#175).
+### Internal
+- `Guard::maintenance(bool $schemaBehind = false)` takes a flag selecting the fixed update notice; the `errors/503` view now receives `heading` (replacing the old `updating` var) alongside `message`.
+- `Guard::boardClosed()` also closes the board to non-staff when `Migrator::coreBehind()` is true, not only when `board_closed` is set.
+- `Migrator::pending()` is now `coreBehind() || pluginPending()`; it globs plugin directories, so only the admin banner calls it. The per-request closure uses `coreBehind()` (#174, #175).
 
 ## [1.0.0-rc.2] - 2026-12-15
 ### Fixed
