@@ -3,6 +3,7 @@
 ## [Unreleased]
 ### Changed
 - Classic retro pass: square corners, hard 1px bevels on buttons and inputs, flat category bands with a highlight edge instead of a glossy gradient, hard-offset shadows on the page and dropdowns, title-case category headers, and decorative title-bar buttons in the masthead (hidden on phones). Body text stays 15px.
+- Midnight is now a phosphor terminal (green-bar paper in light, green on black in dark, amber accent) and Silver is platinum grey with a lilac accent, so the skin switcher changes eras instead of shades of blue.
 
 ## [1.0.0-rc.2] - 2026-12-15
 ### Fixed

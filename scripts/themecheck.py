@@ -496,7 +496,7 @@ if probe_doc is not None:
                   [t for t in TOK if got.get(t) != (want.get(t) or '').lower()][:4])
     shipped = probe_doc['shipped']
     check('shipped palette values are known literals (classic light link, midnight dark cat)',
-          shipped['classic']['light']['link'] == '#1a3f7a' and shipped['midnight']['dark']['cat'] == '#274b85')
+          shipped['classic']['light']['link'] == '#1a3f7a' and shipped['midnight']['dark']['cat'] == '#0f5a28')
     check('shipped palette is parsed once and cached', probe_doc['parses'] == 1, probe_doc['parses'])
     check('unknown skin or mode is refused', probe_doc['bad_skin'] and probe_doc['bad_mode'])
     check('effective palette applies the override to its own skin and mode only',
