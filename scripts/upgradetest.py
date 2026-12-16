@@ -305,6 +305,12 @@ def run_tag(tag, idx, defaults):
         new_db(db)
         write_config(cfg, db)
 
+        # Releases from 1.0.0-rc.2 on leave out the dev-only demo seeder; use
+        # this checkout's so the old release's own migrator can still seed.
+        seeder = os.path.join(app, 'bin', 'seed.php')
+        if not os.path.isfile(seeder):
+            shutil.copy2(os.path.join(ROOT, 'bin', 'seed.php'), seeder)
+
         r = sh('docker', 'run', '--rm', '-u', UID_GID, '-v', app + ':/app', '-v', cfg + ':/app/config.php',
                '-w', '/app', '--network', 'retrobb-net', 'retrobb-php',
                'php', 'bin/migrate.php', '--seed')
