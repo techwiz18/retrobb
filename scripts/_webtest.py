@@ -57,6 +57,12 @@ def login(op, user, password):
     post(op, '/login', {'csrf': csrf(html), 'login': user, 'password': password})
 
 
+def migrate(admin):
+    """Run Database updates through AdminCP as a logged-in admin session."""
+    _, _, page = get(admin, '/admin/maintenance')
+    post(admin, '/admin/migrate', {'csrf': csrf(page)})
+
+
 def sql(query):
     """Run a read/assert query against this run's DB; returns trimmed output."""
     r = subprocess.run(['sh', 'scripts/mysql-sql.sh', query], cwd=ROOT,

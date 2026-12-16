@@ -43,14 +43,34 @@ overwrite your configuration or uploads. Do not copy the new release's
 
 ## 3. Update the database
 
-Pick one — both run the same migrator:
+Between step 2 and this step the files are ahead of the database. The board
+guards itself: it never migrates from a web request (see
+`docs/adr/0007-web-app-never-migrates.md`). Until Database updates run:
 
+- **Visitors and members** get a 503 "Board updating" page. Sign-in and
+  logout stay reachable.
+- **Staff** (moderators and up) can sign in and use the board normally.
+  **Admins** also see a banner, "The database is behind these files", linking
+  to Database updates.
+- **Plugin migrations** only raise that admin banner; they never close the
+  board.
+
+Run Database updates, any one of:
+
+- **Deploy task:** the cPanel deploy task (`deploy/cpanel.yml`) only copies
+  files today. It can run `php bin/migrate.php` after the copy once you add
+  that line and your host's PHP path. If such a step fails the files stay
+  deployed, the board stays closed to visitors, and the admin banner remains
+  until you run it by hand.
 - **AdminCP:** sign in as a super admin, then **Maintenance → Database updates**.
 - **SSH:** from the board root:
 
   ```sh
   php bin/migrate.php
   ```
+
+When it ends with `Migrations done.` the closure lifts and the banner goes
+away; no restart is needed.
 
 Do **not** pass `--seed` on an existing board: the demo seed is for a fresh
 install. The upgrade path is migrate-only.
@@ -110,10 +130,15 @@ the published release zips) does, for every tag in `scripts/upgrade-tags.txt`:
 2. create a scratch database and run that release's own migrator + seed,
 3. add a fixture member, topic and post, and customize a setting,
 4. replace the application files with the current tree, keeping config/data,
-5. run the current migrator twice (upgrade, then idempotence),
-6. serve the current board against that database and check the front page,
-   the fixture topic, staff sign-in, the customized setting, every current
-   default setting, and the installer refusal.
+5. serve the board before any Database updates and check the update closure:
+   an anonymous request gets 503, staff sign in and get the page plus the
+   banner (if a release adds no core migration, the test lowers the schema
+   marker to simulate the window),
+6. run the current migrator twice (upgrade, then idempotence; both runs must
+   end in `Migrations done.`),
+7. check on the same server that the banner is gone and the front page, the
+   fixture topic, staff sign-in, the customized setting, every current
+   default setting, and the installer refusal all behave.
 
 Run it locally with `python3 scripts/upgradetest.py`. Zips are fetched from
 the GitHub pre-releases and cached; if a zip is missing and the network is

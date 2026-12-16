@@ -1,6 +1,13 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Added
+- Update closure: while the core schema is behind the application files, non-staff get a 503 with a fixed "being updated" notice (it wins over a custom board-closed message); staff, `/login` and `/logout` stay open, and the closure lifts once Database updates finish. New `Migrator::coreBehind()` is the cheap core-only check (#174, ADR 0007).
+- The admin "database is behind" banner now also reports pending migrations of valid plugins, enabled or not; plugin-only pending never closes the board (#175).
+### Internal
+- `Guard::maintenance(bool $schemaBehind = false)` takes a flag selecting the fixed update notice; the `errors/503` view now receives `heading` (replacing the old `updating` var) alongside `message`.
+- `Guard::boardClosed()` also closes the board to non-staff when `Migrator::coreBehind()` is true, not only when `board_closed` is set.
+- `Migrator::pending()` is now `coreBehind() || pluginPending()`; it globs plugin directories, so only the admin banner calls it. The per-request closure uses `coreBehind()` (#174, #175).
 ### Changed
 - Classic retro pass: square corners, hard 1px bevels on buttons and inputs, flat category bands with a highlight edge instead of a glossy gradient, hard-offset shadows on the page and dropdowns, title-case category headers, and decorative title-bar buttons in the masthead (hidden on phones). Body text stays 15px.
 - Midnight is now a phosphor terminal (green-bar paper in light, green on black in dark, amber accent) and Silver is platinum grey with a lilac accent, so the skin switcher changes eras instead of shades of blue.

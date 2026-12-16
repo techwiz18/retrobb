@@ -39,6 +39,7 @@ SUITES = [
     'smoke',
     'avatartest',
     'maintenancetest',
+    'updateclosuretest',
     'schemagaptest',
     'enginetest',
     'hygienecheck',
@@ -79,6 +80,7 @@ SUITES = [
     'upgradetest',
     'prunetest',
     'livebuildtest',
+    'pluginpendingtest',
 ]
 
 

@@ -137,7 +137,11 @@ final class Guard
      */
     public static function boardClosed(string $path = ''): void
     {
-        if (setting('board_closed', '0') !== '1' || Auth::isMod()) {
+        if (Auth::isMod()) {
+            return;
+        }
+        $schemaBehind = Migrator::coreBehind();
+        if (!$schemaBehind && setting('board_closed', '0') !== '1') {
             return;
         }
         $path = $path !== '' ? $path : Router::currentPath();
@@ -147,17 +151,24 @@ final class Guard
                 return;
             }
         }
-        self::maintenance();
+        self::maintenance($schemaBehind);
     }
 
-    /** The board is closed: the notice page, 503, and a Retry-After hint. */
-    public static function maintenance(): never
+    /** The board is closed: the notice page, 503, and a Retry-After hint.
+     *  $schemaBehind picks the fixed update notice (core schema behind the
+     *  files) over the owner's closed message; title, heading and message
+     *  all follow that one choice. */
+    public static function maintenance(bool $schemaBehind = false): never
     {
         http_response_code(503);
         header('Retry-After: 300');
+        [$title, $message] = $schemaBehind
+            ? ['Board updating', 'The board is being updated and will be back shortly.']
+            : ['Board closed', setting('board_closed_message', Settings::DEFS['board_closed_message']['default'])];
         View::render('errors/503', [
-            'pageTitle' => 'Board closed — ' . board_name(),
-            'message' => setting('board_closed_message', Settings::DEFS['board_closed_message']['default']),
+            'pageTitle' => $title . ' — ' . board_name(),
+            'heading' => $title,
+            'message' => $message,
         ]);
         exit;
     }
