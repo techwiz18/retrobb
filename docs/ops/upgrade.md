@@ -57,10 +57,11 @@ guards itself: it never migrates from a web request (see
 
 Run Database updates, any one of:
 
-- **Automatically:** a deploy task that runs `php bin/migrate.php` after the
-  files copy (the cPanel `live` deploy, where its task is configured). It is
-  best-effort: if it fails the files stay deployed, the board stays closed to
-  visitors, and the admin banner remains until you run it by hand.
+- **Deploy task:** the cPanel deploy task (`deploy/cpanel.yml`) only copies
+  files today. It can run `php bin/migrate.php` after the copy once you add
+  that line and your host's PHP path. If such a step fails the files stay
+  deployed, the board stays closed to visitors, and the admin banner remains
+  until you run it by hand.
 - **AdminCP:** sign in as a super admin, then **Maintenance → Database updates**.
 - **SSH:** from the board root:
 

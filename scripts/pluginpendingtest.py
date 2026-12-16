@@ -7,7 +7,7 @@ are never closed out by a plugin-only pending state."""
 import os, re, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, ROOT, session, get, post, csrf, login, sql
+from _webtest import BASE as base, ROOT, session, get, login, migrate, sql
 
 PLUGINS = os.path.join(ROOT, 'plugins')
 PID = os.getpid()
@@ -40,20 +40,20 @@ guest = session()
 
 try:
     # Start from a fully migrated board.
-    _, _, page = get(admin, '/admin/maintenance')
-    post(admin, '/admin/migrate', {'csrf': csrf(page)})
+    migrate(admin)
     check('baseline: no banner on a migrated board', not banner(admin))
 
     plugin(BAD, False)
     check('invalid plugin directory with migrations does not trigger it', not banner(admin))
 
     plugin(GOOD, True)
-    check('valid (staged-disabled) plugin with unapplied migration shows the banner', banner(admin))
+    check('planted valid plugin is not enabled',
+          sql("SELECT COUNT(*) FROM plugins WHERE name='%s' AND enabled=1" % GOOD) == '0')
+    check('valid (disabled) plugin with unapplied migration shows the banner', banner(admin))
     st, _, body = get(guest, '/')
     check('visitor is not closed out and sees no banner', st == 200 and BANNER not in body, st)
 
-    _, _, page = get(admin, '/admin/maintenance')
-    post(admin, '/admin/migrate', {'csrf': csrf(page)})
+    migrate(admin)
     check('plugin migration recorded by Database updates',
           sql("SELECT COUNT(*) FROM plugin_migrations WHERE plugin='%s'" % GOOD) == '1')
     check('banner disappears after Database updates', not banner(admin))

@@ -5,7 +5,7 @@ open; running Database updates lifts it with no other action."""
 import os, sys, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, session, get, post, csrf, login, sql
+from _webtest import BASE as base, session, get, login, migrate as _migrate, sql
 
 FIXED = 'The board is being updated and will be back shortly'
 CUSTOM = 'Custom owner message, should not appear during an update.'
@@ -21,8 +21,7 @@ def fetch(op, path):
 
 
 def migrate():
-    _, _, page = get(admin, '/admin/maintenance')
-    post(admin, '/admin/migrate', {'csrf': csrf(page)})
+    _migrate(admin)
 
 
 def behind():
@@ -45,6 +44,7 @@ try:
     check('behind: guest gets 503', status == 503, status)
     check('behind: Retry-After header', headers.get('Retry-After') is not None)
     check('behind: fixed notice shown', FIXED in body)
+    check('behind: title and heading agree', 'Board updating —' in body and 'Board closed' not in body)
     check('behind: login stays open', fetch(guest, '/login')[0] == 200)
     check('behind: logout stays open', fetch(guest, '/logout')[0] != 503)
 
