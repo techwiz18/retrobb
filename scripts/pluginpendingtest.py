@@ -4,10 +4,10 @@ The full pending check is true when core is behind or any VALID plugin
 directory (enabled or not) holds a migration file with no plugin_migrations
 row. Invalid directories are ignored, as Migrator::run() ignores them. Visitors
 are never closed out by a plugin-only pending state."""
-import os, re, shutil, sys
+import os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, ROOT, session, get, login, migrate, sql
+from _webtest import ROOT, session, get, login, migrate, sql
 
 PLUGINS = os.path.join(ROOT, 'plugins')
 PID = os.getpid()
