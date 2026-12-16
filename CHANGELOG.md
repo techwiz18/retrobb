@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Changed
+- README Status, "Current pre-release" and roadmap now describe the 1.0 release candidate (they still said beta and listed shipped features as not built). `doccheck.py` checks the Status stage, "Not built yet" against shipped, and "Planned" against the current version; `doccheck.py --release` also requires the CHANGELOG to be cut for `RETROBB_VERSION`, and runs in `package-release.sh` and on a push to `live`.
 
 ## [1.0.0-rc.2] - 2026-12-15
 ### Fixed

@@ -80,6 +80,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     refs/heads/main) rule= ;;
     *) continue ;;
   esac
+  doc_flag=
+  [ "$remote_ref" = refs/heads/live ] && doc_flag=--release
   case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
   if [ "$remote_ref" = refs/heads/live ] && ! out=$(python3 scripts/branchcheck.py --rule "$rule" --live-ref "$local_sha" 2>&1); then
     echo "$out"
@@ -87,7 +89,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "PUSH BLOCKED ($remote_ref). Fix the above, or bypass with --no-verify."
     status=1
   fi
-  if ! out=$(python3 scripts/doccheck.py 2>&1); then
+  if ! out=$(python3 scripts/doccheck.py $doc_flag 2>&1); then
     echo "$out"
     echo ""
     echo "PUSH BLOCKED (docs). Fix the above, or bypass with --no-verify."
