@@ -8,6 +8,10 @@
 - `Guard::maintenance(bool $schemaBehind = false)` takes a flag selecting the fixed update notice; the `errors/503` view now receives `heading` (replacing the old `updating` var) alongside `message`.
 - `Guard::boardClosed()` also closes the board to non-staff when `Migrator::coreBehind()` is true, not only when `board_closed` is set.
 - `Migrator::pending()` is now `coreBehind() || pluginPending()`; it globs plugin directories, so only the admin banner calls it. The per-request closure uses `coreBehind()` (#174, #175).
+### Changed
+- Classic retro pass: square corners, hard 1px bevels on buttons and inputs, flat category bands with a highlight edge instead of a glossy gradient, hard-offset shadows on the page and dropdowns, title-case category headers, and decorative title-bar buttons in the masthead (hidden on phones). Body text stays 15px.
+- Midnight is now a phosphor terminal (green-bar paper in light, green on black in dark, amber accent) and Silver is platinum grey with a lilac accent, so the skin switcher changes eras instead of shades of blue.
+- README Status, "Current pre-release" and roadmap now describe the 1.0 release candidate (they still said beta and listed shipped features as not built). `doccheck.py` checks the Status stage, "Not built yet" against shipped, and "Planned" against the current version; `doccheck.py --release` also requires the CHANGELOG to be cut for `RETROBB_VERSION`, and runs in `package-release.sh` and on a push to `live`.
 
 ## [1.0.0-rc.2] - 2026-12-15
 ### Fixed
