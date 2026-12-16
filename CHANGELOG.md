@@ -1,6 +1,8 @@
 # Changelog — RetroBB by techwiz.dad. Format follows keep-a-changelog loosely.
 
 ## [Unreleased]
+### Changed
+- Classic retro pass: square corners, hard 1px bevels on buttons and inputs, flat category bands with a highlight edge instead of a glossy gradient, hard-offset shadows on the page and dropdowns, title-case category headers, and decorative title-bar buttons in the masthead (hidden on phones). Body text stays 15px.
 
 ## [1.0.0-rc.2] - 2026-12-15
 ### Fixed

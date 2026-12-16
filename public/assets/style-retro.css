@@ -5,10 +5,15 @@
 body.skin-midnight { --bg:#d8e0ec; --panel:#fff; --border:#2f4a75; --title-a:#2b456e; --title-b:#4a6ea0; --cat:#33465f; --row:#fff; --row2:#eef2f8; --link:#1a3f7a; --muted:#576274; --text:#1e2430; --bar-bg:#e8edf5; --sub-bg:#f2f5fa; --sub-text:#445068; --head-a:#e8edf5; --head-b:#d5deee; --quote-bg:#fff; --input-bg:#fff; --input-text:#1e2430; --btn-a:#ffffff; --btn-b:#cfd9e8; --btn-text:#1a3f7a; --header-bg:#0e1626; --header-text:#ffe9a8; --accent:#ffe9a8; --accent-text:#333333; --strong-text:#ffffff; --code-bg:#1e1e1e; --code-text:#d7ffcf; --success-bg:#ddffdd; --success-text:#006600; --danger-bg:#ffdddd; --danger-text:#770000; --warn-bg:#ffffee; --warn-text:#4d4400; }
 body.skin-silver { --bg:#e8ecf2; --panel:#f7f8fb; --border:#8b98ad; --title-a:#5b667c; --title-b:#697383; --cat:#5c6a7a; --row:#f7f8fb; --row2:#edf0f5; --link:#2c4a75; --muted:#5f6a77; --text:#232a36; --bar-bg:#eef1f6; --sub-bg:#f2f4f8; --sub-text:#4c565f; --head-a:#eef1f6; --head-b:#d9dfe9; --quote-bg:#f7f8fb; --input-bg:#fff; --input-text:#232a36; --btn-a:#ffffff; --btn-b:#d3d9e3; --btn-text:#2c4a75; --header-bg:#243a5e; --header-text:#ffe9a8; --accent:#ffe3a3; --accent-text:#333333; --strong-text:#ffffff; --code-bg:#1e1e1e; --code-text:#d7ffcf; --success-bg:#ddffdd; --success-text:#006600; --danger-bg:#ffdddd; --danger-text:#770000; --warn-bg:#ffffee; --warn-text:#4d4400; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); font:15px/1.55 Verdana, Tahoma, Arial, sans-serif; color:var(--text); }
+body { margin:0; background:var(--bg); font:15px/1.55 Tahoma, Verdana, Arial, sans-serif; color:var(--text); }
 a { color:var(--link); }
-.page-wrap { max-width:880px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px var(--panel) inset, 0 4px 18px rgba(0,0,0,.25); }
+.page-wrap { max-width:880px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px var(--panel) inset, 3px 3px 0 rgba(0,0,0,.35); }
 .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; background:var(--header-bg); color:var(--header-text); flex-wrap:wrap; }
+.topbar { box-shadow:inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35); }
+.topbar .logo { flex:1 1 auto; }
+/* Decorative title-bar controls: a nod to the window chrome of the era. */
+.winbtns { display:inline-flex; gap:2px; align-self:center; }
+.winbtns i { display:inline-block; width:18px; height:16px; text-align:center; font:bold 12px/14px Tahoma, Verdana, sans-serif; font-style:normal; color:var(--text); background:var(--bar-bg); border:1px solid var(--border); box-shadow:inset 1px 1px 0 var(--btn-a), inset -1px -1px 0 rgba(0,0,0,.35); }
 .topbar a { color:var(--header-text); text-decoration:none; }
 .logo a { font-size:18px; font-weight:bold; letter-spacing:.5px; }
 .floppy { width:22px; height:22px; vertical-align:-4px; }
@@ -33,7 +38,7 @@ main { padding:12px; }
 .maintitle { color:var(--text); font-weight:bold; font-size:16px; line-height:1.3; padding:4px 0 6px; border-bottom:1px solid var(--border); margin:16px 0 8px; }
 h1.maintitle { font-size:18px; border-bottom-width:2px; margin-top:8px; }
 .subtitle { padding:6px 10px; border:1px solid var(--border); border-top:0; background:var(--sub-bg); color:var(--sub-text); }
-.cat-row { background:linear-gradient(180deg, var(--title-a), var(--cat)); color:var(--strong-text); font-weight:bold; font-size:13px; line-height:1.55; padding:6px 10px; margin:14px 0 0; border:1px solid var(--border); letter-spacing:.5px; text-transform:uppercase; }
+.cat-row { background:var(--cat); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); color:var(--strong-text); font-weight:bold; font-size:13px; line-height:1.55; padding:6px 10px; margin:14px 0 0; border:1px solid var(--border); }
 .forum-list, .topic-list { border:1px solid var(--border); border-top:0; }
 .forum-row, .topic-row { display:grid; grid-template-columns:44px 1fr 110px 230px; gap:8px; padding:8px 10px; background:var(--row); border-bottom:1px solid var(--border); align-items:center; }
 .topic-row { grid-template-columns:36px 1fr 70px 70px 160px; }
@@ -58,9 +63,10 @@ h1.maintitle { font-size:18px; border-bottom-width:2px; margin-top:8px; }
 .forum-icon { text-align:center; }
 .breadcrumb { font-size:12px; margin:4px 0 0; }
 .actionrow { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 2px; flex-wrap:wrap; }
-.btn { display:inline-block; background:linear-gradient(180deg, var(--btn-a), var(--btn-b)); border:1px solid var(--border); padding:6px 14px; border-radius:3px; text-decoration:none; color:var(--btn-text); font-weight:bold; box-shadow:0 1px 0 rgba(255,255,255,.25) inset; }
+.btn { display:inline-block; background:var(--btn-b); border:1px solid var(--border); padding:6px 14px; border-radius:0; text-decoration:none; color:var(--btn-text); font-weight:bold; box-shadow:inset 1px 1px 0 var(--btn-a), inset -1px -1px 0 rgba(0,0,0,.35); }
 .btn:hover { filter:brightness(1.05); }
-.smallbtn { background:var(--bar-bg); color:var(--text); border:1px solid var(--border); border-radius:3px; padding:2px 8px; cursor:pointer; font:11px/1.5 Verdana,Tahoma,Arial,sans-serif; vertical-align:middle; }
+.btn:active, .smallbtn:active { box-shadow:inset 1px 1px 0 rgba(0,0,0,.35), inset -1px -1px 0 var(--btn-a); padding-top:7px; padding-bottom:5px; }
+.smallbtn { background:var(--bar-bg); color:var(--text); border:1px solid var(--border); border-radius:0; padding:2px 8px; cursor:pointer; font:11px/1.5 Tahoma,Verdana,Arial,sans-serif; vertical-align:middle; box-shadow:inset 1px 1px 0 var(--btn-a), inset -1px -1px 0 rgba(0,0,0,.25); }
 button.smallbtn { margin:0; }
 a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .modbar { border:1px dashed var(--border); background:var(--bar-bg); padding:6px 10px; margin-top:8px; font-size:12px; }
@@ -68,7 +74,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .modbar form, .modbar a { margin-right:4px; }
 .editedmark { margin-top:8px; font-size:11px; color:var(--muted); font-style:italic; }
 .smallbtn.danger { color:var(--danger-text); border-color:currentColor; }
-.postbit { border:1px solid var(--border); margin-top:10px; scroll-margin-top:10px; box-shadow:1px 1px 0 rgba(0,0,0,.08); }
+.postbit { border:1px solid var(--border); margin-top:10px; scroll-margin-top:10px; box-shadow:2px 2px 0 rgba(0,0,0,.15); }
 .postbit:target { outline:2px solid var(--title-b); }
 .posthead { display:flex; align-items:center; gap:8px; background:var(--head-b); padding:5px 10px; font-size:12px; border-bottom:1px solid var(--border); }
 .postnum { font-weight:bold; text-decoration:none; }
@@ -77,19 +83,19 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .postfoot { display:flex; gap:6px; justify-content:flex-end; padding:5px 10px; background:var(--bar-bg); border-top:1px solid var(--border); }
 .postbody { display:grid; grid-template-columns:var(--ava-post-col,170px) 1fr; }
 .postleft { background:var(--row2); padding:10px; border-right:1px solid var(--border); font-size:12px; text-align:center; }
-.avatar { display:inline-flex; align-items:center; justify-content:center; width:52px; height:auto; aspect-ratio:1/1; max-width:100%; border-radius:6px; container-type:size; font-weight:bold; text-shadow:0 1px 2px rgba(0,0,0,.4); border:1px solid rgba(0,0,0,.3); box-shadow:1px 1px 0 rgba(255,255,255,.35) inset; margin-bottom:6px; }
-.avatarimg { width:52px; height:auto; aspect-ratio:1/1; max-width:100%; border-radius:6px; object-fit:cover; border:1px solid rgba(0,0,0,.3); margin-bottom:6px; background:var(--row2); }
+.avatar { display:inline-flex; align-items:center; justify-content:center; width:52px; height:auto; aspect-ratio:1/1; max-width:100%; border-radius:0; container-type:size; font-weight:bold; text-shadow:0 1px 2px rgba(0,0,0,.4); border:1px solid rgba(0,0,0,.3); box-shadow:1px 1px 0 rgba(255,255,255,.35) inset; margin-bottom:6px; }
+.avatarimg { width:52px; height:auto; aspect-ratio:1/1; max-width:100%; border-radius:0; object-fit:cover; border:1px solid rgba(0,0,0,.3); margin-bottom:6px; background:var(--row2); }
 .postuser { display:block; font-size:13px; overflow-wrap:anywhere; }
 /* ---- Member profile ---- */
 .profile-card { display:flex; gap:20px; align-items:center; margin-top:12px; padding:22px; border:1px solid var(--border); background:linear-gradient(180deg, var(--panel), var(--row)); box-shadow:1px 1px 0 rgba(0,0,0,.08); }
 .avatar-ch { font-size:46cqmin; line-height:1; }
-.avatar-lg { width:76px; border-radius:8px; flex:none; }
+.avatar-lg { width:76px; border-radius:0; flex:none; }
 .avatarimg.avatar-lg { width:76px; font-size:38px; }
 .profile-name { font-size:18px; font-weight:bold; margin:0 0 6px; overflow-wrap:anywhere; }
-.profile-bio { margin-top:10px; padding:10px 12px; background:var(--sub-bg); border:1px solid var(--border); border-radius:3px; max-width:560px; overflow-wrap:anywhere; }
+.profile-bio { margin-top:10px; padding:10px 12px; background:var(--sub-bg); border:1px solid var(--border); border-radius:0; max-width:560px; overflow-wrap:anywhere; }
 .profile-stats { display:flex; gap:36px; margin-top:14px; flex-wrap:wrap; }
 .stat .num { display:block; font-size:18px; font-weight:bold; }
-.stat .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
+.stat .lbl { font-size:11px; color:var(--muted); }
 .recent-list { border:1px solid var(--border); border-top:0; margin-bottom:16px; }
 .infocenter { border:1px solid var(--border); border-top:0; margin-bottom:16px; }
 .forum-stats { text-align:center; }
@@ -117,7 +123,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
    read as multiple blank lines). */
 .postright blockquote + p { margin-top:2px; }
 .bbcode-code { background:var(--code-bg); color:var(--code-text); padding:8px 10px; overflow:auto; }
-.replybox textarea, .form textarea, .form input[type=text], .form input[type=email], .form input[type=password], .form input[type=number], .form select { font:15px Verdana,Arial,sans-serif; padding:8px; border:1px solid var(--border); border-radius:3px; background:var(--input-bg); color:var(--input-text); }
+.replybox textarea, .form textarea, .form input[type=text], .form input[type=email], .form input[type=password], .form input[type=number], .form select { font:15px Tahoma,Verdana,Arial,sans-serif; padding:8px; border:1px solid var(--border); border-radius:0; box-shadow:inset 1px 1px 0 rgba(0,0,0,.3); background:var(--input-bg); color:var(--input-text); }
 .replybox textarea { width:100%; }
 .form.narrow { max-width:420px; }
 .form.narrow input { width:100%; }
@@ -125,10 +131,10 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .form input, .replybox textarea { max-width:100%; }
 .form input.remember { width:20px; height:20px; vertical-align:middle; }
 .bbtoolbar { position:relative; }
-.bbtoolbar button { border:1px solid var(--border); background:var(--btn-a); color:var(--btn-text); border-radius:3px; padding:2px 8px; margin:0 2px 6px 0; cursor:pointer; }
+.bbtoolbar button { border:1px solid var(--border); background:var(--btn-a); color:var(--btn-text); border-radius:0; box-shadow:inset -1px -1px 0 rgba(0,0,0,.25); padding:2px 8px; margin:0 2px 6px 0; cursor:pointer; }
 /* ---- Emoji picker (issue #29). Overlay on wide screens, normal flow on
    narrow ones so it scrolls above the textarea instead of covering it. ---- */
-.emoji-panel { position:absolute; left:0; top:100%; z-index:60; background:var(--panel); border:1px solid var(--border); border-radius:3px; box-shadow:0 4px 14px rgba(0,0,0,.3); padding:6px; width:min(360px, 100%); max-height:50vh; overflow-y:auto; }
+.emoji-panel { position:absolute; left:0; top:100%; z-index:60; background:var(--panel); border:1px solid var(--border); border-radius:0; box-shadow:3px 3px 0 rgba(0,0,0,.35); padding:6px; width:min(360px, 100%); max-height:50vh; overflow-y:auto; }
 .emoji-cats { display:flex; flex-wrap:wrap; gap:2px; margin-bottom:6px; }
 .emoji-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(44px, 1fr)); gap:2px; }
 .emoji-grid button { min-height:44px; font-size:20px; line-height:1; padding:6px 0; margin:0; text-align:center; }
@@ -143,10 +149,10 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .pagination { padding:8px 0; } .pagination a, .pagination b { border:1px solid var(--border); padding:2px 8px; margin-right:4px; background:var(--input-bg); text-decoration:none; }
 .admin-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
 .adminnav { display:flex; gap:4px; flex-wrap:wrap; padding:8px 2px; font-size:12px; }
-.adminnav a { border:1px solid var(--border); background:var(--bar-bg); padding:3px 10px; border-radius:3px; text-decoration:none; }
+.adminnav a { border:1px solid var(--border); background:var(--bar-bg); padding:3px 10px; border-radius:0; text-decoration:none; }
 .adminnav a.on { background:var(--title-a); color:var(--strong-text); font-weight:bold; }
 .dash-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-top:12px; }
-.dash-card { display:block; border:1px solid var(--border); background:var(--row); padding:14px; text-decoration:none; border-radius:3px; }
+.dash-card { display:block; border:1px solid var(--border); background:var(--row); padding:14px; text-decoration:none; border-radius:0; box-shadow:2px 2px 0 rgba(0,0,0,.15); }
 .dash-card:hover { filter:brightness(1.04); }
 .dash-card b { display:block; font-size:15px; margin-bottom:4px; }
 .dash-card small { color:var(--muted); }
@@ -199,6 +205,7 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .skinswitch .switchbtn { min-height:44px; min-width:44px; }
   .skinswitch .switchgroup { display:inline-flex; align-items:center; gap:2px; }
   .topbar { padding:10px 12px; } .logo a { font-size:16px; }
+  .winbtns { display:none; }
   .page-wrap { margin:0; border:0; }
 }
 /* Small phones (~360-480px, mobile issue #1): let packed flex rows wrap
@@ -226,17 +233,17 @@ body.skin-silver.theme-dark { --bg:#101216; --panel:#1a1f29; --border:#6e7b91; -
    the links reachable with no JS; the .open class covers touch. ---- */
 .dropwrap { position:relative; display:inline-block; }
 .dropbtn { background:none; border:0; color:var(--header-text); cursor:pointer; font-size:12px; padding:0 2px; font-family:inherit; }
-.dropmenu { display:none; position:absolute; left:0; top:calc(100% - 1px); min-width:100%; background:var(--panel); border:1px solid var(--border); border-radius:3px; box-shadow:0 4px 14px rgba(0,0,0,.3); z-index:50; padding:4px 0; white-space:nowrap; }
+.dropmenu { display:none; position:absolute; left:0; top:calc(100% - 1px); min-width:100%; background:var(--panel); border:1px solid var(--border); border-radius:0; box-shadow:3px 3px 0 rgba(0,0,0,.35); z-index:50; padding:4px 0; white-space:nowrap; }
 .dropwrap.open .dropmenu, .dropwrap:hover .dropmenu, .dropwrap:focus-within .dropmenu { display:block; }
 .topbar .dropmenu a { display:block; padding:6px 12px; color:var(--link); text-decoration:none; font-size:12px; white-space:nowrap; }
 .topbar .dropmenu a:hover { background:var(--row2); }
 
 /* Theme previews (issue #130): the container carries every token inline, so nothing here depends on the page's own skin or mode. */
-.theme-preview { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:3px; overflow:hidden; font-size:12px; line-height:1.4; max-width:360px; }
+.theme-preview { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:0; overflow:hidden; font-size:12px; line-height:1.4; max-width:360px; }
 .theme-preview .tp-head { background:var(--header-bg); color:var(--header-text); padding:5px 8px; }
 .theme-preview .tp-head span { opacity:.85; margin-left:6px; }
 .theme-preview .tp-body { padding:6px; }
-.theme-preview .tp-cat { background:linear-gradient(180deg, var(--title-a), var(--cat)); color:var(--strong-text); font-weight:bold; padding:3px 8px; text-transform:uppercase; letter-spacing:.5px; font-size:11px; }
+.theme-preview .tp-cat { background:var(--cat); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); color:var(--strong-text); font-weight:bold; padding:3px 8px; font-size:11px; }
 .theme-preview .tp-row { background:var(--row); border:1px solid var(--border); border-top:0; padding:5px 8px; display:flex; align-items:center; gap:6px; }
 .theme-preview .tp-row.tp-alt { background:var(--row2); }
 .theme-preview .tp-folder { flex:none; fill:var(--accent); stroke:var(--border); stroke-width:1; }

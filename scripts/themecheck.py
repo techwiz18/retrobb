@@ -589,7 +589,8 @@ sels = ' '.join(s.strip() for s in re.findall(r'([^{}]+)\{[^}]*linear-gradient[^
 check('page titles, masthead, heads and admin tabs are no longer gradients',
       not any(k in sels for k in ('.maintitle', '.topbar', '.topic-head', '.posthead', '.adminnav')), sels)
 cat = rule_body(r'\.cat-row')
-check('category band runs title-a to cat', 'linear-gradient(180deg, var(--title-a), var(--cat))' in cat, cat[:80])
+check('category band is a flat --cat fill with a bevel highlight',
+      'background:var(--cat)' in cat and 'linear-gradient' not in cat and 'inset 0 1px 0' in cat, cat[:80])
 check('page title is plain with a bottom rule',
       'border-bottom' in rule_body(r'\.maintitle') and 'linear-gradient' not in rule_body(r'\.maintitle'))
 
