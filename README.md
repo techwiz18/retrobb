@@ -11,15 +11,14 @@ MIT licensed. Made with nostalgia by [techwiz.dad](https://techwiz.dad).
 
 ## 🚦 Status
 
-RetroBB is **beta** software. It can run a real board today, but it is still
-being hardened and has not reached 1.0 — the
-[v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
+RetroBB **1.0 is in release-candidate soak**: the v1.0 feature set is built
+and security-audited, and is being tried on a real board before the 1.0.0 tag.
+The [v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
 tracks what's left. Known gaps:
 
-- **Not built yet:** maintenance mode, per-forum permissions, mass moderation
-  actions, soft (recoverable) deletions, and sub-forums.
-- **Mobile** responsiveness is a work in progress
-  ([#1](https://github.com/techwiz18/retrobb/issues/1)).
+- **Open audit findings:** the low-severity items R-5 to R-12 in the
+  [1.0 security audit](docs/security/audit-1.0.md) are still open, as is
+  `HTTP_REFERER` handling ([#160](https://github.com/techwiz18/retrobb/issues/160)).
 - **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
   sub-forums and skip polls, attachments, PMs, bans, avatars, and permissions.
   Retries are safe: an import remembers what it already created, so re-running
@@ -298,10 +297,16 @@ scope, findings with status, residual risk and the go/no-go decision.
 
 **Current pre-release — `1.0.0-rc.2`**
 
-Two-step verification, complete: authenticator apps, recovery codes, optional
-passkeys, step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP
-enrolment overview, `app_key` provisioning for existing boards, and the
-`off` / `admins` / `staff` / `everyone` policy.
+The 1.0 release candidate. It adds a security re-audit with fixes (remember-me
+and second factor, email changes, verification-mail limits, fail-closed
+permission checks), an upgrade fix for MyISAM-default hosts (common on cPanel),
+and a leaner release zip that leaves out dev-only files.
+
+It carries everything from the 0.7 betas. Two-step verification, complete:
+authenticator apps, recovery codes, optional passkeys, step-up on sensitive
+changes, scan-to-enrol QR codes, an AdminCP enrolment overview, `app_key`
+provisioning for existing boards, and the `off` / `admins` / `staff` /
+`everyone` policy.
 
 The v1.0 feature floor: email verification that gates posting, per-forum
 permissions by group, recoverable soft deletions, bulk moderation, maintenance
@@ -309,11 +314,12 @@ mode, sub-forums with inherited permissions, an optional homepage nav link, and
 imports that are safe to re-run. Drop-in upgrade — run the database updates
 from AdminCP after uploading.
 
-**Planned**
+**Next**
 
-- **v0.7** — platform: plugin directory, API, translations, post signatures
-- **v1.0** — appearance customization beyond the shipped skins, then the
-  stable, masses-ready release 🎉
+- **1.0.0** — the final tag, once the candidate has soaked and the UI pass
+  is clean 🎉
+- **After 1.0** — platform: plugin directory, API, translations, post
+  signatures; appearance customization beyond the shipped skins
 
 Vote on features in [issues](https://github.com/techwiz18/retrobb/issues).
 

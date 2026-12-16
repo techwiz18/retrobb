@@ -23,6 +23,23 @@ See `docs/adr/0006-versioning.md` and issue #32.
 - `--prerelease` on the GitHub release only while `RETROBB_VERSION` carries a
   suffix. A stable version publishes as a normal release.
 
+## README and CHANGELOG gate
+
+`python3 scripts/doccheck.py --release` must pass before anything ships. It runs
+automatically in `package-release.sh` and on a push to `live` (pre-push hook).
+It fails when:
+- `[Unreleased]` in CHANGELOG is not empty, or its newest section is not
+  `RETROBB_VERSION`;
+- the README "Current pre-release" version differs from `RETROBB_VERSION`;
+- the README Status section describes an earlier stage (still "beta software",
+  "has not reached 1.0", or still "release candidate" after a stable tag);
+- the README lists a feature as "Not built yet" that is also listed as shipped;
+- the README roadmap "Planned" lists a version that is already out.
+
+It cannot judge prose. When cutting a release also reread by hand: the Status
+section's known-gaps list, the "Current pre-release" blurb (describe what this
+version adds), and the roadmap.
+
 ## Packaging rules
 
 - ONLY build with `sh scripts/package-release.sh v<version>` (with the `v`: the
