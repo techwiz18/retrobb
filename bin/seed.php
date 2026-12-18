@@ -15,7 +15,7 @@ use RetroBB\Core\Slug;
 
 $force = in_array('--force', $argv ?? [], true);
 $pdo = Db::pdo();
-$count = (int) $pdo->query('SELECT COUNT(*) c FROM users')->fetch()['c'];
+$count = (int) $pdo->query("SELECT COUNT(*) c FROM users WHERE user_group<>'deleted'")->fetch()['c'];
 if ($count > 0 && !$force) {
     echo "Seed skipped: users already exist (use --force to reseed demo content).\n";
     return;

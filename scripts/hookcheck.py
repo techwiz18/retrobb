@@ -280,16 +280,16 @@ Hooks::add_template_hook('postbit_user', __DIR__ . '/postbit.php');
     for i in range(55):
         sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
             "VALUES ('zz23u%d', 'zz23u%d@example.com', 'x', 'member', 1, NOW())" % (i, i))
-    total_users = int(sql("SELECT COUNT(*) FROM users"))
+    total_users = int(sql("SELECT COUNT(*) FROM users WHERE user_group<>'deleted'"))
     pages = max(1, -(-total_users // 50))
-    page1 = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50")
+    page1 = sql_ids("SELECT id FROM users WHERE user_group<>'deleted' ORDER BY id ASC LIMIT 50")
     expect_page('members p1', admin, '/members', 'members', page1)
-    page2 = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50 OFFSET 50")
+    page2 = sql_ids("SELECT id FROM users WHERE user_group<>'deleted' ORDER BY id ASC LIMIT 50 OFFSET 50")
     expect_page('members p2', admin, '/members?page=2', 'members', page2)
     fresh_log()
     over_response = admin.open(base + '/members?page=%d' % (pages + 5))
     over = record()
-    clamped = sql_ids("SELECT id FROM users ORDER BY id ASC LIMIT 50 OFFSET %d" % ((pages - 1) * 50))
+    clamped = sql_ids("SELECT id FROM users WHERE user_group<>'deleted' ORDER BY id ASC LIMIT 50 OFFSET %d" % ((pages - 1) * 50))
     fired = ev_page_users(over)
     check('members beyond last page clamps to the last page',
           fired and set(fired[0]['ids']) == set(clamped), fired[0]['ids'] if fired else 'no fire')

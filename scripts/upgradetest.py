@@ -194,7 +194,8 @@ def settings_map(db):
 
 def snapshot(db, fx):
     return {
-        'counts': {t: int(scalar(db, 'SELECT COUNT(*) FROM `%s`' % t) or -1) for t in TABLES},
+        # The Deleted user is created by the update itself (#186): not a member.
+        'counts': {t: int(scalar(db, 'SELECT COUNT(*) FROM `%s`%s' % (t, " WHERE user_group<>'deleted'" if t == 'users' else '')) or -1) for t in TABLES},
         'user': scalar(db, "SELECT id, username, email, password_hash, user_group "
                            "FROM users WHERE username = %s" % q(fx['member'])),
         'admin': scalar(db, "SELECT id, username, password_hash, user_group, is_super "

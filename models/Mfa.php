@@ -125,7 +125,7 @@ final class Mfa
         } else {
             $sql .= ' 0 AS required_missing';
         }
-        $sql .= ' FROM users u LEFT JOIN mfa_credentials c ON c.user_id = u.id';
+        $sql .= ' FROM users u LEFT JOIN mfa_credentials c ON c.user_id = u.id WHERE ' . \RetroBB\Core\DeletedUser::excludeSql('u');
         $row = Db::pdo()->query($sql)->fetch() ?: [];
         $counts['all'] = (int) ($row['total'] ?? 0);
         $counts['enrolled'] = (int) ($row['enrolled'] ?? 0);
@@ -137,10 +137,10 @@ final class Mfa
         $offset = ($page - 1) * $perPage;
         $rows = [];
         if ($offset < max(1, $total) && ($filter !== 'required-missing' || $required)) {
-            $where = '';
+            $where = ' WHERE ' . \RetroBB\Core\DeletedUser::excludeSql('u');
             $having = '';
             if ($filter === 'required-missing') {
-                $where = " WHERE u.user_group IN ('" . implode("','", $required) . "')";
+                $where .= " AND u.user_group IN ('" . implode("','", $required) . "')";
                 $having = ' HAVING COUNT(c.id) = 0';
             } elseif ($filter === 'enrolled') {
                 $having = ' HAVING COUNT(c.id) > 0';

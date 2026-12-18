@@ -6,6 +6,7 @@ namespace RetroBB\Core;
 require_once __DIR__ . '/Db.php';
 require_once __DIR__ . '/Settings.php';
 require_once __DIR__ . '/Plugins.php';
+require_once __DIR__ . '/DeletedUser.php';
 
 /** The migration runner (issue #104). CLI, installer and AdminCP "Database
  *  updates" all call this one method; none of them includes a CLI script. */
@@ -281,5 +282,8 @@ final class Migrator
             // returning 403.
             $bootstrapSuper();
         }
+
+        // Last, so a fresh board's demo seed and owner keep the first ids.
+        DeletedUser::ensure($pdo);
     }
 }
