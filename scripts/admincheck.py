@@ -502,6 +502,8 @@ EXPECTED = {
         ('post', r'/admin/unban/(\d+)'): 'unban',
         ('post', r'/admin/user/(\d+)/mfa-reset'): 'mfaReset',
         ('post', r'/admin/user/(\d+)/verify'): 'verifyUser',
+        ('get', r'/admin/user/(\d+)/erase'): 'eraseForm',
+        ('post', r'/admin/user/(\d+)/erase'): 'erase',
     },
     'Admin\\PluginsAdminController': {
         ('get', '/admin/plugins'): 'pluginsPage',

@@ -4,7 +4,7 @@ What RetroBB keeps about members, and what it removes when a member is erased or
 
 ## Erasure
 
-Erasure removes a member's identity and personal data. Their contributions stay, attributed to the shared **Deleted user** account. A member can ask for it (password and MFA, then a 14-day **Pending erasure** with an email cancel link) or an admin can do it at once; only a super admin can erase staff, and a super admin or the last admin can never be erased.
+Erasure removes a member's identity and personal data. Their contributions stay, attributed to the shared **Deleted user** account. A member can ask for it (password and MFA, then a 14-day **Pending erasure** with an email cancel link) or an admin can do it at once (AdminCP, Users, Erase, after typing the username); only a super admin can erase staff, and a super admin or the last admin can never be erased.
 
 **Removed**
 - The user row: email, bio, avatar URL, password hash, username.
