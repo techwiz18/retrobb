@@ -22,7 +22,8 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   stage or commit outside this one.
 - **Security artifacts:** `docs/security/audit-1.0.md` (audit method, findings,
   residual risk) and `docs/security/route-matrix.md` (every route; a new route
-  adds a row, a new POST adds an `authzcheck` probe).
+  adds a row, a new POST adds an `authzcheck` probe). What the board keeps and
+  erases about members: `docs/privacy.md`.
 - **AdminCP layout guard:** `scripts/admincheck.py` enforces one module per
   area and the exact route-to-action map. It checks controller source for
   `Settings::forPage` usage and recognized `theme_overrides` upsert patterns;

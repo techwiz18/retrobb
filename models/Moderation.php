@@ -187,7 +187,7 @@ class Moderation
     /** Never admins; staff targets need a super actor. */
     private static function staffTargetRefused(string $target, bool $actorSuper): bool
     {
-        return $target === 'admin' || ($target === 'mod' && !$actorSuper);
+        return $target === 'admin' || $target === \RetroBB\Core\DeletedUser::GROUP || ($target === 'mod' && !$actorSuper);
     }
 
     /** Target group + whether the actor is super. Pre-tier schemas lack the

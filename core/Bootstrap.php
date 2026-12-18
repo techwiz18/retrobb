@@ -28,6 +28,7 @@ final class Bootstrap
         'core/Settings.php',
         'core/helpers.php',
         'core/Db.php',
+        'core/DeletedUser.php',
         'core/Slug.php',
         'core/Hooks.php',
         'core/Auth.php',

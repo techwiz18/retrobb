@@ -1,0 +1,30 @@
+# Privacy and data retention (for board operators)
+
+What RetroBB keeps about members, and what it removes when a member is erased or exports their data. Operator-facing and factual; it is not legal advice. The decision record is [ADR 0008](adr/0008-erasure-keeps-contributions-anonymised.md).
+
+## Erasure
+
+Erasure removes a member's identity and personal data. Their contributions stay, attributed to the shared **Deleted user** account. A member can ask for it (password and MFA, then a 14-day **Pending erasure** with an email cancel link) or an admin can do it at once; only a super admin can erase staff, and a super admin or the last admin can never be erased.
+
+**Removed**
+- The user row: email, bio, avatar URL, password hash, username.
+- The avatar file.
+- Reactions the member gave and alerts they received.
+- Read-tracking, drafts, password resets, login-throttle rows, remember-me tokens.
+- MFA credentials and recovery codes, and email verification records.
+
+**Kept, and why**
+- Posts and topics, as written, so threads other members replied to stay readable. Quotes in other posts are untouched.
+- Direct messages, in the other party's copy; a message is deleted once neither side holds it.
+- Bans, warnings, reports and modlog entries, re-pointed to the Deleted user with the erased username scrubbed from their free text, so the moderation history stays intact.
+- For an active ban only, a salted one-way fingerprint of the email (never the email), so erasing cannot be used to evade the ban.
+
+Per-post IP addresses are not stored. The username becomes free to register straight away.
+
+## Data export
+
+A member can download a JSON copy of the personal data the board holds about them, after re-entering their password, once per 24 hours. It is delivered directly to them and never emailed. It leaves out secrets (password hash, MFA secrets, tokens). Plugins can add their own sections.
+
+## Email
+
+Self-service erasure sends a confirmation and a cancel link, so it needs the board's email to be configured. Without email, an admin erases the account on request.

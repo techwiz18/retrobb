@@ -82,6 +82,7 @@ SUITES = [
     'prunetest',
     'livebuildtest',
     'pluginpendingtest',
+    'deletedusertest',
 ]
 
 

@@ -299,7 +299,7 @@ class Auth
         } catch (\Throwable) {
             return;
         }
-        if (!$fresh) {
+        if (!$fresh || $fresh['user_group'] === DeletedUser::GROUP) {
             self::logout(true);
             return;
         }
@@ -359,7 +359,7 @@ class Auth
             \RetroBB\Models\RememberToken::clearCookie();
             return false;
         }
-        if (!$user || $ban) {
+        if (!$user || $ban || $user['user_group'] === DeletedUser::GROUP) {
             \RetroBB\Models\RememberToken::revokeAll($id);
             \RetroBB\Models\RememberToken::clearCookie();
             return false;
