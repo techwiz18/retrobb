@@ -5,14 +5,7 @@
 <form method="post" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>
   <label>Subject<br><input type="text" name="title" maxlength="120" required style="width:100%"></label><br><br>
-  <div class="bbtoolbar">
-    <button type="button" data-bb="[b][/b]"><b>B</b></button>
-    <button type="button" data-bb="[i][/i]"><i>i</i></button>
-    <button type="button" data-bb="[url][/url]">url</button>
-    <button type="button" data-bb="[quote][/quote]">quote</button>
-    <button type="button" data-bb="[code][/code]">code</button>
-    <?php \RetroBB\Core\View::partial('partials/emoji'); ?>
-  </div>
+  <?php \RetroBB\Core\View::partial('partials/bbtoolbar'); ?>
   <label>Message (BBCode)<br><textarea name="body" rows="10" required style="width:100%"></textarea></label><br><br>
   <button class="btn" type="submit">Post topic</button>
 </form>

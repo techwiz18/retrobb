@@ -12,8 +12,6 @@ a { color:var(--link); }
 .topbar { box-shadow:inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35); }
 .topbar .logo { flex:1 1 auto; }
 /* Decorative title-bar controls: a nod to the window chrome of the era. */
-.winbtns { display:inline-flex; gap:2px; align-self:center; }
-.winbtns i { display:inline-block; width:18px; height:16px; text-align:center; font:bold 12px/14px Tahoma, Verdana, sans-serif; font-style:normal; color:var(--text); background:var(--bar-bg); border:1px solid var(--border); box-shadow:inset 1px 1px 0 var(--btn-a), inset -1px -1px 0 rgba(0,0,0,.35); }
 .topbar a { color:var(--header-text); text-decoration:none; }
 .logo a { font-size:18px; font-weight:bold; letter-spacing:.5px; }
 .floppy { width:22px; height:22px; vertical-align:-4px; }
@@ -65,7 +63,8 @@ h1.maintitle { font-size:18px; border-bottom-width:2px; margin-top:8px; }
 .actionrow { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 2px; flex-wrap:wrap; }
 .btn { display:inline-block; background:var(--btn-b); border:1px solid var(--border); padding:6px 14px; border-radius:0; text-decoration:none; color:var(--btn-text); font-weight:bold; box-shadow:inset 1px 1px 0 var(--btn-a), inset -1px -1px 0 rgba(0,0,0,.35); }
 .btn:hover { filter:brightness(1.05); }
-.btn:active, .smallbtn:active { box-shadow:inset 1px 1px 0 rgba(0,0,0,.35), inset -1px -1px 0 var(--btn-a); padding-top:7px; padding-bottom:5px; }
+/* Pressed look moves the bevel and nudges the label with position, not padding: padding changes the box height and shifts the page. */
+.btn:active, .smallbtn:active { box-shadow:inset 1px 1px 0 rgba(0,0,0,.35), inset -1px -1px 0 var(--btn-a); position:relative; top:1px; }
 .smallbtn { background:var(--bar-bg); color:var(--text); border:1px solid var(--border); border-radius:0; padding:2px 8px; cursor:pointer; font:11px/1.5 Tahoma,Verdana,Arial,sans-serif; vertical-align:middle; box-shadow:inset 1px 1px 0 var(--btn-a), inset -1px -1px 0 rgba(0,0,0,.25); }
 button.smallbtn { margin:0; }
 a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
@@ -136,7 +135,9 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
    narrow ones so it scrolls above the textarea instead of covering it. ---- */
 .emoji-panel { position:absolute; left:0; top:100%; z-index:60; background:var(--panel); border:1px solid var(--border); border-radius:0; box-shadow:3px 3px 0 rgba(0,0,0,.35); padding:6px; width:min(360px, 100%); max-height:50vh; overflow-y:auto; }
 .emoji-cats { display:flex; flex-wrap:wrap; gap:2px; margin-bottom:6px; }
+.emoji-grid[hidden] { display:none; }
 .emoji-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(44px, 1fr)); gap:2px; }
+.queuebadge { display:inline-block; min-width:18px; padding:0 5px; margin-left:2px; text-align:center; font:bold 12px/18px Tahoma, Verdana, sans-serif; color:var(--accent-text); background:var(--accent); border:1px solid var(--accent-text); }
 .emoji-grid button { min-height:44px; font-size:20px; line-height:1; padding:6px 0; margin:0; text-align:center; }
 .emoji-grid button:focus-visible, .emoji-cats button:focus-visible, .emojibtn:focus-visible { outline:2px solid var(--link); }
 .statsbar { margin-top:14px; border:1px solid var(--border); background:var(--bar-bg); padding:8px 10px; font-size:12px; }
@@ -205,7 +206,6 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .skinswitch .switchbtn { min-height:44px; min-width:44px; }
   .skinswitch .switchgroup { display:inline-flex; align-items:center; gap:2px; }
   .topbar { padding:10px 12px; } .logo a { font-size:16px; }
-  .winbtns { display:none; }
   .page-wrap { margin:0; border:0; }
 }
 /* Small phones (~360-480px, mobile issue #1): let packed flex rows wrap
