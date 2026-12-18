@@ -29,7 +29,8 @@ final class DeletedUser
             $st = Db::pdo()->prepare('SELECT id FROM users WHERE user_group=? ORDER BY id LIMIT 1');
             $st->execute([self::GROUP]);
             $id = (int) $st->fetchColumn();
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            error_log('RetroBB deleted-user lookup failed: ' . $t->getMessage());
             return 0;
         }
         // Only a found id is cached: a board that has not migrated yet must

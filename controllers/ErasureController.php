@@ -105,16 +105,9 @@ class ErasureController
                 AuthController::loginFailed($tkey);
             }
         }
-        if ($id === null) {
-            View::render('auth/erasure-cancel', [
-                'pageTitle' => 'Cancel erasure — ' . board_name(),
-                'token' => '', 'valid' => false, 'done' => false,
-            ]);
-            return;
-        }
         View::render('auth/erasure-cancel', [
             'pageTitle' => 'Cancel erasure — ' . board_name(),
-            'token' => '', 'valid' => false, 'done' => true,
+            'token' => '', 'valid' => false, 'done' => $id !== null,
         ]);
     }
 

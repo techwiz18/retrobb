@@ -150,7 +150,8 @@ final class PendingErasure
             $st->execute([hash('sha256', $token), date('Y-m-d H:i:s')]);
             $row = $st->fetch();
             return $row ?: null;
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            self::logFailure('cancel token lookup', $t);
             return null;
         }
     }
@@ -183,7 +184,8 @@ final class PendingErasure
                     ->execute([date('Y-m-d H:i:s'), $row['id']]);
                 return self::clear($pdo, (int) $row['user_id']) ? (int) $row['user_id'] : null;
             });
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            self::logFailure('cancel with token', $t);
             return null;
         }
     }
@@ -198,7 +200,8 @@ final class PendingErasure
                     ->execute([date('Y-m-d H:i:s'), $userId]);
                 return self::clear($pdo, $userId);
             });
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            self::logFailure('cancel after sign-in', $t);
             return false;
         }
     }
@@ -244,7 +247,8 @@ final class PendingErasure
             if ((int) $got->fetchColumn() !== 1) {
                 return null;
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            self::logFailure('erase lock', $t);
             return null;
         }
         try {
@@ -279,7 +283,8 @@ final class PendingErasure
                  WHERE erasure_requested_at IS NOT NULL AND ' . DeletedUser::excludeSql() . '
                  ORDER BY erasure_requested_at, id'
             )->fetchAll();
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            self::logFailure('pending list', $t);
             return [];
         }
     }
@@ -292,12 +297,18 @@ final class PendingErasure
             $st = Db::pdo()->prepare('SELECT id FROM users WHERE erasure_requested_at IS NOT NULL AND erasure_requested_at <= ?');
             $st->execute([$cut]);
             $ids = $st->fetchAll(\PDO::FETCH_COLUMN);
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            self::logFailure('due-erasure scan (due erasures skipped)', $t);
             return;
         }
         foreach ($ids as $id) {
             self::processIfDue((int) $id);
         }
+    }
+
+    private static function logFailure(string $what, \Throwable $t): void
+    {
+        error_log('RetroBB pending erasure: ' . $what . ' failed: ' . $t->getMessage());
     }
 
     /** Throttle key for wrong cancel tokens: per address, in login_attempts. */

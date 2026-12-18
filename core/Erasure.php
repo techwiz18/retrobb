@@ -213,6 +213,8 @@ final class Erasure
      */
     private static function erasePms(\PDO $pdo, int $userId, int $sentinel): void
     {
+        // Sent to oneself: both sides are this member, so nobody is left to keep it.
+        $pdo->prepare('DELETE FROM pms WHERE sender_id=? AND recipient_id=?')->execute([$userId, $userId]);
         $pdo->prepare('DELETE FROM pms WHERE sender_id=? AND recipient_deleted=1')->execute([$userId]);
         $pdo->prepare('DELETE FROM pms WHERE recipient_id=? AND sender_deleted=1')->execute([$userId]);
         $pdo->prepare('UPDATE pms SET sender_id=?, sender_deleted=1 WHERE sender_id=?')->execute([$sentinel, $userId]);
@@ -237,16 +239,28 @@ final class Erasure
     }
 
     /**
-     * Throttle keys are "<ip>|<lowercased login>", where the login is the
-     * username or the email the visitor typed.
+     * Throttle keys are "<ip>|<lowercased login>" (AuthController::throttleKey,
+     * capped at 191 characters), where the login is the username or email the
+     * visitor typed, or "erase-password:<username>" for the erase form
+     * (ErasureController). A capped key no longer ends in the login, so a long
+     * login is also matched by its leading part on a full-length key.
      *
      * @param list<string> $logins
      */
     private static function deleteThrottleRows(\PDO $pdo, array $logins): void
     {
         $del = $pdo->prepare("DELETE FROM login_attempts WHERE ip LIKE ? ESCAPE '\\\\'");
-        foreach ($logins as $login) {
-            $del->execute(['%|' . addcslashes(mb_strtolower(trim($login)), '\\%_')]);
+        $capped = $pdo->prepare("DELETE FROM login_attempts WHERE CHAR_LENGTH(ip)=191 AND ip LIKE ? ESCAPE '\\\\'");
+        // $logins[0] is the username; the erase form keys on it.
+        $forms = array_merge($logins, ['erase-password:' . ($logins[0] ?? '')]);
+        foreach ($forms as $login) {
+            $key = addcslashes(mb_strtolower(trim($login)), '\\%_');
+            $del->execute(['%|' . $key]);
+            // The longest IP is 45 characters, so at least 100 characters of the
+            // login survive in a capped key.
+            if (mb_strlen($key) > 100) {
+                $capped->execute(['%|' . mb_substr($key, 0, 100) . '%']);
+            }
         }
     }
 
