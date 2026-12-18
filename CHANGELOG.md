@@ -10,6 +10,7 @@
 - `Guard::boardClosed()` also closes the board to non-staff when `Migrator::coreBehind()` is true, not only when `board_closed` is set.
 - `Migrator::pending()` is now `coreBehind() || pluginPending()`; it globs plugin directories, so only the admin banner calls it. The per-request closure uses `coreBehind()` (#174, #175).
 ### Fixed
+- Reacting to a post no longer reloads the page and jumps you to the top: the reaction is sent in the background and that post's counts update in place. Without JavaScript, the redirect now returns to the same page of the topic instead of page one.
 - The AdminCP update check always said "could not check for updates": it called the GitHub API without the `/repos/` path segment, so every request was a 404. It now uses the right URL, accepts only an HTTP 200 reply, and remembers a failed check for an hour so an offline host does not stall every dashboard load on two timeouts.
 - Pressing a small button (most of the AdminCP and ModCP) no longer grows it and shifts the page: the pressed look is a one-pixel offset, not padding. The emoji picker's category tabs now work (`display:grid` was overriding the `hidden` attribute, so every category showed), and the DM composers carry the BBCode buttons like every other composer, all from one shared `partials/bbtoolbar` (#183).
 ### Changed
