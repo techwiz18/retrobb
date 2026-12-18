@@ -45,4 +45,4 @@ NEW="$(git commit-tree "$TREE" -p origin/live -m "$MSG")"
 unset GIT_INDEX_FILE
 git update-ref refs/heads/live-build "$NEW"
 echo "built live-build = $(git rev-parse --short "$NEW") ($(git diff --shortstat origin/live "$NEW"))"
-echo "review: git diff --stat origin/live live-build ; then: git push origin live-build:live"
+echo "review: git diff --stat origin/live live-build ; python3 scripts/branchcheck.py --live-ref live-build ; then: git push origin live-build:live"

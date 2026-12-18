@@ -9,6 +9,8 @@ plus a link here; do not restate them there.
    branch from the base (the current integration branch if you are on one,
    else `origin/main`), checks the remote is `techwiz18/retrobb`, and prints
    the path. It refuses a dirty main checkout, or an existing path or branch.
+   No issue yet? Open one first (`gh issue create`) and use its number: the
+   branch, PR and changelog line all key on it.
 2. **Work only in that worktree.** `cd` there and run `pwd` before any edit.
    Never edit, commit in or check out branches in the main checkout: it
    often holds the operator's uncommitted work.
