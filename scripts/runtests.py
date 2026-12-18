@@ -84,6 +84,7 @@ SUITES = [
     'pluginpendingtest',
     'deletedusertest',
     'erasuretest',
+    'exporttest',
 ]
 
 
