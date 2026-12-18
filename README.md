@@ -246,6 +246,11 @@ Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
 // Batch-preload per-user data once per page (contexts: home, forum, topic,
 // members, search, messages) before the rows render:
 Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
+// A member was erased (their account is already gone; $oldUserId is their former
+// id): purge whatever your plugin stored about them. Runs after the erasure has
+// committed; a callback that throws is logged and reported but cannot undo it
+// or stop other plugins' callbacks.
+Hooks::add_action('member_erased', function (int $oldUserId) { /* delete your rows */ });
 ```
 
 `id` must match the folder name exactly; a renamed copy fails validation

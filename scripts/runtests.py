@@ -83,6 +83,7 @@ SUITES = [
     'livebuildtest',
     'pluginpendingtest',
     'deletedusertest',
+    'erasuretest',
 ]
 
 

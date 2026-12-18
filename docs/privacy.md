@@ -19,6 +19,8 @@ Erasure removes a member's identity and personal data. Their contributions stay,
 - Bans, warnings, reports and modlog entries, re-pointed to the Deleted user with the erased username scrubbed from their free text, so the moderation history stays intact.
 - For an active ban only, a salted one-way fingerprint of the email (never the email), so erasing cannot be used to evade the ban.
 
+The ban fingerprint is an HMAC of the lowercased email keyed from the board's `app_key`, so a board without one cannot erase a member who is under an active ban (the erasure is refused and nothing changes). It stops that address registering or being set on another account until the ban is lifted or expires; lifting it needs no special step. Plugins hear about an erasure through the `member_erased` action and purge their own data; core never reaches into plugin tables.
+
 Per-post IP addresses are not stored. The username becomes free to register straight away.
 
 ## Data export

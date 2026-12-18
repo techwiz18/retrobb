@@ -31,6 +31,8 @@ final class Bootstrap
         'core/DeletedUser.php',
         'core/Slug.php',
         'core/Hooks.php',
+        'core/Erasure.php',
+        'core/ErasureResult.php',
         'core/Auth.php',
         'core/Csrf.php',
         'core/B64.php',
