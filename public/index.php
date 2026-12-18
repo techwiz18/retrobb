@@ -186,6 +186,8 @@ $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminCo
 $r->post('#^/admin/user/(\d+)/super$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'superToggle']);
 $r->post('#^/admin/user/(\d+)/mfa-reset$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'mfaReset']);
 $r->post('#^/admin/user/(\d+)/verify$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'verifyUser']);
+$r->get('#^/admin/user/(\d+)/erase$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'eraseForm']);
+$r->post('#^/admin/user/(\d+)/erase$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'erase']);
 $r->post('#^/admin/category/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveCategory']);
 $r->get('#^/admin/category/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editCategoryForm']);
 $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameCategory']);
