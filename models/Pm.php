@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\DeletedUser;
 use RetroBB\Core\PostBody;
 use RetroBB\Core\Slug;
 
@@ -277,6 +278,7 @@ class Pm
         if (!$to) {
             $to = User::findByLogin($toName);
         }
-        return $to;
+        // The Deleted user is a locked account nobody can read: never a recipient.
+        return $to && $to['user_group'] !== DeletedUser::GROUP ? $to : null;
     }
 }

@@ -285,6 +285,21 @@ try:
     check('a made-up token is refused',
           'invalid' in post(anon, '/erase-account/cancel', {'csrf': csrf(page), 'token': 'f' * 64})[1].lower())
 
+    # --- a failing database leaves a trace (CODING_STANDARDS) -------------------
+    broken = ('class BadPdo extends \\PDO { public function __construct() {} '
+              'public function prepare(string $q, array $o = []): \\PDOStatement|false { throw new \\RuntimeException("boom-db"); } '
+              'public function query(string $q, ?int $m = null, mixed ...$a): \\PDOStatement|false { throw new \\RuntimeException("boom-db"); } } '
+              '$p = new \\ReflectionProperty(\\RetroBB\\Core\\Db::class, "pdo"); $p->setValue(null, new BadPdo()); ')
+    out, err = php(broken + 'echo json_encode([\\RetroBB\\Models\\PendingErasure::listPending(), '
+                   '\\RetroBB\\Models\\PendingErasure::checkToken(str_repeat("a", 64)), '
+                   '\\RetroBB\\Models\\PendingErasure::cancelWithToken(str_repeat("a", 64)), '
+                   '\\RetroBB\\Models\\PendingErasure::cancelSignedIn(1)]); '
+                   '\\RetroBB\\Models\\PendingErasure::processAllDue(); echo "|".\\RetroBB\\Models\\PendingErasure::processIfDue(1);')
+    check('a failing database keeps the old return values', out.startswith('[[],false,null,false]'), out + err)
+    for what in ('pending list', 'cancel token lookup', 'cancel with token', 'cancel after sign-in',
+                 'due-erasure scan', 'erase lock'):
+        check('the "%s" failure is logged' % what, what in err and 'boom-db' in err, err[-300:])
+
     # --- throttles --------------------------------------------------------------
     sql("UPDATE erasure_cancels SET expires_at=NOW() + INTERVAL 14 DAY WHERE token_hash=SHA2('%s',256)" % token3)
     for _ in range(10):

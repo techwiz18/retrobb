@@ -42,4 +42,4 @@ Plugins add their own section through the `member_export` filter (see the README
 
 ## Email
 
-Self-service erasure sends a confirmation and a cancel link, so it needs the board's email to be configured. Without email, an admin erases the account on request.
+Self-service erasure sends a confirmation and a cancel link, so it needs a Board URL (Settings) to build that link; without one it is unavailable and an admin erases the account on request. The board sends mail through PHP's `mail()` and cannot tell whether the host actually delivers it, so it does not check that: if mail is broken on your host the request still starts, the member is told the email could not be sent, and signing in within 14 days still cancels it.

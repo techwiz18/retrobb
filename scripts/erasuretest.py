@@ -214,7 +214,9 @@ try:
     fixtures.append(other)
     partner = make_member('erw' + STAMP)           # erased second: DMs with both sides gone
     fixtures.append(partner)
-    email = VICTIM + '@example.com'
+    # A long email makes the "<ip>|<email>" throttle key hit the 191 cap.
+    email = VICTIM + '@' + 'a' * 60 + '.' + 'b' * 60 + '.' + 'c' * 40 + '.example.com'
+    sql('UPDATE users SET email=%s WHERE id=%d' % (q(email), victim))
 
     t1 = make_topic(victim, TAG + ' victim topic')
     p1 = make_post(t1, victim, 'first post by the victim ' + TAG)
@@ -253,6 +255,7 @@ try:
     pm_in = make_pm(other, victim)                                    # other keeps their sent copy
     pm_gone_out = make_pm(victim, other, recipient_deleted=1)         # other already removed it
     pm_gone_in = make_pm(other, victim, sender_deleted=1)             # other already removed it
+    pm_self = make_pm(victim, victim)                                 # sent to oneself: both sides are the victim
     pm_both = make_pm(partner, victim)                                # victim erased, then partner
     ins('pm_drafts', user_id=victim, to_name='x', subject=TAG, body_bbcode='draft ' + TAG,
         created_at=NOW, updated_at=NOW)
@@ -266,7 +269,8 @@ try:
     ins('erasure_cancels', user_id=victim, token_hash='e' * 64, expires_at=NOW, created_at=NOW)
     ins('import_links', source='ert' + STAMP, entity='user', source_id=1, local_id=victim)
     ins('login_attempts', ip='127.0.0.1|' + VICTIM.lower(), attempts=3, last_at=NOW)
-    ins('login_attempts', ip='127.0.0.1|' + email.lower(), attempts=2, last_at=NOW)
+    ins('login_attempts', ip=('127.0.0.1|' + email.lower())[:191], attempts=2, last_at=NOW)   # as throttleKey caps it
+    ins('login_attempts', ip='127.0.0.1|erase-password:' + VICTIM.lower(), attempts=1, last_at=NOW)
     ins('login_attempts', ip='127.0.0.1|someoneelse' + STAMP, attempts=1, last_at=NOW)
 
     def refs(key, uid):
@@ -326,7 +330,9 @@ try:
           num('SELECT target_id FROM modlog WHERE id=%d' % coincidence) == victim)
     check('throttle rows keyed to the username and email are gone',
           num("SELECT COUNT(*) FROM login_attempts WHERE ip LIKE %s OR ip LIKE %s" % (
-              q('%|' + VICTIM.lower()), q('%|' + email.lower()))) == 0)
+              q('%|' + VICTIM.lower()), q('%|' + VICTIM.lower() + '@%'))) == 0)
+    check('the erase-password throttle row is gone',
+          num("SELECT COUNT(*) FROM login_attempts WHERE ip LIKE %s" % q('%|erase-password:' + VICTIM.lower())) == 0)
     check("another login's throttle row stays",
           num("SELECT COUNT(*) FROM login_attempts WHERE ip=%s" % q('127.0.0.1|someoneelse' + STAMP)) == 1)
 
@@ -340,7 +346,10 @@ try:
           pm(pm_in) == '%d,%d,0,1' % (other, sid), pm(pm_in))
     check('a sent DM the other party had removed is deleted', pm(pm_gone_out) == '')
     check('a received DM the other party had removed is deleted', pm(pm_gone_in) == '')
+    check('a DM the victim sent to themselves is deleted', pm(pm_self) == '', pm(pm_self))
     check('a DM from a third member waits for its sender', pm(pm_both) == '%d,%d,0,1' % (partner, sid), pm(pm_both))
+    out, _ = php('echo json_encode(\\RetroBB\\Models\\Pm::resolveRecipient(%s));' % q('Deleted user'))
+    check('a DM cannot be addressed to the Deleted user', out == 'null', out[:80])
     check("the victim's drafts are deleted", num('SELECT COUNT(*) FROM pm_drafts WHERE user_id=%d' % victim) == 0)
     # The other member's views keep working with the Deleted user on one side:
     # these are the joins Pm::inbox() and Pm::outbox() run.
