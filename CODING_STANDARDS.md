@@ -16,6 +16,14 @@ control must be:
 A silent fallback that restores the old weaker behaviour is a review failure,
 even when it keeps an existing deployment working.
 
+## Failures leave a trace
+
+A `catch` or `@` that degrades a feature (an update check, a cache write, a
+remote fetch) must leave evidence: `error_log` with the cause, or a reason the
+operator can see. "Could not check" that hides a 404 reads as "offline" and
+survives for releases. Validate the reply too: an HTTP 200, not merely
+parseable JSON.
+
 ## Tests observe behaviour
 
 A test that parses generated markup asserts the property a user observes —

@@ -7,6 +7,10 @@ disabled-feature refusals. The oversize-dimensions branch follows
 avatar_resize_available(), probed the same way the product checks it.
 The board is left as found: avatar set to none (the product deletes the
 stored file) and the feature toggles restored to their scraped state.
+
+"valid upload ok: False" is normal in the dev container: the fixture is 100x100
+while the test DB caps at 90x90, and the image has no GD, so the code rejects
+instead of resizing. Treat it as a failure only if the caps exceed the fixture.
 """
 import os, re, struct, sys, urllib.request, urllib.parse, urllib.error, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

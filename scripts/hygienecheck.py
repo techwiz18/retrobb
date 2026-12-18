@@ -213,6 +213,21 @@ GLOBAL_TYPES = ('Throwable', 'Exception', 'PDO', 'PDOException', 'Closure',
                 'stdClass', 'DateTime', 'DateTimeImmutable', 'JsonException')
 
 
+CONFIG_REQUIRE_ONCE = re.compile(r'require_once[^;]*config\.php')
+
+
+def config_require_once_problems():
+    """config.php returns an array, so require_once hands back `true` on the
+    second inclusion and a logged-in request 500s. Only class files use
+    require_once."""
+    problems = []
+    for rel in first_party_php():
+        for lineno, line in enumerate(read_rel(rel).splitlines(), 1):
+            if CONFIG_REQUIRE_ONCE.search(line) and not line.lstrip().startswith(('//', '#', '*', '/*')):
+                problems.append('%s:%d' % (rel, lineno))
+    return problems
+
+
 def bare_global_problems():
     """Namespaced code must write \\Throwable or import it (issue #102).
 
@@ -874,6 +889,9 @@ def main():
           not missing,
           '; '.join(missing) if missing else '%d files in graph' % len(bootstrap_graph()))
 
+    cfg = config_require_once_problems()
+    check('config.php is included with require, never require_once (it returns a value)',
+          not cfg, '; '.join(cfg) if cfg else 'no require_once of config.php')
     bare = bare_global_problems()
     check('namespaced code prefixes built-in classes with a backslash',
           not bare,

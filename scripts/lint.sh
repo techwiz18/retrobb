@@ -6,9 +6,17 @@ docker run --rm -v "${ROOT}:/app" -w /app php:8.3-cli sh -c 'for f in $(find cor
 if command -v node >/dev/null 2>&1; then
     node --check public/assets/forum.js || exit 1
 fi
-# The Python suites are code too; CI installs ruff before this runs.
+# The Python suites are code too. Use the host's ruff, else a throwaway
+# container (like the PHP lint above), so the F rules run before CI does.
 if command -v ruff >/dev/null 2>&1; then
-    ruff check --select F scripts
+    ruff check --select F scripts || exit 1
 else
-    echo "lint: ruff not installed - Python F rules NOT checked (CI will); python3 -m pip install ruff" >&2
+    docker run --rm -v "${ROOT}:/app" -w /app python:3-slim sh -c \
+        'pip install -q ruff >/dev/null 2>&1 || exit 99; ruff check --select F scripts'
+    rc=$?
+    [ "$rc" = 99 ] && echo "lint: could not install ruff (offline?) - Python F rules NOT checked (CI will)" >&2
+    [ "$rc" = 0 ] || [ "$rc" = 99 ] || exit 1
 fi
+# Static repo rules (colour tokens, suite registration, require_once) need no board: fail here in
+# seconds rather than four minutes into the gate. The gate runs it too.
+out="$(python3 scripts/hygienecheck.py 2>&1)" || { echo "$out" | grep -v '^PASS'; exit 1; }

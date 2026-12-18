@@ -1,6 +1,7 @@
 #!/bin/sh
 # Prune local branches (and their worktrees) that are fully merged into
-# origin/main.
+# origin/main, or into origin/live (old deploy-merge branches land there, never
+# on main).
 #
 #   sh scripts/prune-merged.sh                 # dry run: list, delete nothing
 #   sh scripts/prune-merged.sh --delete        # delete merged branches + clean worktrees
@@ -9,9 +10,9 @@
 #
 # `git branch -d` compares against the checked-out branch, not main, so it
 # refuses branches that are merged. This checks ancestry against origin/main
-# itself (after a fetch) and only then deletes with -D.
+# itself, or origin/live (after a fetch), and only then deletes with -D.
 #
-# Never touched: main, live, the current branch, a branch checked out in the
+# Never touched: main, live, live-build (the generated deploy build), the current branch, a branch checked out in the
 # primary worktree, an unmerged branch, a worktree with uncommitted changes
 # (or locked), and any worktree not holding a merged branch. Each skip is
 # reported with a reason.
@@ -44,7 +45,8 @@ BASE="$(git rev-parse --verify --quiet origin/main^{commit})" || {
 }
 CUR="$(git branch --show-current)"
 PRIMARY="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
-echo "prune-merged: merged = ancestor of origin/main ($BASE)"
+LIVE="$(git rev-parse --verify --quiet origin/live^{commit} || true)"
+echo "prune-merged: merged = ancestor of origin/main ($BASE)${LIVE:+ or origin/live ($LIVE)}"
 [ "$DELETE" = 1 ] && echo "prune-merged: DELETING" || echo "prune-merged: dry run (pass --delete to act)"
 
 # branch<TAB>worktree path for every worktree with a branch checked out
@@ -67,11 +69,12 @@ for br in $(git for-each-ref --format='%(refname:short)' refs/heads/); do
     # With branch names given, every other branch is out of scope, not skipped.
     if [ -n "$ONLY" ] && ! printf '%s\n' $ONLY | grep -qxF "$br"; then continue; fi
     case "$br" in
-        main|live) skip "$br" "protected"; continue ;;
+        main|live|live-build) skip "$br" "protected"; continue ;;
     esac
     if [ "$br" = "$CUR" ]; then skip "$br" "current branch"; continue; fi
-    if ! git merge-base --is-ancestor "refs/heads/$br" "$BASE"; then
-        skip "$br" "not merged into origin/main"; continue
+    if ! git merge-base --is-ancestor "refs/heads/$br" "$BASE" \
+        && ! { [ -n "$LIVE" ] && git merge-base --is-ancestor "refs/heads/$br" "$LIVE"; }; then
+        skip "$br" "not merged into origin/main or origin/live"; continue
     fi
     wt="$(printf '%s\n' "$WT" | awk -F'\t' -v b="$br" '$1==b{print $2}')"
     if [ -n "$wt" ]; then

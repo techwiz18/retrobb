@@ -46,6 +46,13 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.
+- **Start MySQL first:** `sh scripts/mysql-up.sh` (idempotent). Without it
+  `gate.sh` and `testenv.sh` fail confusingly.
+- **Gate lifecycle.** `gate.sh` tears its board down when it ends, and the full
+  run takes about four minutes: run it in the background. To poke a board by
+  hand (browser, curl), run `sh scripts/testenv.sh`, then `. storage/test.env`
+  and use the port it names (a bare `testenv.sh` is :8081, not the gate's
+  `:81<ns>`); finish with `sh scripts/testenv.sh --down`.
 - No host PHP: lint and test in Docker via `sh scripts/lint.sh` and
   `sh scripts/gate.sh <ns|auto> [suite…]`. Gate namespaces are shared across
   concurrent checkouts. **Use `auto` by default for concurrent work**: it
@@ -88,9 +95,6 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   Anything caching request state must key on the array, or those suites fail.
 - The user tests concurrently in their browser — page-text counts race; assert
   on DB truth instead.
-- `require_once` is for class files ONLY. `config.php` returns a value, so it
-  needs plain `require` (require_once hands back `true` on second inclusion
-  and 500s logged-in users).
 - `install.php` deletes itself on success (`unlink`, fallback to
   `storage/install.disabled.php.bak` outside `public/`); restore the
   name to re-test the wizard.
@@ -102,10 +106,6 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   (error on stderr, exit 2), merges `--no-ff`, asserts the old tip is still an
   ancestor, and prints the new SHA. Treat a merge report's SHA as untrusted
   until `git rev-parse` agrees.
-- `avatartest`'s "valid upload ok: False" is normal in the dev container: it
-  uploads 100×100 while the test DB caps at 90×90, and the image has no GD, so
-  the code correctly rejects instead of resizing. Only treat it as a failure
-  if the caps are larger than the fixture.
 - **Clean up merged branches and worktrees** with `sh scripts/prune-merged.sh --help`
   (dry run by default; never `git branch -D` by hand).
 - **Never leave a clone shallow** (`ls .git/shallow`; fix with
