@@ -266,8 +266,8 @@ function update_check(): array
 {
     $cached = setting('update_latest', '');
     $at = (int) setting('update_checked_at', '0');
-    if ($cached !== '' && $at > time() - 86400) {
-        return [$cached, version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=')];
+    if ($at > time() - 86400) {
+        return [$cached !== '' ? $cached : null, $cached !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=') : null];
     }
     $latest = null;
     // /releases/latest skips pre-releases, and before 1.0 every RetroBB
@@ -280,28 +280,41 @@ function update_check(): array
         }
         return null;
     };
-    $ctx = stream_context_create(['http' => ['timeout' => 5, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
-    foreach (['file_get_contents', 'curl'] as $method) {
+    $url = 'https://api.github.com/repos/techwiz18/retrobb/releases?per_page=10';
+    // Only a 200 counts: a 403 rate-limit or 404 body is valid JSON too.
+    $fetchers = [
+        static function () use ($url): ?string {
+            if (!ini_get('allow_url_fopen')) {
+                return null;
+            }
+            $ctx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
+            $body = @file_get_contents($url, false, $ctx);
+            $code = 0;
+            if (isset($http_response_header[0]) && preg_match('~\s(\d{3})\b~', $http_response_header[0], $m)) {
+                $code = (int) $m[1];
+            }
+            return $body !== false && $code === 200 ? $body : null;
+        },
+        static function () use ($url): ?string {
+            if (!function_exists('curl_init')) {
+                return null;
+            }
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_FOLLOWLOCATION => true, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
+            $body = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            curl_close($ch);
+            return is_string($body) && $code === 200 ? $body : null;
+        },
+    ];
+    foreach ($fetchers as $fetch) {
         try {
-            if ($method === 'file_get_contents' && ini_get('allow_url_fopen')) {
-                $json = @file_get_contents('https://api.github.com/techwiz18/retrobb/releases?per_page=10', false, $ctx);
-                $data = $json ? json_decode($json, true) : null;
-                $rel = is_array($data) ? $pick($data) : null;
-                if ($rel !== null) {
-                    $latest = (string) $rel['tag_name'];
-                    break;
-                }
-            } elseif ($method === 'curl' && function_exists('curl_init')) {
-                $ch = curl_init('https://api.github.com/techwiz18/retrobb/releases?per_page=10');
-                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
-                $json = curl_exec($ch);
-                curl_close($ch);
-                $data = $json ? json_decode($json, true) : null;
-                $rel = is_array($data) ? $pick($data) : null;
-                if ($rel !== null) {
-                    $latest = (string) $rel['tag_name'];
-                    break;
-                }
+            $json = $fetch();
+            $data = $json !== null ? json_decode($json, true) : null;
+            $rel = is_array($data) ? $pick($data) : null;
+            if ($rel !== null) {
+                $latest = (string) $rel['tag_name'];
+                break;
             }
         } catch (\Throwable) {
         }
@@ -316,7 +329,15 @@ function update_check(): array
         }
         return [$latest, version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($latest, 'v'), '>=')];
     }
-    return [$cached !== '' ? $cached : null, null];
+    // Remember the failure for an hour so an offline host does not stall
+    // every dashboard load on two 5s timeouts.
+    try {
+        $pdo = \RetroBB\Core\Db::pdo();
+        $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
+            ->execute(['update_checked_at', (string) (time() - 86400 + 3600)]);
+    } catch (\Throwable) {
+    }
+    return [$cached !== '' ? $cached : null, $cached !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=') : null];
 }
 
 /** Board-wide feature flag (definitions in core/Settings.php). Unknown features default ON (opt-out model). */
