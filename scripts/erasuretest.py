@@ -263,6 +263,7 @@ try:
     ins('mfa_credentials', user_id=victim, factor_type='totp', created_at=NOW)
     ins('mfa_recovery_codes', user_id=victim, code_hash='c' * 64, created_at=NOW)
     ins('email_verifications', user_id=victim, token_hash='d' * 64, expires_at=NOW, created_at=NOW)
+    ins('erasure_cancels', user_id=victim, token_hash='e' * 64, expires_at=NOW, created_at=NOW)
     ins('import_links', source='ert' + STAMP, entity='user', source_id=1, local_id=victim)
     ins('login_attempts', ip='127.0.0.1|' + VICTIM.lower(), attempts=3, last_at=NOW)
     ins('login_attempts', ip='127.0.0.1|' + email.lower(), attempts=2, last_at=NOW)

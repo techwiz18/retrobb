@@ -73,6 +73,7 @@ final class Erasure
         'mfa_credentials.user_id' => ['cascade', 'MFA secrets and passkeys', null],
         'mfa_recovery_codes.user_id' => ['cascade', 'MFA recovery codes', null],
         'email_verifications.user_id' => ['cascade', 'email verification tokens', null],
+        'erasure_cancels.user_id' => ['cascade', 'Pending erasure cancel tokens', null],
     ];
 
     /** Free-text moderation fields the erased username is scrubbed from. */

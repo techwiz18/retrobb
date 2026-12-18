@@ -418,6 +418,18 @@ try:
     drive('resend verification', 'member', '/verify-email/resend',
           lambda who: {}, loc='/verify-email')
 
+    # Self-service erasure (#189): the member route is driven with a wrong
+    # password so no tier can start a real erasure; the refusal is the same
+    # flash and redirect for every signed-in tier.
+    def erase_truth(who, _got):
+        check('erase account: %s wrong password starts nothing' % who,
+              sql("SELECT COUNT(*) FROM users WHERE erasure_requested_at IS NOT NULL "
+                  "AND id=%d" % SESS[who]['id']) == '0')
+
+    drive('erase account (wrong password)', 'member', '/settings/erase',
+          lambda who: {'password': 'zz13-wrong-password'}, loc='/settings/erase',
+          truth=erase_truth)
+
     # PM compose + delete, drafts: shared fixtures per signed-in tier.
     for who in TIERS:
         subject = 'zz13 pm %s' % who
@@ -858,6 +870,9 @@ try:
     drive('verify member', 'admin', '/admin/user/%d/verify' % AUX['verify_target'],
           lambda who: {}, loc='/admin/users', truth=verify_truth)
 
+    drive('run erasure (tier only)', 'admin',
+          '/admin/erasures/%d/run' % AUX['verify_target'], lambda who: {}, stale=True)
+
     drive('mfa reset (tier only)', 'super',
           '/admin/user/%d/mfa-reset' % AUX['group_target'], lambda who: {}, stale=True)
 
@@ -882,6 +897,8 @@ try:
                                                'password': 'zz13-newpass',
                                                'password2': 'zz13-newpass'}),
         ('verify email', '/verify-email', {'token': 'f' * 64}),
+        ('cancel erasure link', '/erase-account/cancel', {'token': 'f' * 64}),
+        ('cancel erasure sign-in', '/login/erasure', {}),
         ('logout', '/logout', {}),
     ):
         for who in TIERS:

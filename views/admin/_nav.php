@@ -10,6 +10,7 @@
   <a href="<?= e(url('/admin/structure')) ?>" class="<?= ($active ?? '') === 'structure' ? 'on' : '' ?>">Structure</a>
   <a href="<?= e(url('/admin/bans')) ?>" class="<?= ($active ?? '') === 'bans' ? 'on' : '' ?>">Bans</a>
   <a href="<?= e(url('/admin/users')) ?>" class="<?= ($active ?? '') === 'users' ? 'on' : '' ?>">Users</a>
+  <a href="<?= e(url('/admin/erasures')) ?>" class="<?= ($active ?? '') === 'erasures' ? 'on' : '' ?>">Pending erasures</a>
   <a href="<?= e(url('/admin/modlog')) ?>" class="<?= ($active ?? '') === 'modlog' ? 'on' : '' ?>">Mod log</a>
   <?php if ($isSuperNav): ?><a href="<?= e(url('/admin/import')) ?>" class="<?= ($active ?? '') === 'import' ? 'on' : '' ?>">Import</a><?php endif; ?>
   <?php if ($isSuperNav): ?><a href="<?= e(url('/admin/plugins')) ?>" class="<?= ($active ?? '') === 'plugins' ? 'on' : '' ?>">Plugins</a><?php endif; ?>

@@ -173,6 +173,9 @@ class MfaController
         AuthController::loginCleared($tkey);
         $_SESSION['login_attempts'] = 0;
         unset($_SESSION['mfa_pending']);
+        if (\RetroBB\Models\PendingErasure::isPending($user)) {
+            ErasureController::holdForCancel($user, true);
+        }
         Auth::login($user);
         // The factor was proven: protected changes are open for the window.
         Auth::markMfaRecent();
