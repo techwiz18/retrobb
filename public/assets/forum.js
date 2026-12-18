@@ -310,3 +310,36 @@ document.addEventListener('change', (ev) => {
     b.checked = all.checked;
   });
 });
+// Reactions: post in the background and repaint this post's counts, so the
+// page doesn't reload or jump to the top. Any failure falls back to the
+// normal form submit (which redirects back to the same page and post).
+document.addEventListener('submit', (ev) => {
+  const form = ev.target;
+  if (!(form instanceof HTMLFormElement) || !form.dataset.react || ev.defaultPrevented) {
+    return;
+  }
+  ev.stopImmediatePropagation();
+  ev.preventDefault();
+  if (form.dataset.busy === '1') {
+    return;
+  }
+  form.dataset.busy = '1';
+  fetch(form.action, {
+    method: 'POST',
+    body: new FormData(form),
+    headers: { 'X-Requested-With': 'fetch' },
+    credentials: 'same-origin',
+  }).then((r) => {
+    if (!r.ok || !(r.headers.get('Content-Type') || '').includes('json')) throw new Error('react');
+    return r.json();
+  }).then((data) => {
+    document.querySelectorAll('form[data-react="' + form.dataset.react + '"] button[data-kind]').forEach((b) => {
+      const n = (data.counts && data.counts[b.dataset.kind]) || 0;
+      b.textContent = b.dataset.emoji + (n ? ' ' + n : '');
+    });
+    delete form.dataset.busy;
+  }).catch(() => {
+    delete form.dataset.busy;
+    HTMLFormElement.prototype.submit.call(form);
+  });
+}, true);
