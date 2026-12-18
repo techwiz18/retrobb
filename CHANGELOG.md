@@ -8,6 +8,8 @@
 - `Guard::maintenance(bool $schemaBehind = false)` takes a flag selecting the fixed update notice; the `errors/503` view now receives `heading` (replacing the old `updating` var) alongside `message`.
 - `Guard::boardClosed()` also closes the board to non-staff when `Migrator::coreBehind()` is true, not only when `board_closed` is set.
 - `Migrator::pending()` is now `coreBehind() || pluginPending()`; it globs plugin directories, so only the admin banner calls it. The per-request closure uses `coreBehind()` (#174, #175).
+### Fixed
+- The AdminCP update check always said "could not check for updates": it called the GitHub API without the `/repos/` path segment, so every request was a 404. It now uses the right URL, accepts only an HTTP 200 reply, and remembers a failed check for an hour so an offline host does not stall every dashboard load on two timeouts.
 ### Changed
 - Classic retro pass: square corners, hard 1px bevels on buttons and inputs, flat category bands with a highlight edge instead of a glossy gradient, hard-offset shadows on the page and dropdowns, title-case category headers, and decorative title-bar buttons in the masthead (hidden on phones). Body text stays 15px.
 - Midnight is now a phosphor terminal (green-bar paper in light, green on black in dark, amber accent) and Silver is platinum grey with a lilac accent, so the skin switcher changes eras instead of shades of blue.
