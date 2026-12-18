@@ -165,7 +165,7 @@ try:
 
     gap = unmapped(live)
     check('every member column in the schema is in the erasure map', not gap,
-          'add %s to Erasure::MEMBER_COLUMNS (core/Erasure.php) and to the Data export ticket contents' % ', '.join(gap))
+          'add %s to Erasure::MEMBER_COLUMNS (core/Erasure.php) and, if it is personal data, to core/DataExport.php' % ', '.join(gap))
     check('every map entry names a real column', not stale(live), ', '.join(stale(live)))
     # A migration adding an unmapped member column must turn this red.
     sql('ALTER TABLE warnings ADD COLUMN zz_reviewed_by INT NULL')

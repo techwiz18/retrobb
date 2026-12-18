@@ -39,7 +39,7 @@ final class Erasure
      * erasuretest fails the gate when a migration adds a member-looking column
      * (user_id, *_user_id, *_by, actor_id, sender_id, recipient_id,
      * reporter_id ...) that is not listed here: add it, and add it to the Data
-     * export contents (#189) too. Every repoint, delete and cascade entry is
+     * export (core/DataExport.php) too when it is personal data. Every repoint, delete and cascade entry is
      * exercised by that suite. The pms columns are re-pointed with the
      * per-side rule in erasePms(); login_attempts.ip is keyed by login name.
      *
