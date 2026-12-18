@@ -87,6 +87,9 @@ class User
         if (strlen($password) < 8) {
             $errors[] = 'Password must be at least 8 characters.';
         }
+        if (!$errors && Moderation::emailBanned($email)) {
+            $errors[] = 'That email address cannot be used to register.';
+        }
         if ($errors) {
             return ['ok' => false, 'errors' => $errors];
         }
@@ -237,9 +240,12 @@ class User
         if ($chk->fetch()) {
             return ['ok' => false, 'error' => 'That email is already in use.'];
         }
+        $cur = self::find($id);
+        if ($cur !== null && strcasecmp((string) $cur['email'], $email) !== 0 && Moderation::emailBanned($email)) {
+            return ['ok' => false, 'error' => 'That email address cannot be used.'];
+        }
         // Canonical empty: real NULL, never '' — one representation, no ambiguity.
         $bio = trim($bio) === '' ? null : mb_substr(trim($bio), 0, 1000);
-        $cur = self::find($id);
         $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
         if ($changed) {
             // A new address proves nothing yet: unverify it (audit R-2).

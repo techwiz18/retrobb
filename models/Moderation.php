@@ -91,7 +91,9 @@ class Moderation
             return 0;
         }
         [$target, $actorSuper] = self::staffContext((int) $ban['user_id'], $modId);
-        if (self::staffTargetRefused($target, $actorSuper)) {
+        // A ban kept after an erasure sits on the Deleted user: it must stay
+        // liftable, or its email fingerprint would block that address for good.
+        if ($target !== \RetroBB\Core\DeletedUser::GROUP && self::staffTargetRefused($target, $actorSuper)) {
             return -1;
         }
         Db::pdo()->prepare('UPDATE bans SET lifted_at=? WHERE id=?')->execute([date('Y-m-d H:i:s'), $banId]);
@@ -227,6 +229,23 @@ class Moderation
         $st->execute([$userId, date('Y-m-d H:i:s')]);
         $r = $st->fetch();
         return $r ?: null;
+    }
+
+    /** Does an active ban hold this email's fingerprint (an erased, banned member's address)? */
+    public static function emailBanned(string $email): bool
+    {
+        $fp = \RetroBB\Core\Erasure::banFingerprint($email);
+        if ($fp === null) {
+            return false;
+        }
+        try {
+            $st = Db::pdo()->prepare('SELECT 1 FROM bans WHERE email_fingerprint=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?) LIMIT 1');
+            $st->execute([$fp, date('Y-m-d H:i:s')]);
+            return (bool) $st->fetchColumn();
+        } catch (\Throwable $t) {
+            // Pre-029 schema: no fingerprints can exist yet.
+            return false;
+        }
     }
 
     /** Total ban rows (for paging the mod/admin ban history). */
