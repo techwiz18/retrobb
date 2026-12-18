@@ -296,6 +296,8 @@ try:
     AUX['admin_target'] = mkuser('zz13_admin_target', 'admin')
     AUX['report_author'] = mkuser('zz13_report_author', 'member')
     AUX['verify_target'] = mkuser('zz13_verify_target', 'member')
+    AUX['erase_admin'] = mkuser('zz13_erase_admin', 'member')
+    AUX['erase_super'] = mkuser('zz13_erase_super', 'member')
     sql("UPDATE users SET email_verified=0 WHERE id=%d" % AUX['verify_target'])
 
     FORUM = int_sql("SELECT id FROM forums ORDER BY id LIMIT 1")
@@ -878,6 +880,18 @@ try:
 
     drive('verify member', 'admin', '/admin/user/%d/verify' % AUX['verify_target'],
           lambda who: {}, loc='/admin/users', truth=verify_truth)
+
+    # One erase target per allowed tier: the first erasure removes its row.
+    erase_who = {'admin': ('erase_admin', 'zz13_erase_admin'),
+                 'super': ('erase_super', 'zz13_erase_super')}
+
+    def erase_truth(who, _got):
+        check('erase member: %s removed the member' % who,
+              sql("SELECT COUNT(*) FROM users WHERE id=%d" % AUX[erase_who[who][0]]) == '0')
+
+    drive('erase member', 'admin',
+          lambda who: '/admin/user/%d/erase' % AUX[erase_who[who][0]],
+          lambda who: {'username': erase_who[who][1]}, loc='/admin/users', truth=erase_truth)
 
     drive('run erasure (tier only)', 'admin',
           '/admin/erasures/%d/run' % AUX['verify_target'], lambda who: {}, stale=True)

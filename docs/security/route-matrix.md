@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 73 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 74 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **139 routes:** 64 GET, 75 POST.
-- **Tiers:** public 26, public/guest 2, member 39, staff 28, admin 21, super 23.
-- **CSRF:** 75/75 POST routes; 73 session tokens, 2 anonymous.
+- **141 routes:** 65 GET, 76 POST.
+- **Tiers:** public 26, public/guest 2, member 39, staff 28, admin 23, super 23.
+- **CSRF:** 76/76 POST routes; 74 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -179,14 +179,16 @@ page (or flashes and returns) and the action never runs.
 | 129 | GET | `/mod/topics/bulk` | ModController::bulkForm | staff | — | — |
 | 130 | POST | `/mod/topics/bulk` | ModController::bulkSubmit | staff | session | yes |
 | 131 | POST | `/settings/export` | ExportController::download | member | session | yes |
-| 132 | GET | `/login/erasure` | ErasureController::pendingPage | public | — | — |
-| 133 | POST | `/login/erasure` | ErasureController::pendingCancel | public | session | yes |
-| 134 | GET | `/erase-account/cancel` | ErasureController::cancelLinkPage | public | — | — |
-| 135 | POST | `/erase-account/cancel` | ErasureController::cancelLinkSubmit | public | session | yes |
-| 136 | GET | `/settings/erase` | ErasureController::settingsForm | member | — | — |
-| 137 | POST | `/settings/erase` | ErasureController::settingsSubmit | member | session | yes |
-| 138 | GET | `/admin/erasures` | Admin\UsersAdminController::erasuresPage | admin | — | — |
-| 139 | POST | `/admin/erasures/(\d+)/run` | Admin\UsersAdminController::runErasure | admin | session | yes |
+| 132 | GET | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::eraseForm | admin | — | — |
+| 133 | POST | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::erase | admin | session | yes |
+| 134 | GET | `/login/erasure` | ErasureController::pendingPage | public | — | — |
+| 135 | POST | `/login/erasure` | ErasureController::pendingCancel | public | session | yes |
+| 136 | GET | `/erase-account/cancel` | ErasureController::cancelLinkPage | public | — | — |
+| 137 | POST | `/erase-account/cancel` | ErasureController::cancelLinkSubmit | public | session | yes |
+| 138 | GET | `/settings/erase` | ErasureController::settingsForm | member | — | — |
+| 139 | POST | `/settings/erase` | ErasureController::settingsSubmit | member | session | yes |
+| 140 | GET | `/admin/erasures` | Admin\UsersAdminController::erasuresPage | admin | — | — |
+| 141 | POST | `/admin/erasures/(\d+)/run` | Admin\UsersAdminController::runErasure | admin | session | yes |
 
 ## Notes
 

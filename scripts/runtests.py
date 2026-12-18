@@ -62,6 +62,7 @@ SUITES = [
     'deltest',
     'readonly',
     'admincheck',
+    'adminerasetest',
     'concurrency',
     'viewcount',
     'viewstrict',
