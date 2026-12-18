@@ -595,7 +595,7 @@ try:
         check('%s queue omits a hidden report title' % who,
               code == 200 and title not in page and reason not in page and ('/mod/report/%d/' % rep_id) not in page, code)
         total = re.search(r'Mod queue — (\d+) open report', page)
-        badge = re.search(r'Mod queue \((\d+)\)', page)
+        badge = re.search(r'class="queuebadge"[^>]*>(\d+)<', page)
         rows = page.count('class="recent-row"')
         total = int(total.group(1)) if total else -1
         check('%s queue count matches the rows shown' % who,

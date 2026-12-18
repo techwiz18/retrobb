@@ -51,6 +51,7 @@ SUITES = [
     'hookcheck',
     'backlogcheck',
     'queuecheck',
+    'uipolishtest',
     'modflow',
     'sessiontest',
     'themecheck',
