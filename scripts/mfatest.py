@@ -1516,6 +1516,12 @@ try:
           'recovery-codes' not in page)
     check('the passkey is listed on the security page', 'Test passkey' in page)
 
+    # A code minted by the passkey path must sign in, not just be stored.
+    pk_gate = gate_session()
+    login_gate(pk_gate, PASSKEY_PROBE, PASS)
+    _, loc, page = challenge_post(pk_gate, {'recovery': pk_codes[0]})
+    check('a passkey-minted recovery code signs in', loc.endswith('/alerts'), loc)
+
     # A missing app key refuses passkey enrollment as well as TOTP (spec #49).
     cfg_path = os.path.join(ROOT, 'storage', 'test-config.php')
     with open(cfg_path) as fh:
