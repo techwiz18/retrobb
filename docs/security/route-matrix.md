@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 68 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 74 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **130 routes:** 60 GET, 70 POST.
-- **Tiers:** public 22, public/guest 2, member 36, staff 28, admin 19, super 23.
-- **CSRF:** 70/70 POST routes; 68 session tokens, 2 anonymous.
+- **141 routes:** 65 GET, 76 POST.
+- **Tiers:** public 26, public/guest 2, member 39, staff 28, admin 23, super 23.
+- **CSRF:** 76/76 POST routes; 74 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -181,8 +181,26 @@ page (or flashes and returns) and the action never runs.
 | 131 | POST | `/settings/export` | ExportController::download | member | session | yes |
 | 132 | GET | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::eraseForm | admin | — | — |
 | 133 | POST | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::erase | admin | session | yes |
+| 134 | GET | `/login/erasure` | ErasureController::pendingPage | public | — | — |
+| 135 | POST | `/login/erasure` | ErasureController::pendingCancel | public | session | yes |
+| 136 | GET | `/erase-account/cancel` | ErasureController::cancelLinkPage | public | — | — |
+| 137 | POST | `/erase-account/cancel` | ErasureController::cancelLinkSubmit | public | session | yes |
+| 138 | GET | `/settings/erase` | ErasureController::settingsForm | member | — | — |
+| 139 | POST | `/settings/erase` | ErasureController::settingsSubmit | member | session | yes |
+| 140 | GET | `/admin/erasures` | Admin\UsersAdminController::erasuresPage | admin | — | — |
+| 141 | POST | `/admin/erasures/(\d+)/run` | Admin\UsersAdminController::runErasure | admin | session | yes |
 
 ## Notes
+
+- **Self-service erasure (#189).** `/settings/erase` is member-tier and also
+  needs the password and, for an enrolled member, `MfaController::requireRecent`.
+  `/login/erasure` is public but needs the `erasure_cancel` session state that
+  only a password- (and factor-) verified sign-in of a Pending erasure sets.
+  `/erase-account/cancel` is public and the single-use emailed token is the
+  credential (a GET only shows the confirm button); wrong tokens are throttled
+  per address. `GET /admin/erasures` is admin-tier and, as a side effect, erases
+  members whose 14 days have ended; `Run now` on a staff member needs a super
+  admin.
 
 - **Step-up and credential routes.** `/settings/security/*` POSTs,
   `/admin/security*`, `/admin/user/N/mfa-reset` and the profile email/password

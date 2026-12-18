@@ -12,6 +12,7 @@ Erasure removes a member's identity and personal data. Their contributions stay,
 - Reactions the member gave and alerts they received.
 - Read-tracking, drafts, password resets, login-throttle rows, remember-me tokens.
 - MFA credentials and recovery codes, and email verification records.
+- A pending self-service request's cancel tokens (the request itself is the member's row).
 
 **Kept, and why**
 - Posts and topics, as written, so threads other members replied to stay readable. Quotes in other posts are untouched.
@@ -22,6 +23,12 @@ Erasure removes a member's identity and personal data. Their contributions stay,
 The ban fingerprint is an HMAC of the lowercased email keyed from the board's `app_key`, so a board without one cannot erase a member who is under an active ban (the erasure is refused and nothing changes). It stops that address registering or being set on another account until the ban is lifted or expires; lifting it needs no special step. Plugins hear about an erasure through the `member_erased` action and purge their own data; core never reaches into plugin tables.
 
 Per-post IP addresses are not stored. The username becomes free to register straight away.
+
+### Pending erasure (self-service)
+
+A member asks from account settings with their password (and second factor, if enrolled). Nothing is removed yet: the account records the request time, every session and remember-me token is revoked, posting and messaging stop, and a single-use cancel link is emailed. The link is stored only as a hash, works once, stops working when the 14 days end, and at most three are issued per member per hour; wrong tokens are throttled per address. Signing in during the period shows only a cancel page, and cancelling restores the account exactly as it was. Content stays visible under the member's name until erasure.
+
+There is no scheduler. After 14 days the erasure runs on the first sign-in attempt for that account, or when an admin loads AdminCP, Pending erasures (which lists who is pending and since when, and offers "Run now" to erase early). A database lock makes two simultaneous triggers erase once. A member the routine refuses (for example one who became the last admin during the period) stays pending and is reported in the server log.
 
 ## Data export
 

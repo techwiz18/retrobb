@@ -10,6 +10,7 @@ use RetroBB\Core\ErasureResult;
 use RetroBB\Core\Guard;
 use RetroBB\Core\View;
 use RetroBB\Models\Mfa;
+use RetroBB\Models\PendingErasure;
 use RetroBB\Models\User;
 
 /** Members, groups, super grants and bans (issue #47). */
@@ -37,6 +38,40 @@ class UsersAdminController
             'page' => $page,
             'pageTitle' => 'Bans — AdminCP',
         ]);
+    }
+
+    /** Members in a Pending erasure. Loading it also erases any whose period has ended. */
+    public function erasuresPage(): void
+    {
+        Guard::requireAdmin();
+        PendingErasure::processAllDue();
+        View::render('admin/erasures', [
+            'pending' => PendingErasure::listPending(),
+            'pageTitle' => 'Pending erasures — AdminCP',
+        ]);
+    }
+
+    /** Erase a pending member now. Only a super admin may erase staff. */
+    public function runErasure(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/erasures');
+        MfaController::requireRecent('/admin/erasures');
+        $target = User::find($id);
+        if (!$target || !PendingErasure::isPending($target)) {
+            Guard::flashThenReturn('/admin/erasures', 'That member is not pending erasure.');
+        }
+        if (in_array($target['user_group'], ['admin', 'mod'], true) && !Auth::isSuper()) {
+            Guard::flashThenReturn('/admin/erasures', 'Only a super admin can erase a staff account.');
+        }
+        $res = PendingErasure::runNow($id, (int) Auth::user()['id']);
+        if ($res === null) {
+            Guard::flashThenReturn('/admin/erasures', 'That erasure is already being processed. Reload in a moment.');
+        }
+        if (!$res->ran) {
+            Guard::flashThenReturn('/admin/erasures', 'Not erased: ' . ($res->refusal ?? $res->error ?? 'unknown reason') . '.');
+        }
+        Guard::flashThenReturn('/admin/erasures', 'Member erased.' . ($res->pluginFailures !== [] ? ' A plugin failed to clean up; see the server log.' : ''), true);
     }
 
     public function setGroup(int $id): void

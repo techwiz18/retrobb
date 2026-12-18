@@ -86,6 +86,7 @@ SUITES = [
     'deletedusertest',
     'erasuretest',
     'exporttest',
+    'selferasuretest',
 ]
 
 
