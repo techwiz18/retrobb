@@ -102,6 +102,36 @@ class Hooks
         return $value;
     }
 
+    /**
+     * Like apply_filters(), but one throwing callback cannot stop the rest or
+     * the caller: it is logged, skipped (the value it was handed carries on to
+     * the next callback) and listed. The filter equivalent of
+     * do_action_isolated(); core/DataExport.php uses it.
+     *
+     * @param mixed ...$args
+     * @return array{value: mixed, failures: list<array{callback: string, error: string}>}
+     */
+    public static function apply_filters_isolated(string $hook, mixed $value, mixed ...$args): array
+    {
+        $failures = [];
+        if (empty(self::$filters[$hook])) {
+            return ['value' => $value, 'failures' => $failures];
+        }
+        ksort(self::$filters[$hook]);
+        foreach (self::$filters[$hook] as $list) {
+            foreach ($list as $cb) {
+                try {
+                    $value = $cb($value, ...$args);
+                } catch (\Throwable $t) {
+                    $name = self::describe($cb);
+                    error_log('RetroBB filter ' . $hook . ' callback ' . $name . ' failed: ' . $t->getMessage());
+                    $failures[] = ['callback' => $name, 'error' => $t->getMessage()];
+                }
+            }
+        }
+        return ['value' => $value, 'failures' => $failures];
+    }
+
     public static function add_template_hook(string $location, string $viewFile): void
     {
         self::$templateHooks[$location][] = $viewFile;

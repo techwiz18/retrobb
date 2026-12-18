@@ -25,7 +25,13 @@ Per-post IP addresses are not stored. The username becomes free to register stra
 
 ## Data export
 
-A member can download a JSON copy of the personal data the board holds about them, after re-entering their password, once per 24 hours. It is delivered directly to them and never emailed. It leaves out secrets (password hash, MFA secrets, tokens). Plugins can add their own sections.
+A member can download a JSON copy of the personal data the board holds about them from account settings ("Download my data"), after re-entering their password (and proving their second factor if they have one), once every 24 hours. It is delivered directly to them and never emailed, and `users.last_export_at` records when the last one was made.
+
+**Included:** username, email, bio, avatar URL, join date and group; their topics and posts (with the BBCode source); direct messages they sent or received and still hold (naming only the other party's username); reactions they gave; alerts they received; message drafts; warnings and bans issued against them (the reason and dates, not who issued them); reports they filed.
+
+**Left out:** the password hash and salt, MFA secrets and recovery codes, remember-me tokens and sessions, the mod log, reports filed about them, who issued a warning or ban, read-tracking, and other members' profile data. A member's own list of what is held is therefore the sections above; a new column that holds personal data about the member joins `DataExport::build()` (core/DataExport.php).
+
+Plugins add their own section through the `member_export` filter (see the README). A plugin that throws is skipped and noted in the file under `skipped_plugins`; the rest of the export is unaffected.
 
 ## Email
 

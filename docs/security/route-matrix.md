@@ -178,8 +178,9 @@ page (or flashes and returns) and the action never runs.
 | 128 | POST | `/post/(\d+)/purge` | TopicController::purgePost | staff | session | yes |
 | 129 | GET | `/mod/topics/bulk` | ModController::bulkForm | staff | — | — |
 | 130 | POST | `/mod/topics/bulk` | ModController::bulkSubmit | staff | session | yes |
-| 131 | GET | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::eraseForm | admin | — | — |
-| 132 | POST | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::erase | admin | session | yes |
+| 131 | POST | `/settings/export` | ExportController::download | member | session | yes |
+| 132 | GET | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::eraseForm | admin | — | — |
+| 133 | POST | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::erase | admin | session | yes |
 
 ## Notes
 

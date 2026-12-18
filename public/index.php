@@ -136,6 +136,7 @@ $r->post('#^/logout$#', [\RetroBB\Controllers\AuthController::class, 'logout']);
 $r->get('#^/members$#', [\RetroBB\Controllers\ProfileController::class, 'index']);
 $r->get('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsForm']);
 $r->post('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsSubmit']);
+$r->post('#^/settings/export$#', [\RetroBB\Controllers\ExportController::class, 'download']);
 $r->get('#^/settings/security$#', [\RetroBB\Controllers\MfaController::class, 'securityPage']);
 $r->post('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'startEnrollment']);
 $r->get('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'enrollmentPage']);
