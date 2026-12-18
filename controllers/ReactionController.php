@@ -35,9 +35,9 @@ class ReactionController
         if (($res['action'] ?? '') === 'added' && (int) $post['user_id'] !== $me) {
             Notification::create((int) $post['user_id'], $me, 'reaction', (int) $post['topic_id'], $postId);
         }
-        // In-place update: forum.js posts with this header and repaints the
+        // In-place update: forum.js posts with this field and repaints the
         // counts from the reply, so the page neither reloads nor jumps.
-        if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch') {
+        if (($_POST['inplace'] ?? '') === '1') {
             header('Content-Type: application/json');
             header('Cache-Control: no-store');
             echo json_encode(['counts' => Reaction::countsForPosts([$postId])[$postId] ?? new \stdClass()]);

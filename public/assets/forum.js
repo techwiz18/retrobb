@@ -324,10 +324,11 @@ document.addEventListener('submit', (ev) => {
     return;
   }
   form.dataset.busy = '1';
+  const body = new FormData(form);
+  body.append('inplace', '1');
   fetch(form.action, {
     method: 'POST',
-    body: new FormData(form),
-    headers: { 'X-Requested-With': 'fetch' },
+    body,
     credentials: 'same-origin',
   }).then((r) => {
     if (!r.ok || !(r.headers.get('Content-Type') || '').includes('json')) throw new Error('react');
