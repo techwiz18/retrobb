@@ -1,4 +1,4 @@
-<?php /** @var string|null $message */ ?>
-<h1 class="maintitle">Board closed</h1>
+<?php /** @var string|null $message @var string|null $heading */ ?>
+<h1 class="maintitle"><?= e($heading ?? 'Board closed') ?></h1>
 <p><?= nl2br(e($message ?? 'The board is closed for maintenance. Please check back soon.')) ?></p>
 <p><a href="<?= e(url('/login')) ?>">Sign in</a> if you are staff.</p>

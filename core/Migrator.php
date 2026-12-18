@@ -51,6 +51,45 @@ final class Migrator
      */
     public static function pending(): bool
     {
+        return self::coreBehind() || self::pluginPending();
+    }
+
+    /**
+     * True when a valid plugin directory (enabled or not, as run() covers)
+     * holds a migration file with no plugin_migrations row. Globs the plugin
+     * directories and queries a table, so only the admin banner calls it.
+     * Fails open when the table is unreadable.
+     */
+    private static function pluginPending(): bool
+    {
+        $files = glob(dirname(__DIR__) . '/plugins/*/migrations/*.sql') ?: [];
+        if ($files === []) {
+            return false;
+        }
+        try {
+            $applied = [];
+            foreach (Db::pdo()->query('SELECT `plugin`, `file` FROM plugin_migrations')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $applied[$r['plugin'] . '/' . $r['file']] = true;
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+        foreach ($files as $file) {
+            $key = basename(dirname($file, 2)) . '/' . basename($file);
+            if (!isset($applied[$key]) && Plugins::inspect(dirname($file, 2))['valid']) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cheap core-only check for the update closure: one settings read, no
+     * plugin globbing. True when the stored schema level is older than the
+     * newest shipped core migration. Fails open (false) if the read fails.
+     */
+    public static function coreBehind(): bool
+    {
         try {
             $st = Db::pdo()->prepare('SELECT `value` FROM settings WHERE `key`=?');
             $st->execute([self::LEVEL_KEY]);
