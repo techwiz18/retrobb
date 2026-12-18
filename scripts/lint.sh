@@ -12,7 +12,7 @@ if command -v ruff >/dev/null 2>&1; then
     ruff check --select F scripts || exit 1
 else
     docker run --rm -v "${ROOT}:/app" -w /app python:3-slim sh -c \
-        'pip install -q ruff >/dev/null 2>&1 || exit 99; ruff check --select F scripts'
+        'pip install -q ruff >/dev/null 2>&1 || exit 99; ruff check --no-cache --select F scripts'
     rc=$?
     [ "$rc" = 99 ] && echo "lint: could not install ruff (offline?) - Python F rules NOT checked (CI will)" >&2
     [ "$rc" = 0 ] || [ "$rc" = 99 ] || exit 1
