@@ -490,6 +490,15 @@ try:
           lambda who: {'form': 'profile', 'email': emails[who], 'bio': bios[who], 'email_password': PW},
           truth=profile_truth)
 
+    def export_truth(who, got):
+        check('data export: %s download is JSON for their own account' % who,
+              '"username": "zz13_%s"' % who in got[2])
+        check('data export: %s clock started' % who,
+              sql("SELECT last_export_at IS NOT NULL FROM users WHERE id=%d" % SESS[who]['id']) == '1')
+
+    drive('data export', 'member', '/settings/export', lambda who: {'password': PW},
+          status=(200,), truth=export_truth)
+
     # MFA POSTs change credentials. Prove the tier gate with a stale token so
     # no probe enrolls a factor, spends a step-up window or rotates codes.
     for who in TIERS:

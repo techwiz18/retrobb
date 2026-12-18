@@ -39,6 +39,13 @@
   <label>Repeat new password<br><input type="password" name="new2" required></label><br><br>
   <button class="btn" type="submit">Change password</button>
 </form>
+<form method="post" action="<?= e(url('/settings/export')) ?>" class="form narrow">
+  <?= \RetroBB\Core\Csrf::field() ?>
+  <h2 class="maintitle">Download my data</h2>
+  <p class="muted">A JSON copy of your profile, posts, messages and other personal data. Passwords and security secrets are not included. Once every 24 hours.</p>
+  <label>Current password<br><input type="password" name="password" autocomplete="current-password" required></label><br><br>
+  <button class="btn" type="submit">Download my data</button>
+</form>
 <div class="form narrow">
   <h2 class="maintitle">Security</h2>
   <p><a href="<?= e(url('/settings/security')) ?>">Authenticator apps and recovery codes</a></p>

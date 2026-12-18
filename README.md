@@ -251,6 +251,15 @@ Hooks::add_action('page_users', function (string $context, array $userIds) { /* 
 // committed; a callback that throws is logged and reported but cannot undo it
 // or stop other plugins' callbacks.
 Hooks::add_action('member_erased', function (int $oldUserId) { /* delete your rows */ });
+// A member downloads their data: add your own named section. $sections holds the
+// plugin sections so far (core's own are not editable here); return it with yours
+// added, as plain arrays/strings/numbers (it is written as JSON). A callback that
+// throws is skipped and listed under "skipped_plugins" in the file, by callback
+// name only.
+Hooks::add_filter('member_export', function (array $sections, int $userId): array {
+    $sections['my-plugin'] = ['favourites' => []]; // read your rows for $userId
+    return $sections;
+});
 ```
 
 `id` must match the folder name exactly; a renamed copy fails validation
