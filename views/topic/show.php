@@ -66,7 +66,7 @@
   <?php $rc = $reactions[(int) $p['id']] ?? []; ?>
   <div class="postfoot">
     <?php foreach (['like' => '👍', 'thanks' => '🙏', 'funny' => '😄'] as $rk => $emoji): ?>
-      <form method="post" action="<?= e(url('/post/' . (int) $p['id'] . '/react')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><input type="hidden" name="reaction" value="<?= $rk ?>"><button class="smallbtn" title="<?= $rk ?>"><?= $emoji ?><?= !empty($rc[$rk]) ? ' ' . (int) $rc[$rk] : '' ?></button></form>
+      <form method="post" action="<?= e(url('/post/' . (int) $p['id'] . '/react')) ?>" style="display:inline" data-react="<?= (int) $p['id'] ?>"><?= \RetroBB\Core\Csrf::field() ?><input type="hidden" name="reaction" value="<?= $rk ?>"><input type="hidden" name="page" value="<?= (int) $page->page() ?>"><button class="smallbtn" title="<?= $rk ?>" data-emoji="<?= $emoji ?>" data-kind="<?= $rk ?>"><?= $emoji ?><?= !empty($rc[$rk]) ? ' ' . (int) $rc[$rk] : '' ?></button></form>
     <?php endforeach; ?>
   </div>
   <?php endif; ?>
