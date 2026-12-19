@@ -854,6 +854,11 @@ try:
           lambda who: {'url': 'https://example.invalid/zz214.json'}, loc='/admin/plugins')
     drive('plugin catalog refresh', 'super', '/admin/plugins/catalog/refresh',
           lambda who: {}, loc='/admin/plugins')
+    drive('plugin catalog install', 'super', '/admin/plugins/catalog/install',
+          lambda who: {'url': 'https://example.invalid/zz215.json', 'id': 'zz215-none'}, loc='/admin/plugins',
+          truth=lambda who, _got: check(
+              'plugin catalog install: %s installed nothing from an unconfigured catalog' % who,
+              not os.path.isdir(os.path.join(ROOT, 'plugins', 'zz215-none'))))
     drive('plugin zip upload', 'super', '/admin/plugins/upload',
           lambda who: {}, loc='/admin/plugins')
     drive('import test', 'super', '/admin/import/test',

@@ -498,7 +498,10 @@ try:
 
     def entry_block(page, pid_):
         pos = page.find('data-catalog-entry="%s"' % pid_)
-        return page[pos:pos + 1500] if pos >= 0 else ''
+        if pos < 0:
+            return ''
+        end = page.find('data-catalog-entry=', pos + 10)
+        return page[pos:min(pos + 1500, end if end > 0 else pos + 1500)]
 
     def add_catalog(url):
         return post(super_s, '/admin/plugins', '/admin/plugins/catalog', {'url': url})[0]
@@ -620,6 +623,137 @@ try:
             f.write(cfg_text)
     post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/good.json'})
 
+    # --- install from a catalog with a digest check (issue #215) -------------
+    import hashlib
+
+    def zsha(data):
+        return hashlib.sha256(data).hexdigest()
+
+    ci_ok = 'zz215-ok-%d' % PID
+    ci_bad = 'zz215-bad-%d' % PID
+    ci_id = 'zz215-id-%d' % PID
+    ci_dup = cat_inst  # already on disk from the listing fixtures
+    ci_junk = 'zz215-junk-%d' % PID
+    catalog_fixtures.extend([ci_ok, ci_bad, ci_id, ci_junk])
+    ok_zip = plugin_zip(ci_ok)
+    bad_zip = plugin_zip(ci_bad)
+    id_zip = plugin_zip('zz215-other-%d' % PID)  # folder differs from the entry id
+    junk_zip = b'not a zip, but its digest matches'
+    served['/z/' + ci_ok + '.zip'] = (200, ok_zip, {'Content-Type': 'application/zip'})
+    served['/z/' + ci_bad + '.zip'] = (200, bad_zip + b'tamper', {'Content-Type': 'application/zip'})
+    served['/z/' + ci_id + '.zip'] = (200, id_zip, {'Content-Type': 'application/zip'})
+    served['/z/' + ci_dup + '.zip'] = (200, plugin_zip(ci_dup), {'Content-Type': 'application/zip'})
+    served['/z/' + ci_junk + '.zip'] = (200, junk_zip, {'Content-Type': 'application/zip'})
+    served['/inst.json'] = (200, doc([
+        entry(ci_ok, '1.0.0', sha256=zsha(ok_zip)),
+        entry(ci_bad, '1.0.0', sha256=zsha(bad_zip)),
+        entry(ci_id, '1.0.0', sha256=zsha(id_zip)),
+        entry(ci_dup, '2.0.0', sha256=zsha(plugin_zip(ci_dup))),
+        entry(ci_junk, '1.0.0', sha256=zsha(junk_zip)),
+    ]), ok_headers)
+    inst_url = fbase + '/inst.json'
+    add_catalog(inst_url)
+    page, _ = get(super_s, '/admin/plugins')
+    check('an available entry offers an Install button',
+          '/admin/plugins/catalog/install' in entry_block(page, ci_ok) and 'Install' in entry_block(page, ci_ok),
+          entry_block(page, ci_ok)[:300])
+    check('an installed entry offers no Install button',
+          '/admin/plugins/catalog/install' not in entry_block(page, cat_inst))
+
+    def install(op, url, pid_, token=True):
+        fields = {'url': url, 'id': pid_}
+        if token and op is super_s:
+            return post(op, '/admin/plugins', '/admin/plugins/catalog/install', fields)
+        if token:  # a non-super admin cannot load the plugins page; borrow a token
+            fields['csrf'] = csrf(op.open(base + '/settings/profile').read().decode())
+        try:
+            return op.open(urllib.request.Request(base + '/admin/plugins/catalog/install',
+                           data=urllib.parse.urlencode(fields).encode())).read().decode(), 200
+        except urllib.error.HTTPError as e:
+            return '', e.code
+
+    def flat(body):
+        return re.sub(r'\s+', ' ', htmllib.unescape(re.sub(r'<[^>]+>', ' ', body))).lower()
+
+    dirs_before = plugin_dirs()
+    n_hits = len(hits)
+    adm = session()
+    orig = sql("SELECT user_group, is_super FROM users WHERE username='PixelMod'").split('\t')
+    sql("UPDATE users SET user_group='admin', is_super=0 WHERE username='PixelMod'")
+    html = adm.open(base + '/login').read().decode()
+    adm.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
+        {'csrf': csrf(html), 'login': 'PixelMod', 'password': 'password123'}).encode()))
+    try:
+        _, code = install(adm, inst_url, ci_ok)
+        check('non-super admin cannot install from a catalog', code == 403 and plugin_dirs() == dirs_before, code)
+    finally:
+        sql("UPDATE users SET user_group='%s', is_super=%s WHERE username='PixelMod'" % tuple(orig))
+    body, _ = install(super_s, inst_url, ci_ok, token=False)
+    check('catalog install without a CSRF token is refused',
+          plugin_dirs() == dirs_before and not any(h.startswith('/z/') for h in hits[n_hits:]), hits[n_hits:])
+
+    mark = sql('SELECT COALESCE(MAX(id),0) FROM modlog')
+    body, _ = install(super_s, inst_url, ci_ok)
+    home, code = get(super_s, '/')
+    page, row = listing(ci_ok)
+    check('catalog install lands the plugin on disk', os.path.isfile(os.path.join(PLUGINS, ci_ok, 'bootstrap.php')))
+    check('catalog-installed plugin lists as off with no state row',
+          '[off]' in row and row_state(ci_ok) == '0\t-1', row_state(ci_ok))
+    check('catalog-installed plugin is not loaded and home is 200',
+          code == 200 and 'zz213-mark-' + ci_ok not in home, code)
+    check('catalog install leaves no staging leftovers', staging_empty())
+    check('catalog install is logged with its source catalog',
+          sql("SELECT COUNT(*) FROM modlog WHERE action='plugin_install' AND detail LIKE '%%%s%%' "
+              "AND detail LIKE '%%%s%%' AND id > %s" % (ci_ok, inst_url, mark)) == '1')
+    after_b = entry_block(get(super_s, '/admin/plugins')[0], ci_ok)
+    check('the installed entry no longer offers Install and shows its installed version',
+          '/admin/plugins/catalog/install' not in after_b and '(installed 0)' in after_b, after_b[-300:])
+    post(super_s, '/admin/plugins', '/admin/plugin/' + ci_ok)
+    check('enabling the catalog-installed plugin then loads it',
+          'zz213-mark-' + ci_ok in get(super_s, '/')[0])
+    body, _ = install(super_s, inst_url, ci_ok)
+    check('installing again is refused (folder exists)', 'already exists' in flat(body))
+
+    def cat_refused(label, pid_, reason, url=inst_url):
+        before = plugin_dirs()
+        m = sql('SELECT COALESCE(MAX(id),0) FROM modlog')
+        body, code = install(super_s, url, pid_)
+        check(label + ': refused with a reason', code == 200 and reason.lower() in flat(body), flat(body)[:400])
+        check(label + ': nothing left on disk', plugin_dirs() == before and staging_empty()
+              and row_state(pid_) == '0\t-1')
+        check(label + ': refusal is logged',
+              sql("SELECT COUNT(*) FROM modlog WHERE action='plugin_install_refused' "
+                  "AND detail LIKE '%%%s%%' AND id > %s" % (pid_, m)) == '1')
+
+    cat_refused('digest mismatch', ci_bad, 'sha-256')
+    cat_refused('identity mismatch', ci_id, 'does not match')
+    cat_refused('existing folder', ci_dup, 'already exists')
+    cat_refused('matching digest but not a zip', ci_junk, 'not a valid zip')
+    cat_refused('entry absent from the catalog', 'zz215-nope-%d' % PID, 'not listed')
+    cat_refused('catalog not configured', ci_ok + '-x', 'not a configured catalog', url=fbase + '/other-unlisted.json')
+    served['/z/' + ci_bad + '.zip'] = (404, b'gone', {})
+    cat_refused('unreachable zip', ci_bad, 'HTTP 404')
+
+    cfg_text = open(CFG).read()
+    try:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text.replace('];', "    'plugin_zip_unavailable' => true,\n];"))
+        page, _ = get(super_s, '/admin/plugins')
+        check('without a zip extension the Install button is replaced by an explanation',
+              '/admin/plugins/catalog/install' not in page and 'zip extension' in page.lower())
+        n_hits = len(hits)
+        install(super_s, inst_url, ci_bad)
+        check('install without a zip extension downloads nothing', not any(h.startswith('/z/') for h in hits[n_hits:]))
+    finally:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text)
+
+    post(super_s, '/admin/plugins', '/admin/plugin/%s/uninstall' % ci_ok)
+    check('a catalog-installed plugin uninstalls completely',
+          not os.path.isdir(os.path.join(PLUGINS, ci_ok)) and row_state(ci_ok) == '0\t-1'
+          and sql("SELECT COUNT(*) FROM settings WHERE `key` LIKE '%s.%%'" % ci_ok) == '0')
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': inst_url})
+
     # --- zip upload (issue #213) ---------------------------------------------
     zup = 'zz213-up-%d' % PID
     zmark = 'zz213-mark-' + zup
@@ -729,8 +863,15 @@ finally:
     sql("DELETE FROM settings WHERE `key`='homepage_url'")
     sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
     sql("DELETE FROM modlog WHERE action LIKE 'plugin_catalog%'")
+    try:  # cache files belong to the web user; its refresh route clears them
+        post(super_s, '/admin/plugins', '/admin/plugins/catalog/refresh')
+    except Exception:
+        pass
     for cache in glob.glob(os.path.join(ROOT, 'storage', 'cache', 'catalog-*.json')):
-        os.remove(cache)
+        try:
+            os.remove(cache)
+        except OSError:
+            note('could not remove ' + cache)
     # Restore the regime marker if a failed run short-circuited the backfill.
     migrate()
 

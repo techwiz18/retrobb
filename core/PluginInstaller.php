@@ -38,6 +38,13 @@ class PluginInstaller
         return $bytes;
     }
 
+    /** Whether a plugin folder (or dangling link) of this name is already in plugins/. */
+    public static function exists(string $name): bool
+    {
+        $target = self::pluginsDir() . '/' . $name;
+        return file_exists($target) || is_link($target);
+    }
+
     private static function pluginsDir(): string
     {
         return dirname(__DIR__) . '/plugins';
@@ -100,13 +107,18 @@ class PluginInstaller
     }
 
     /** Stage, then move into plugins/. Refuses an existing folder. The new
-     *  plugin gets no state row, so it reads as disabled.
+     *  plugin gets no state row, so it reads as disabled. A non-empty
+     *  $expectName (the catalog entry id) must equal the zip's folder name.
      *  @return array{ok:bool,error:string,name:string} */
-    public static function install(string $zipPath): array
+    public static function install(string $zipPath, string $expectName = ''): array
     {
         $st = self::stageZip($zipPath);
         if (!$st['ok']) {
             return ['ok' => false, 'error' => $st['error'], 'name' => ''];
+        }
+        if ($expectName !== '' && $st['name'] !== $expectName) {
+            self::discard($st['work']);
+            return ['ok' => false, 'name' => $st['name'], 'error' => 'The downloaded plugin\'s identity "' . $st['name'] . '" does not match the catalog entry id "' . $expectName . '", so nothing was installed.'];
         }
         $target = self::pluginsDir() . '/' . $st['name'];
         if (file_exists($target) || is_link($target)) {

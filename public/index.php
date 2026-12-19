@@ -173,6 +173,7 @@ $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)$#', [\RetroBB\Controllers\Admin\Plugi
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)/uninstall$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginUninstall']);
 $r->post('#^/admin/plugins/catalog$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'add']);
 $r->post('#^/admin/plugins/catalog/remove$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'remove']);
+$r->post('#^/admin/plugins/catalog/install$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'install']);
 $r->post('#^/admin/plugins/catalog/refresh$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'refresh']);
 $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class, 'test']);
 $r->post('#^/admin/import/run$#', [\RetroBB\Controllers\ImportController::class, 'run']);

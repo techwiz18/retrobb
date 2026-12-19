@@ -517,6 +517,7 @@ EXPECTED = {
         ('post', '/admin/plugins/catalog'): 'add',
         ('post', '/admin/plugins/catalog/remove'): 'remove',
         ('post', '/admin/plugins/catalog/refresh'): 'refresh',
+        ('post', '/admin/plugins/catalog/install'): 'install',
     },
     'Admin\\ThemeAdminController': {
         ('get', '/admin/theme'): 'themePage',

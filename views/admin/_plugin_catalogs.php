@@ -1,5 +1,5 @@
 <?php
-/** @var array{unavailable:string,catalogs:array} $catalogs Catalog overview (core/PluginCatalog.php). */
+/** @var array{unavailable:string,catalogs:array} $catalogs Catalog overview (core/PluginCatalog.php). @var bool $zipAvailable */
 $stateLabel = ['available' => 'Available', 'installed' => 'Installed', 'update' => 'Update available'];
 ?>
 <h2 class="subtitle">Catalogs</h2>
@@ -14,7 +14,8 @@ $stateLabel = ['available' => 'Available', 'installed' => 'Installed', 'update' 
 <?php foreach ($c['entries'] as $en): ?>
 <div class="recent-row" data-catalog-entry="<?= e($en['id']) ?>" style="flex-wrap:wrap"><span><b><?= e($en['name']) ?></b> <span class="muted"><?= e($en['id']) ?> <?= e($en['version']) ?></span><br>
 <small class="muted"><?= e($en['description']) ?> · by <?= e($en['author']) ?> · from <?= e($c['url']) ?></small></span>
-<span class="catalog-state"><?= e($stateLabel[$en['state']]) ?><?php if ($en['installed_version'] !== ''): ?> <small class="muted">(installed <?= e($en['installed_version']) ?>)</small><?php endif; ?></span></div>
+<span class="catalog-state"><?= e($stateLabel[$en['state']]) ?><?php if ($en['installed_version'] !== ''): ?> <small class="muted">(installed <?= e($en['installed_version']) ?>)</small><?php endif; ?>
+<?php if ($en['state'] === 'available'): ?><?php if ($zipAvailable && $catalogs['unavailable'] === ''): ?><form method="post" action="<?= e(url('/admin/plugins/catalog/install')) ?>" style="display:inline" onsubmit="return confirm('Install <?= e($en['id']) ?> from this catalog? It is downloaded, checked against the catalog digest and left disabled.')"><?= \RetroBB\Core\Csrf::field() ?><input type="hidden" name="url" value="<?= e($c['url']) ?>"><input type="hidden" name="id" value="<?= e($en['id']) ?>"> <button class="smallbtn">Install</button></form><?php elseif (!$zipAvailable): ?><br><small class="status-warn">Install is unavailable: this host has no zip extension.</small><?php endif; ?><?php endif; ?></span></div>
 <?php endforeach; ?>
 <?php endforeach; ?>
 <?php if (!$catalogs['catalogs']): ?><div class="empty">No catalogs configured.</div><?php endif; ?>
