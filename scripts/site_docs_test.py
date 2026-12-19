@@ -11,12 +11,14 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import site_docs  # noqa: E402
+from site_common import append_text, read_text, write_text  # noqa: E402
 
 
 class Page:
@@ -31,12 +33,12 @@ def md(text, **kw):
 class RenderTest(unittest.TestCase):
     def test_headings_get_ids_and_duplicates_are_made_unique(self):
         html = md('# One\n\n## Added\n\n## Added\n')
-        self.assertIn('<h1 id="one">One</h1>', html)
+        self.assertRegex(html, r'<h1[^>]*\bid="one"[^>]*>One</h1>')
         self.assertIn('id="added"', html)
         self.assertIn('id="added-2"', html)
 
     def test_level_offset_demotes_headings(self):
-        self.assertIn('<h2 id="x">X</h2>', md('# X', level_offset=1))
+        self.assertRegex(md('# X', level_offset=1), r'<h2[^>]*\bid="x"[^>]*>X</h2>')
 
     def test_inline_emphasis_code_and_escaping(self):
         html = md('A **bold** and *it* and `a<b` & <script>x</script>\n')
@@ -63,8 +65,8 @@ class RenderTest(unittest.TestCase):
 
     def test_table(self):
         html = md('| A | B |\n| --- | --- |\n| `x` | y |\n')
-        self.assertIn('<th>A</th>', html)
-        self.assertIn('<td><code>x</code></td>', html)
+        self.assertRegex(html, r'<th[^>]*>A</th>')
+        self.assertRegex(html, r'<td[^>]*><code>x</code></td>')
 
     def test_fenced_code_is_escaped_not_interpreted(self):
         html = md('```bash\necho "<hi>" **no**\n```\n')
@@ -83,9 +85,9 @@ class RenderTest(unittest.TestCase):
             seen.append(href)
             return None if href == 'gone.md' else href.replace('.md', '.html')
         html = md('[a](a.md) [g](gone.md) [x](https://example.com/p)', resolve=resolve)
-        self.assertIn('<a href="a.html">a</a>', html)
+        self.assertRegex(html, r'<a href="a\.html">a</a>')
         self.assertNotIn('gone', html.replace('>g<', ''))
-        self.assertIn('<span class="deadlink">g</span>', html)
+        self.assertRegex(html, r'<span class="deadlink">g</span>')
         self.assertIn('href="https://example.com/p"', html)
 
     def test_unsafe_link_schemes_are_never_emitted(self):
@@ -120,10 +122,8 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual([p.nav for p in pages.values() if p.nav], ['Docs'])
 
     def test_a_new_unlisted_doc_is_never_published(self):
-        with open(os.path.join(self.tmp, 'docs', 'ops', 'brand-new.md'), 'w') as f:
-            f.write('# Brand new secret\n\nSECRETWORDS\n')
-        with open(os.path.join(self.tmp, 'docs', 'brand-new-top.md'), 'w') as f:
-            f.write('# Top\n\nSECRETWORDS\n')
+        write_text(os.path.join(self.tmp, 'docs', 'ops', 'brand-new.md'), '# Brand new secret\n\nSECRETWORDS\n')
+        write_text(os.path.join(self.tmp, 'docs', 'brand-new-top.md'), '# Top\n\nSECRETWORDS\n')
         for p in self.pages().values():
             self.assertNotIn('SECRETWORDS', p.body)
             self.assertNotIn('brand-new', p.url)
@@ -143,10 +143,11 @@ class GenerateTest(unittest.TestCase):
 
     def test_internal_doc_links_between_allowlisted_docs_are_rewritten(self):
         pages = self.pages()
-        self.assertIn('href="design-decisions.html#adr-0008"', pages['docs/privacy.html'].body)
-        self.assertIn('href="security.html', pages['docs/security.html'].body + 'href="security.html')
+        adr = re.search(r'\]\(adr/(\d{4})-', read_text(os.path.join(self.tmp, 'docs', 'privacy.md')))
+        self.assertIsNotNone(adr, 'docs/privacy.md no longer links an ADR; pick another linking doc')
+        self.assertIn('href="design-decisions.html#adr-%s"' % adr.group(1), pages['docs/privacy.html'].body)
         for p in pages.values():
-            self.assertNotRegex(p.body, r'href="[^"#]*\.md[#"]')
+            self.assertNotRegex(p.body, r'href="(?!https?:)[^"#]*\.md[#"]')
 
     def test_link_to_an_excluded_doc_degrades_to_plain_text(self):
         body = self.pages()['docs/reverse-proxy.html'].body
@@ -154,8 +155,7 @@ class GenerateTest(unittest.TestCase):
         self.assertIn('class="deadlink"', body)
 
     def test_link_to_a_non_doc_repo_file_goes_to_github(self):
-        with open(os.path.join(self.tmp, 'docs', 'privacy.md'), 'a') as f:
-            f.write('\nSee [conf](retrobb-vhost.conf).\n')
+        append_text(os.path.join(self.tmp, 'docs', 'privacy.md'), '\nSee [conf](retrobb-vhost.conf).\n')
         body = self.pages()['docs/privacy.html'].body
         self.assertIn('href="https://github.com/techwiz18/retrobb/blob/main/docs/retrobb-vhost.conf"', body)
 
@@ -167,13 +167,86 @@ class GenerateTest(unittest.TestCase):
     def test_changelog_and_adrs_render(self):
         pages = self.pages()
         self.assertIn('Unreleased', pages['docs/changelog.html'].body)
-        for n in range(1, 9):
-            self.assertIn('id="adr-000%d"' % n, pages['docs/design-decisions.html'].body)
+        numbers = [site_docs.ADR_PATTERN.match(p).group(1) for p in site_docs._adr_files(self.tmp)]
+        self.assertTrue(numbers)
+        for n in numbers:
+            self.assertIn('id="adr-%s"' % n, pages['docs/design-decisions.html'].body)
 
     def test_plugin_hooks_page_links_out_instead_of_duplicating(self):
         body = self.pages()['docs/plugin-hooks.html'].body
         self.assertIn('https://github.com/techwiz18/retrobb', body)
         self.assertLess(len(body), 3000)
+
+    # --- security audit summary: never the audit itself ---
+
+    def test_security_page_is_a_summary_without_finding_detail(self):
+        body = self.pages()['docs/security.html'].body
+        audit = read_text(os.path.join(self.tmp, 'docs', 'security', 'audit-1.0.md'))
+        self.assertLess(len(body), len(audit) // 10)
+        # Finding identifiers (open or fixed), commit SHAs, source refs and exploit vocabulary.
+        self.assertNotRegex(body, r'\b(?:R-\d+|NEW-\d+|[HML]\d)\b')
+        self.assertNotRegex(body, r'\b[0-9a-f]{7,40}\b')
+        self.assertNotRegex(body, r'\w+\.php\b|::|\.md:\d')
+        # Every open finding's title and key phrases stay out of the page.
+        for m in re.finditer(r'^\| (R-\d+) \|[^|]*\| \*\*Open\*\* \| ([^|]+)\|', audit, re.M):
+            self.assertNotIn(m.group(1), body)
+            for phrase in re.findall(r'`([^`]+)`', m.group(2)):
+                self.assertNotIn(phrase, body, m.group(1))
+        for phrase in ('DSN', 'port-scan', 'oracle', 'recovery-code', 'stored XSS', 'onerror'):
+            self.assertNotIn(phrase, body)
+
+    def test_security_page_has_counts_and_links_to_the_full_audit(self):
+        body = self.pages()['docs/security.html'].body
+        audit = read_text(os.path.join(self.tmp, 'docs', 'security', 'audit-1.0.md'))
+        counts = site_docs.audit_counts(audit)
+        self.assertTrue(counts)
+        for sev in ('High', 'Medium', 'Low'):
+            self.assertIn('<td>%s</td>' % sev, body)
+        self.assertIn('href="https://github.com/techwiz18/retrobb/blob/main/docs/security/audit-1.0.md"', body)
+        self.assertEqual(sum(counts.values()), len(re.findall(r'^\| (?:H|M|L|NEW-|R-)\d+ \|', audit, re.M)))
+
+    # --- link resolver ---
+
+    def resolver(self, source='docs/privacy.md'):
+        return site_docs._resolver(self.tmp, source, site_docs._link_map(self.tmp))
+
+    def test_resolver_rejects_absolute_paths_schemes_and_network_paths(self):
+        resolve = self.resolver()
+        for href in ('/etc/passwd', '//evil.example/x', 'data:text/html,hi', 'javascript:alert(1)',
+                     '\\\\evil\\share', '/docs/privacy.md'):
+            self.assertIsNone(resolve(href), href)
+
+    def test_rendered_unsafe_links_become_plain_text(self):
+        html = site_docs.render_markdown('[a](/etc/passwd) [b](//evil.example) [c](data:text/html,x)',
+                                         resolve=self.resolver())
+        self.assertNotIn('<a ', html)
+        self.assertEqual(html.count('class="deadlink"'), 3)
+
+    def test_resolver_rejects_traversal_out_of_the_repo(self):
+        self.assertIsNone(self.resolver()('../../etc/passwd'))
+
+    def test_placeholder_braces_in_titles_are_neutralised(self):
+        write_text(os.path.join(self.tmp, 'docs', 'adr', '9999-brace-title.md'),
+                   '# Brace {{version}} title\n\nBody.\n')
+        for p in self.pages().values():
+            self.assertNotIn('{{', p.body.replace('{{root}}', ''), p.url)
+        self.assertIn('Brace', self.pages()['docs/design-decisions.html'].body)
+
+    # --- docs index ---
+
+    def test_index_lists_a_docs_row_that_has_no_group(self):
+        extra = ('docs/extra.html', 'docs/extra.md', 'Extra page')
+        with mock.patch.object(site_docs, 'DOCS', site_docs.DOCS + [extra]):
+            html = site_docs._index_page({url for url, _, _ in site_docs.DOCS}
+                                         | {site_docs.ADR_URL, site_docs.PLUGIN_URL})
+        self.assertIn('docs/extra.html', html)
+        self.assertIn('Extra page', html)
+        self.assertIn('Other', html)
+
+    def test_index_lists_every_built_docs_page_once(self):
+        html = self.pages()['docs/index.html'].body
+        for url, _, _ in site_docs.DOCS:
+            self.assertEqual(html.count('href="{{root}}%s"' % url), 1, url)
 
     def test_doc_pages_pass_the_build_filler(self):
         for p in self.pages().values():
