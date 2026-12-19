@@ -190,4 +190,78 @@ final class PluginCatalog
         }
         return ['unavailable' => $reason, 'catalogs' => $catalogs];
     }
+
+    /**
+     * Download an entry's zip and verify its SHA-256 against the entry. The
+     * reusable download-and-verify step (install #215, update #216). The
+     * verified bytes are written to a temp file the caller must unlink.
+     * Nothing is left on disk on any failure.
+     * @param array<string,string> $entry a parsed catalog entry (zip_url, sha256)
+     * @return array{ok:bool,error:string,path:string}
+     */
+    public static function downloadVerified(array $entry): array
+    {
+        $fail = static fn(string $m): array => ['ok' => false, 'error' => $m, 'path' => ''];
+        $r = Http::get($entry['zip_url'], PluginInstaller::MAX_ZIP_BYTES, 20);
+        if (!$r['ok']) {
+            return $fail('The plugin zip could not be downloaded. ' . $r['error']);
+        }
+        if (!hash_equals(strtolower($entry['sha256']), hash('sha256', $r['body']))) {
+            return $fail('The downloaded zip\'s SHA-256 does not match the catalog entry, so it was discarded.');
+        }
+        $path = tempnam(sys_get_temp_dir(), 'rbbplug');
+        if ($path === false || @file_put_contents($path, $r['body']) === false) {
+            return $fail('Could not write the downloaded zip to a temporary file.');
+        }
+        return ['ok' => true, 'error' => '', 'path' => $path];
+    }
+
+    /**
+     * Resolve one entry of a configured catalog.
+     * @return array{error:string,entry:array<string,string>}
+     */
+    public static function findEntry(string $catalogUrl, string $id): array
+    {
+        if (!in_array($catalogUrl, self::urls(), true)) {
+            return ['error' => 'That is not a configured catalog.', 'entry' => []];
+        }
+        $res = self::fetchCatalog($catalogUrl);
+        if ($res['error'] !== '') {
+            return ['error' => 'The catalog could not be read. ' . $res['error'], 'entry' => []];
+        }
+        foreach ($res['entries'] as $e) {
+            if ($e['id'] === $id) {
+                return ['error' => '', 'entry' => $e];
+            }
+        }
+        return ['error' => 'Plugin "' . mb_substr($id, 0, 60) . '" is not listed in that catalog.', 'entry' => []];
+    }
+
+    /**
+     * Install a catalog entry: download, verify digest, stage, check identity,
+     * move into plugins/ disabled. Never enables or loads anything (#28).
+     * @return array{ok:bool,error:string,name:string}
+     */
+    public static function install(string $catalogUrl, string $id): array
+    {
+        $found = self::findEntry($catalogUrl, $id);
+        if ($found['error'] !== '') {
+            return ['ok' => false, 'error' => $found['error'], 'name' => ''];
+        }
+        if (!PluginInstaller::zipAvailable()) {
+            return ['ok' => false, 'error' => 'This host has no zip extension, so zip install is unavailable.', 'name' => ''];
+        }
+        if (PluginInstaller::exists($id)) {
+            return ['ok' => false, 'error' => 'A plugin folder named "' . $id . '" already exists, so nothing was installed.', 'name' => $id];
+        }
+        $dl = self::downloadVerified($found['entry']);
+        if (!$dl['ok']) {
+            return ['ok' => false, 'error' => $dl['error'], 'name' => ''];
+        }
+        try {
+            return PluginInstaller::install($dl['path'], $id);
+        } finally {
+            @unlink($dl['path']);
+        }
+    }
 }

@@ -57,6 +57,26 @@ class PluginCatalogsAdminController
         redirect('/admin/plugins');
     }
 
+    /** Install one catalog entry, disabled (issue #215). The entry is looked up
+     *  server-side in the named catalog; the posted form carries only its id. */
+    public function install(): void
+    {
+        Guard::requireSuper();
+        Guard::csrf('/admin/plugins');
+        $actor = (int) Auth::user()['id'];
+        $url = trim((string) ($_POST['url'] ?? ''));
+        $id = trim((string) ($_POST['id'] ?? ''));
+        $r = PluginCatalog::install($url, $id);
+        if (!$r['ok']) {
+            Modlog::log($actor, 'plugin_install_refused', 'plugin', 0, mb_substr('catalog ' . $url . ' / ' . $id . ': ' . $r['error'], 0, 500));
+            $_SESSION['flash_error'] = 'Plugin not installed. ' . $r['error'];
+            redirect('/admin/plugins');
+        }
+        Modlog::log($actor, 'plugin_install', 'plugin', 0, $r['name'] . ' (source: catalog ' . $url . ')');
+        $_SESSION['flash_ok'] = 'Plugin "' . $r['name'] . '" installed. It is disabled until you enable it.';
+        redirect('/admin/plugins');
+    }
+
     /** Drop the short cache so the next page view fetches every catalog again. */
     public function refresh(): void
     {
