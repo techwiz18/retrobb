@@ -133,6 +133,49 @@ class PluginInstaller
         return ['ok' => true, 'error' => '', 'name' => $st['name']];
     }
 
+    /** Replace an installed plugin's folder with a staged zip (issue #216).
+     *  The zip is staged and validated first; then the old folder is renamed
+     *  aside, the new one moved in and the old deleted only after that
+     *  succeeds. On any failure the old folder is put back. Only files move:
+     *  the state row, settings and migration records are never touched, and
+     *  nothing is enabled, loaded or migrated (#28). `plugin_update_fail_swap`
+     *  in config.php forces the swap to fail (used by plugincheck).
+     *  @return array{ok:bool,error:string,name:string} */
+    public static function replace(string $zipPath, string $expectName): array
+    {
+        $st = self::stageZip($zipPath);
+        if (!$st['ok']) {
+            return ['ok' => false, 'error' => $st['error'], 'name' => ''];
+        }
+        $fail = static function (string $m) use ($st): array {
+            self::discard($st['work']);
+            return ['ok' => false, 'error' => $m, 'name' => $st['name']];
+        };
+        if ($st['name'] !== $expectName) {
+            return $fail('The downloaded plugin\'s identity "' . $st['name'] . '" does not match the catalog entry id "' . $expectName . '", so nothing was changed.');
+        }
+        $target = self::pluginsDir() . '/' . $expectName;
+        if (!is_dir($target) || is_link($target)) {
+            return $fail('Plugin "' . $expectName . '" is not installed as a folder, so nothing was changed.');
+        }
+        // Dot-prefixed, so the plugin scan (glob '/*') never lists the aside copy.
+        $aside = self::pluginsDir() . '/.old-' . $expectName . '-' . bin2hex(random_bytes(4));
+        if (!@rename($target, $aside)) {
+            return $fail('Could not move the old version aside (is plugins/ writable?). The old version was left in place.');
+        }
+        $moved = !config_value('plugin_update_fail_swap', false) && @rename($st['dir'], $target);
+        if (!$moved) {
+            if (!@rename($aside, $target)) {
+                error_log('RetroBB plugin update: could not restore ' . $aside . ' to ' . $target);
+                return $fail('Could not move the new version into place, and restoring the old one failed: it is saved at ' . basename($aside) . ' in plugins/.');
+            }
+            return $fail('Could not move the new version into place. The old version was restored.');
+        }
+        self::removeTree($aside);
+        self::discard($st['work']);
+        return ['ok' => true, 'error' => '', 'name' => $expectName];
+    }
+
     /** Layout and per-entry checks before anything touches the disk.
      *  @return array{0:string,1:string} [top folder, error] */
     private static function inspectEntries(\ZipArchive $zip): array

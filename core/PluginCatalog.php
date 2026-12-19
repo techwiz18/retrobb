@@ -264,4 +264,42 @@ final class PluginCatalog
             @unlink($dl['path']);
         }
     }
+
+    /**
+     * Update an installed plugin from a catalog entry: only when the entry's
+     * version is greater, then download, verify, stage, validate and swap.
+     * Never enables, loads or migrates anything (#28).
+     * @return array{ok:bool,error:string,name:string,old:string,new:string}
+     */
+    public static function update(string $catalogUrl, string $id): array
+    {
+        $fail = static fn(string $m, string $old = '', string $new = ''): array
+            => ['ok' => false, 'error' => $m, 'name' => $id, 'old' => $old, 'new' => $new];
+        $found = self::findEntry($catalogUrl, $id);
+        if ($found['error'] !== '') {
+            return $fail($found['error']);
+        }
+        $entry = $found['entry'];
+        if (!PluginInstaller::zipAvailable()) {
+            return $fail('This host has no zip extension, so zip update is unavailable.');
+        }
+        $dir = dirname(__DIR__) . '/plugins/' . $id;
+        if (!PluginInstaller::exists($id) || !is_dir($dir) || is_link($dir)) {
+            return $fail('Plugin "' . $id . '" is not installed, so there is nothing to update.');
+        }
+        $have = Plugins::inspect($dir)['version'];
+        if (!version_compare(ltrim($entry['version'], 'v'), ltrim($have, 'v'), '>')) {
+            return $fail('The catalog version ' . $entry['version'] . ' is not newer than the installed version ' . $have . '.', $have, $entry['version']);
+        }
+        $dl = self::downloadVerified($entry);
+        if (!$dl['ok']) {
+            return $fail($dl['error'], $have, $entry['version']);
+        }
+        try {
+            $r = PluginInstaller::replace($dl['path'], $id);
+        } finally {
+            @unlink($dl['path']);
+        }
+        return ['ok' => $r['ok'], 'error' => $r['error'], 'name' => $id, 'old' => $have, 'new' => $entry['version']];
+    }
 }

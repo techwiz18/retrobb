@@ -77,6 +77,27 @@ class PluginCatalogsAdminController
         redirect('/admin/plugins');
     }
 
+    /** Update one installed plugin from its catalog entry (issue #216). Files
+     *  only: enabled state, settings and migration records are untouched and
+     *  nothing is enabled, loaded or migrated here. */
+    public function update(): void
+    {
+        Guard::requireSuper();
+        Guard::csrf('/admin/plugins');
+        $actor = (int) Auth::user()['id'];
+        $url = trim((string) ($_POST['url'] ?? ''));
+        $id = trim((string) ($_POST['id'] ?? ''));
+        $r = PluginCatalog::update($url, $id);
+        if (!$r['ok']) {
+            Modlog::log($actor, 'plugin_update_refused', 'plugin', 0, mb_substr('catalog ' . $url . ' / ' . $id . ': ' . $r['error'], 0, 500));
+            $_SESSION['flash_error'] = 'Plugin not updated. ' . $r['error'];
+            redirect('/admin/plugins');
+        }
+        Modlog::log($actor, 'plugin_update', 'plugin', 0, $r['name'] . ' ' . $r['old'] . ' -> ' . $r['new'] . ' (source: catalog ' . $url . ')');
+        $_SESSION['flash_ok'] = 'Plugin "' . $r['name'] . '" updated from ' . $r['old'] . ' to ' . $r['new'] . '. Its enabled state and settings are unchanged; run Database updates if the new version has migrations.';
+        redirect('/admin/plugins');
+    }
+
     /** Drop the short cache so the next page view fetches every catalog again. */
     public function refresh(): void
     {
