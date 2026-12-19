@@ -6,12 +6,17 @@ on:
   push:
     branches: [main]
     paths:
-      - 'site/**'
-      - 'docs/**'
+      - 'site/**'                         # pages, layout, assets
+      - 'docs/**'                         # published docs and ADRs
+      - 'README.md'                       # the install page is cut from it
       - 'CHANGELOG.md'
-      - 'core/helpers.php'
+      - 'core/helpers.php'                # RETROBB_VERSION
+      - 'public/assets/style-retro.css'   # skin tokens copied into the site CSS
       - 'scripts/build-site.py'
+      - 'scripts/site_docs.py'
+      - 'scripts/site_common.py'
       - 'scripts/sitecheck.py'
+      - 'scripts/sitecheck.sh'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

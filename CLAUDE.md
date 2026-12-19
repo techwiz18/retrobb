@@ -16,8 +16,9 @@ branch discipline. Obey it before acting. Judgement calls live in
   `sh scripts/lint.sh` (runs ruff and `hygienecheck` itself, via Docker when
   the host has no ruff), `docker build -t retrobb-php -f
   docker/Dockerfile.cli-mysql .`, `sh scripts/mysql-up.sh`,
-  `sh scripts/testenv.sh`, `python3 scripts/runtests.py`. The suite must leave
-  `git status` clean.
+  `sh scripts/testenv.sh`, `python3 scripts/runtests.py`, then the separate
+  website step `sh scripts/sitecheck.sh`. The suite must leave `git status`
+  clean.
 - **The browser board** (`retrobb` :8080, mailpit :8025) needs that image and
   MySQL first, then `sh scripts/serve.sh` — not needed for tests.
 - **Work queue:** `gh issue list --state open` — the v1.0 milestone is the
