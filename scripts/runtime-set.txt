@@ -3,6 +3,8 @@
 # (the generated `live` branch) and scripts/branchcheck.py. One path per line:
 #   include <path>   shipped
 #   exclude <path>   removed from inside an included directory
+# site/ (the project website, spec #218) is deliberately not listed: it ships
+# to GitHub Pages, never in the zip or on `live`.
 include public
 include core
 include controllers

@@ -24,6 +24,10 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   residual risk) and `docs/security/route-matrix.md` (every route; a new route
   adds a row, a new POST adds an `authzcheck` probe). What the board keeps and
   erases about members: `docs/privacy.md`.
+- **Project website:** `site/` (static pages, see `site/README.md`) is built and
+  checked by `sh scripts/sitecheck.sh` (python3 only, no board, not in
+  `gate.sh`); CI runs it as its own step. Run it after touching `site/`, the
+  published docs or `core/helpers.php`'s version.
 - **AdminCP layout guard:** `scripts/admincheck.py` enforces one module per
   area and the exact route-to-action map. It checks controller source for
   `Settings::forPage` usage and recognized `theme_overrides` upsert patterns;
