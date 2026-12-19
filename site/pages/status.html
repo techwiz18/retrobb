@@ -1,0 +1,24 @@
+title: Honest status
+nav: Honest status
+order: 70
+---
+<h1 class="maintitle">Honest status</h1>
+<div class="cat-row">Where RetroBB is</div>
+<div class="panel">
+<p>RetroBB is a young project. Version {{version}} is a 1.0 release candidate: the v1.0 feature set is built and security-audited, and is being tried on a real board before the 1.0.0 tag. The <a href="https://github.com/techwiz18/retrobb/milestone/1">v1.0 readiness checklist</a> tracks what is left.</p>
+</div>
+<div class="cat-row">How it is made</div>
+<div class="panel">
+<p>RetroBB is human-directed and human-reviewed: the design calls, the scope and every merge decision are the maintainer's. Most of the code, docs and test coverage were pair-programmed with AI assistants through <a href="https://opencode.ai">OpenCode</a>, with other models used for audit and review passes.</p>
+<p>That makes it a young project, so treat it like one: review what changes before you trust it, keep backups, and report what breaks.</p>
+</div>
+<div class="cat-row">Known gaps</div>
+<div class="panel">
+<ul>
+<li><strong>Open audit findings:</strong> the low-severity items R-5 to R-12 in the 1.0 security audit are still open, as is <code>HTTP_REFERER</code> handling (<a href="https://github.com/techwiz18/retrobb/issues/160">#160</a>).</li>
+<li><strong>Importers</strong> handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten sub-forums deeper than the board allows and skip polls, attachments, PMs, bans, avatars and permissions. Retries are safe: re-running a stopped or finished import skips what it already created.</li>
+<li><strong>Avatars</strong> need the GD extension to resize; without it, uploads that exceed the size caps are rejected, not scaled.</li>
+<li><strong>Back up first.</strong> Upgrades are drop-in, but dump the database and copy <code>config.php</code> anyway.</li>
+</ul>
+<p>Problems? See <a href="{{root}}help.html">Get help</a>.</p>
+</div>
