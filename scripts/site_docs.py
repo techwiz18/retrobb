@@ -435,5 +435,5 @@ def generate(root, Page):
     pages.append(Page(ADR_URL, 'Design decisions', _wrap('Design decisions', intro + '\n'.join(sections))))
     pages.append(Page(PLUGIN_URL, 'Plugins and hooks', _plugin_page()))
     urls = {p.url for p in pages}
-    pages.append(Page(INDEX_URL, 'Documentation', _index_page(urls | {INDEX_URL}), nav='Docs', order=40))
+    pages.append(Page(INDEX_URL, 'Documentation', _index_page(urls | {INDEX_URL}), nav='Docs', order=60))
     return pages

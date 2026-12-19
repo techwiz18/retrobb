@@ -11,9 +11,10 @@ release zip or the `live` branch.
 - Check: `sh scripts/sitecheck.sh` (build, then internal links, version equals
   `RETROBB_VERSION`, no external resource loads, then its own tests). CI runs it
   as a separate step; it is not part of `gate.sh`.
+- Mobile: `python3 scripts/sitemobile.py` (after a build) opens every page at 760px in each skin and fails on sideways scroll; it skips when Playwright/chromium is missing and is not part of `sitecheck.sh` or the gate.
 - Add a page: drop `site/pages/<slug>.html` (nested folders give nested URLs).
   Header lines `title:` (required), `nav:` (label; omit to hide from the nav),
-  `order:` (nav position), then a line `---`, then the body HTML. Use
+  `order:` (nav position, unique across the site: sitecheck fails on ties), then a line `---`, then the body HTML. Use
   `{{root}}` for links between pages (`<a href="{{root}}download.html">`) and
   `{{version}}` for the version. Pages need no edit to any shared file.
 - Skins: Classic, Midnight, Silver, each Light, Dark or Auto, picked in the nav

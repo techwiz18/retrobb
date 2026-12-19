@@ -200,6 +200,62 @@ class SiteTest(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    # --- home page, nav order, reachability, mobile (ticket #230) ---
+
+    HOME_SECTIONS = ('features.html', 'gallery.html', 'download.html', 'install.html',
+                     'docs/index.html', 'help.html', 'status.html', 'roadmap.html',
+                     'docs/changelog.html', 'docs/design-decisions.html')
+
+    def test_home_links_every_section_and_the_live_board(self):
+        home = self.html('index.html')
+        for target in self.HOME_SECTIONS:
+            self.assertIn('href="' + target + '"', home, target)
+        self.assertIn('https://techwiz.dad/forum/', home)
+        self.assertIn('class="cat-row"', home)
+        self.assertIn('class="statstrip"', home)
+
+    def test_home_channel_label_is_not_hardcoded(self):
+        src = open(os.path.join(ROOT, 'site', 'pages', 'index.html'), encoding='utf-8').read()
+        self.assertNotIn('release candidate', src.lower())
+        self.assertIn('{{channel}}', src)
+
+    def test_nav_orders_are_unique_in_the_real_site(self):
+        result = run('sitecheck.py', '--dir', self.out)
+        self.assertNotIn('nav order', result.stdout)
+
+    def test_duplicate_nav_order_fails(self):
+        site = os.path.join(self.tmp, 'site')
+        shutil.copytree(os.path.join(ROOT, 'site'), site)
+        path = os.path.join(site, 'pages', 'download.html')
+        text = open(path, encoding='utf-8').read()
+        open(path, 'w', encoding='utf-8').write(re.sub(r'(?m)^order:.*$', 'order: 20', text, count=1))
+        result = run('sitecheck.py', '--dir', self.out, '--site', site)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('duplicate nav order 20', result.stdout)
+
+    def test_page_not_reachable_from_home_fails(self):
+        open(self.page('orphan.html'), 'w', encoding='utf-8').write(self.html('help.html'))
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('orphan.html: not reachable from the home page', result.stdout)
+
+    def test_page_linked_from_nowhere_else_fails(self):
+        # Strip every anchor to help.html from every page: it must be reported unreachable.
+        for dirpath, _, names in os.walk(self.out):
+            for n in names:
+                if n.endswith('.html'):
+                    path = os.path.join(dirpath, n)
+                    t = open(path, encoding='utf-8').read()
+                    open(path, 'w', encoding='utf-8').write(
+                        re.sub(r'<a [^>]*href="(?:\.\./)*help\.html"[^>]*>.*?</a>', '', t, flags=re.S))
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('help.html: not reachable from the home page', result.stdout)
+
+    def test_stylesheet_has_a_760px_mobile_pass(self):
+        css = open(os.path.join(self.out, 'assets', 'site.css'), encoding='utf-8').read()
+        self.assertRegex(css, r'@media \(max-width:\s*760px\)')
+
 
 if __name__ == '__main__':
     unittest.main()

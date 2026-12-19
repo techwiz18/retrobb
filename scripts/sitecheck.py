@@ -11,10 +11,15 @@
   - the docs section obeys its allowlist: no page under docs/ except the
     generated ones, and no page sourced from an excluded or unlisted doc.
 
+  - nav orders are unique (two pages sharing one is an unstable nav), read
+    from the page sources (--site, default site/);
+  - every page is reachable from the home page by following links.
+
 Run it through `sh scripts/sitecheck.sh`, which builds first. Not part of the
 board gate (scripts/gate.sh, runtests.py): it needs no board.
 """
 import argparse
+import importlib.util
 import os
 import re
 import sys
@@ -132,10 +137,44 @@ def docs_problems(base, scans):
     return problems
 
 
+def nav_order_problems(site):
+    """Nav orders must be unique: ties make the nav order depend on sort stability."""
+    spec = importlib.util.spec_from_file_location('build_site', os.path.join(ROOT, 'scripts', 'build-site.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    seen, problems = {}, []
+    for p in mod.load_pages(site):
+        if p.nav:
+            seen.setdefault(p.order, []).append(p.nav)
+    for order, labels in sorted(seen.items()):
+        if len(labels) > 1:
+            problems.append(f'duplicate nav order {order}: {", ".join(sorted(labels))}')
+    return problems
+
+
+def reachability_problems(base, scans):
+    """Every built page must be reachable from index.html through internal links."""
+    home = os.path.join(base, 'index.html')
+    seen, todo = {home}, [home]
+    while todo:
+        f = todo.pop()
+        for ref in scans[f].links:
+            if EXTERNAL.match(ref):
+                continue
+            t = target_file(base, f, ref)
+            if t in scans and t not in seen:
+                seen.add(t)
+                todo.append(t)
+    return [f'{os.path.relpath(f, base)}: not reachable from the home page'
+            for f in sorted(scans) if f not in seen]
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--site', default=os.path.join(ROOT, 'site'))
     ap.add_argument('--dir', default=os.path.join(ROOT, 'dist', 'site'))
-    base = os.path.abspath(ap.parse_args().dir)
+    args = ap.parse_args()
+    base = os.path.abspath(args.dir)
     problems = []
     want = expected_version()
     if not want:
@@ -202,6 +241,9 @@ def main():
                     problems.append(f'{rel(f)}: broken url() "{ref}"')
 
     problems += docs_problems(base, scans)
+    problems += nav_order_problems(args.site)
+    if os.path.join(base, 'index.html') in scans:
+        problems += reachability_problems(base, scans)
     if problems:
         print('sitecheck: FAIL')
         for p in problems:
