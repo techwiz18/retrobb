@@ -13,6 +13,9 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from site_common import board_version  # noqa: E402
 
 
 class HelpPagesTest(unittest.TestCase):
@@ -43,13 +46,16 @@ class HelpPagesTest(unittest.TestCase):
     def test_honest_status_uses_the_readme_wording(self):
         text = self.text('status.html')
         for claim in ('young project', 'pair-programmed with AI',
-                      'human-directed and human-reviewed', 'release candidate',
-                      'Back up first'):
+                      'human-directed and human-reviewed', 'Back up first'):
             self.assertIn(claim, text)
+        self.assertIn(board_version(), text)
+        self.assertEqual('-rc' in board_version(), 'release candidate' in text)
+        self.assertNotIn('real board', text)       # an unverifiable claim, not README-backed
+        self.assertNotRegex(text, r'R-\d')         # no audit finding identifiers
 
     def test_roadmap_lists_the_readme_milestones(self):
         text = self.text('roadmap.html')
-        for item in ('v0.4', 'v0.5', 'v0.6', '1.0.0-rc.2', '1.0.0', 'After 1.0'):
+        for item in ('v0.4', 'v0.5', 'v0.6', board_version(), '1.0.0', 'After 1.0'):
             self.assertIn(item, text)
 
     def test_nav_links_to_the_three_pages(self):

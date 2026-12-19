@@ -32,7 +32,7 @@ DOCS = [
     ('docs/reverse-proxy.html', 'docs/reverse-proxy.md', 'Running behind a reverse proxy'),
     ('docs/mfa.html', 'docs/ops/mfa.md', 'Multi-factor authentication'),
     ('docs/privacy.html', 'docs/privacy.md', 'Privacy: what the board keeps'),
-    ('docs/security.html', 'docs/security/audit-1.0.md', 'Security audit'),
+    ('docs/security.html', 'docs/security/audit-1.0.md', 'Security audit summary'),
     ('docs/changelog.html', 'CHANGELOG.md', 'Changelog'),
 ]
 DESCRIPTIONS = {
@@ -42,11 +42,12 @@ DESCRIPTIONS = {
     'docs/reverse-proxy.html': 'The proxy trust model and a worked nginx setup.',
     'docs/mfa.html': 'Authenticator apps, passkeys, recovery codes and admin resets.',
     'docs/privacy.html': 'What is kept about members, and what erasure and export do.',
-    'docs/security.html': 'The 1.0 audit: method, findings and residual risk.',
+    'docs/security.html': 'The 1.0 audit in brief: method, outcome and residual risk.',
     'docs/design-decisions.html': 'Why the board behaves the way it does (the ADRs).',
     'docs/changelog.html': 'Every release, newest first.',
     'docs/plugin-hooks.html': 'Where the plugin API and hooks are documented.',
 }
+SECURITY_URL = 'docs/security.html'
 ADR_URL = 'docs/design-decisions.html'
 ADR_PATTERN = re.compile(r'^docs/adr/(\d{4})-[a-z0-9-]+\.md$')
 PLUGIN_URL = 'docs/plugin-hooks.html'
@@ -352,6 +353,8 @@ def _resolver(root, source, link_map):
         path = parts.path
         if not path:
             return '#' + parts.fragment if parts.fragment else None
+        if os.path.isabs(path) or path.startswith(('/', '\\')):
+            return None          # never resolve outside the repo, nor probe the host filesystem
         target = os.path.normpath(os.path.join(os.path.dirname(source), path)).replace(os.sep, '/')
         if target.startswith('..') or is_excluded(target) or is_excluded(target + '/'):
             return None
@@ -368,10 +371,15 @@ def _resolver(root, source, link_map):
     return resolve
 
 
+def _esc(text):
+    """HTML-escape a title, and keep `{{` away from build-site's placeholder filler."""
+    return html.escape(text).replace('{{', '&#123;&#123;')
+
+
 def _wrap(title, inner, source=None):
     attr = ' data-source="%s"' % html.escape(source) if source else ''
     return ('<h1 class="maintitle">%s</h1>\n<div class="doc panel"%s>\n%s\n</div>\n'
-            % (html.escape(title), attr, inner))
+            % (_esc(title), attr, inner))
 
 
 def _plugin_page():
@@ -400,15 +408,80 @@ def _index_page(urls):
         ('Members and security', ['docs/mfa.html', 'docs/privacy.html', 'docs/security.html']),
         ('About the project', [ADR_URL, 'docs/changelog.html', PLUGIN_URL]),
     ]
+    grouped = {url for _, members in groups for url in members}
+    # A DOCS row nobody grouped must still be listed, never silently dropped.
+    leftover = [url for url, _, _ in DOCS if url not in grouped]
+    if leftover:
+        groups.append(('Other', leftover))
     out = ['<h1 class="maintitle">Documentation</h1>']
     for heading, members in groups:
         out.append('<div class="cat-row">%s</div>\n<div class="panel"><ul>' % heading)
         for url in members:
             if url in urls:
                 out.append('<li><a href="{{root}}%s">%s</a> &ndash; %s</li>'
-                           % (url, html.escape(names[url]), html.escape(DESCRIPTIONS[url])))
+                           % (url, _esc(names[url]), _esc(DESCRIPTIONS.get(url, ''))))
         out.append('</ul></div>')
     return '\n'.join(out) + '\n'
+
+
+AUDIT_URL = BLOB + 'docs/security/audit-1.0.md'
+AUDIT_ROW = re.compile(r'^\|\s*(?:H|M|L|NEW-|R-)\d+\s*\|\s*(High|Medium|Low)[^|]*\|\s*\**(\w+)\**\s*\|', re.M)
+
+
+def audit_counts(audit):
+    """{(severity, status): n} from the audit's findings tables. Only counts leave
+    the audit: no identifiers, titles or details."""
+    counts = {}
+    for sev, status in AUDIT_ROW.findall(audit):
+        counts[(sev, status)] = counts.get((sev, status), 0) + 1
+    return counts
+
+
+def _security_page(audit):
+    """A summary of the audit, deliberately not the audit: finding-level detail
+    (exploit descriptions, open items, code references) stays on GitHub."""
+    counts = audit_counts(audit)
+    if not counts:
+        raise SystemExit('site_docs: no findings table rows found in the security audit')
+    sevs, statuses = ('High', 'Medium', 'Low'), ('Fixed', 'Accepted', 'Open', 'Informational')
+    head = ''.join('<th>%s</th>' % st for st in statuses)
+    rows = ''.join('<tr><td>%s</td>%s</tr>' % (sv, ''.join(
+        '<td>%d</td>' % counts.get((sv, st), 0) for st in statuses)) for sv in sevs)
+    serious_open = sum(n for (sv, st), n in counts.items() if sv in ('High', 'Medium') and st != 'Fixed')
+    outcome = ('No Critical issue was found, and every High and Medium finding was fixed.' if not serious_open else
+               'No Critical issue was found. %d High or Medium finding(s) are not yet fixed; see the '
+               'full audit.' % serious_open)
+    inner = (
+        '<p>Before 1.0, RetroBB was reviewed end to end for security by reviewers working from '
+        'a fresh context, and the review was repeated after the 1.0 feature work landed. This '
+        'page is a summary; the full audit, with the finding-by-finding record, is published '
+        'in the repository: <a href="%(url)s">the full 1.0 security audit on GitHub</a>.</p>\n'
+        '<h2 id="method">Scope and method</h2>\n'
+        '<p>The review covered the application code and every route, sign-in and sessions, '
+        'authorisation, output encoding, input handling, CSRF protection, host and proxy trust, '
+        'secrets, abuse controls, response headers, the installer and upgrade path, and the '
+        'shipped example plugin. It was done by reading the code, and an independent reviewer '
+        'then retested the fixes. '
+        'Out of scope: your server and PHP setup, third-party plugins, load testing, and a '
+        'paid penetration test.</p>\n'
+        '<h2 id="outcome">Outcome</h2>\n'
+        '<p>%(outcome)s Findings by severity and status:</p>\n'
+        '<table><thead><tr><th>Severity</th>%(head)s</tr></thead><tbody>%(rows)s</tbody></table>\n'
+        '<p>Findings marked Accepted are recorded in the audit with the reason they were '
+        'accepted. Any that remain Open are Low severity and are tracked in the repository.</p>\n'
+        '<h2 id="residual-risk">Residual risk</h2>\n'
+        '<ul>\n'
+        '<li>Plugins run with the full privileges of the board. Install only plugins you trust.</li>\n'
+        '<li>The board trusts its database and its host. Securing the server, file permissions '
+        'and backups is the operator\'s job.</li>\n'
+        '<li>Some defence-in-depth choices are deliberate, and documented, trade-offs rather '
+        'than gaps.</li>\n'
+        '</ul>\n'
+        '<p>Related pages: '
+        '<a href="privacy.html">Privacy</a> and <a href="reverse-proxy.html">Running behind a '
+        'reverse proxy</a>.</p>\n'
+        % {'url': AUDIT_URL, 'outcome': outcome, 'head': head, 'rows': rows})
+    return inner
 
 
 def generate(root, Page):
@@ -416,6 +489,10 @@ def generate(root, Page):
     pages = []
     for url, src, title in DOCS:
         text = _read(root, src)
+        if url == SECURITY_URL:
+            body = _security_page(text)
+            pages.append(Page(url, title, _wrap(title, body, src)))
+            continue
         text = _install_section(text) if src == 'README.md' else _strip_h1(text)
         body = render_markdown(text, resolve=_resolver(root, src, link_map))
         pages.append(Page(url, title, _wrap(title, body, src)))
@@ -429,7 +506,7 @@ def generate(root, Page):
         body = render_markdown(_strip_h1(text), resolve=_resolver(root, path, link_map),
                                level_offset=2, ids=ids)
         sections.append('<section data-source="%s">\n<h2 id="adr-%s">%s. %s</h2>\n%s\n</section>'
-                        % (path, num, num, html.escape(title), body))
+                        % (path, num, num, _esc(title), body))
     intro = ('<p>Short records of the decisions that shape how RetroBB behaves, with the '
              'alternative each one rejected.</p>\n')
     pages.append(Page(ADR_URL, 'Design decisions', _wrap('Design decisions', intro + '\n'.join(sections))))

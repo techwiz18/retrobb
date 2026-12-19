@@ -23,7 +23,7 @@ release zip or the `live` branch.
   cookies and no inline scripts.
 - Shared chrome: `site/layout.html`. Styles: `site/assets/site.css` (the Classic
   tokens are prepended from `public/assets/style-retro.css` at build time).
-- Docs pages come from the allowlist in `scripts/site_docs.py` (`DOCS`, ADRs, README install section); a doc is published only when listed there, and `EXCLUDED` paths never are. To publish a new doc, add a `DOCS` row and its `DESCRIPTIONS` entry.
+- Docs pages come from the allowlist in `scripts/site_docs.py` (`DOCS`, ADRs, README install section); a doc is published only when listed there, and `EXCLUDED` paths never are. To publish a new doc, add a `DOCS` row and its `DESCRIPTIONS` entry. The docs index groups rows in `_index_page`; a row with no group still appears, under "Other". The Security page is a summary built from the audit's findings counts, never the audit text: finding-level detail stays on GitHub. Shared helpers (the `RETROBB_VERSION` reader) live in `scripts/site_common.py`; `build-site.py --root <dir>` builds from a copy of the tree, which the tests use so they never write into the repo.
 - Pages generated from other sources (docs, changelog): add a function to
   `GENERATORS` in `scripts/build-site.py` returning `Page` objects.
 
