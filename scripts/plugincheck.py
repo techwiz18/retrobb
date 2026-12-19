@@ -8,6 +8,9 @@ Run against the disposable board: RETROBB_TEST_BASE / RETROBB_TEST_DB.
 """
 import http.cookiejar
 import glob
+import http.server
+import json
+import threading
 import os
 import re
 import shutil
@@ -140,6 +143,7 @@ badmigr = 'zz28-badmigr-%d' % PID
 navp = 'zz28-nav-%d' % PID
 fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, noid, late, migr, badmigr,
             navp]
+catalog_fixtures = []
 probe_table = 'zz28_probe_%d' % PID
 bad_table = 'zz28_bad_%d' % PID
 stage_marker = 'zz28-mark-stage-%d' % PID
@@ -352,8 +356,209 @@ try:
           sql("SELECT COUNT(*) FROM settings WHERE `key` LIKE '%s.%%'" % migr) == '0')
     check('uninstall removes migration records',
           sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % migr) == '0')
+    # === plugin catalogs (issue #214) ======================================
+    # A local fixture server stands in for a catalog host; no real network.
+    # The test board's config lets catalogs use plain http to a private
+    # address (catalog_allow_http_private) so the fixtures can be reached.
+    hits = []
+    served = {}
+
+    class Fixture(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            status, body, headers = served.get(self.path, (404, b'nope', {}))
+            self.send_response(status)
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    fsrv = http.server.ThreadingHTTPServer(('0.0.0.0', 0), Fixture)
+    threading.Thread(target=fsrv.serve_forever, daemon=True).start()
+    gateway = sh('docker', 'network', 'inspect', 'retrobb-net', '-f',
+                 '{{range .IPAM.Config}}{{.Gateway}}{{end}}').stdout.strip() or '172.17.0.1'
+    fbase = 'http://%s:%d' % (gateway, fsrv.server_address[1])
+    cat_inst = 'zz214-inst-%d' % PID
+    cat_upd = 'zz214-upd-%d' % PID
+    cat_down = 'zz214-down-%d' % PID
+    cat_new = 'zz214-new-%d' % PID
+    cat_other = 'zz214-other-%d' % PID
+    sha = 'a' * 64
+
+    def entry(pid_, version, **over):
+        e = {'id': pid_, 'name': 'Name ' + pid_, 'version': version, 'description': 'desc ' + pid_,
+             'author': 'auth', 'zip_url': fbase + '/z/' + pid_ + '.zip', 'sha256': sha}
+        e.update(over)
+        return e
+
+    def doc(entries, fmt=1):
+        return json.dumps({'format': fmt, 'plugins': entries}).encode()
+
+    def inst_manifest(pid_, version):
+        return ('{"id":"%s","name":"%s","version":"%s","description":"probe","author":"test"}'
+                % (pid_, pid_, version))
+
+    ok_headers = {'Content-Type': 'application/json'}
+    cat_entries = [
+        entry(cat_new, '1.0.0', rating=5, extra={'x': 1}),
+        entry(cat_inst, '1.0.0'),
+        entry(cat_upd, '1.10.0'),
+        entry(cat_down, '0.9.0'),
+        {k: v for k, v in entry('zz214-nosha-%d' % PID, '1.0.0').items() if k != 'sha256'},
+        entry('zz214-badsha-%d' % PID, '1.0.0', sha256='xyz'),
+        entry('zz214-ftp-%d' % PID, '1.0.0', zip_url='ftp://example.org/p.zip'),
+        entry('zz214/slash', '1.0.0'),
+    ]
+    served['/good.json'] = (200, doc(cat_entries), ok_headers)
+    served['/other.json'] = (200, doc([entry(cat_other, '3.0.0')]), ok_headers)
+    served['/bad.json'] = (200, b'not json {', ok_headers)
+    served['/err.json'] = (500, b'boom', ok_headers)
+    served['/future.json'] = (200, doc([entry('zz214-f', '1')], fmt=99), ok_headers)
+    served['/huge.json'] = (200, b'{"format":1,"plugins":[],"pad":"' + b'x' * 700000 + b'"}', ok_headers)
+    served['/many.json'] = (200, doc([entry('zz214-m%d' % i, '1') for i in range(600)]), ok_headers)
+    served['/redir-bad.json'] = (302, b'', {'Location': 'http://example.org/c.json'})
+    served['/redir-ok.json'] = (302, b'', {'Location': fbase + '/other.json'})
+
+    write_plugin(cat_inst, inst_manifest(cat_inst, '1.0.0'), footer('zz214-m1'))
+    write_plugin(cat_upd, inst_manifest(cat_upd, '1.9.0'), footer('zz214-m2'))
+    write_plugin(cat_down, inst_manifest(cat_down, '1.0.0'), footer('zz214-m3'))
+    catalog_fixtures.extend([cat_inst, cat_upd, cat_down])
+
+    def stored_catalogs():
+        return setting('plugin_catalogs')
+
+    def modlog_count(action):
+        return int(sql("SELECT COUNT(*) FROM modlog WHERE action='%s'" % action))
+
+    def entry_block(page, pid_):
+        pos = page.find('data-catalog-entry="%s"' % pid_)
+        return page[pos:pos + 1500] if pos >= 0 else ''
+
+    def add_catalog(url):
+        return post(super_s, '/admin/plugins', '/admin/plugins/catalog', {'url': url})[0]
+
+    sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+    sql("DELETE FROM modlog WHERE action LIKE 'plugin_catalog%'")
+
+    page, code = get(super_s, '/admin/plugins')
+    check('a board with no catalog renders the plugins page', code == 200 and 'No catalogs' in page, code)
+    check('a board with no catalog makes no outbound call', hits == [], hits)
+
+    # Registry contract: default empty, owned by the plugins page.
+    check('catalog setting is not seeded with a source', setting('plugin_catalogs') == '')
+
+    # HTTPS only (http is accepted to private fixture addresses only, via the
+    # test config flag; a public http host is refused like any other scheme).
+    for bad in ('http://example.org/c.json', 'ftp://example.org/c.json', 'https://', 'example.org/c.json',
+                'javascript:alert(1)', 'https://exa mple.org/c.json'):
+        body = add_catalog(bad)
+        check('catalog URL %r is rejected' % bad,
+              stored_catalogs() == '' and 'flash-error' in body, stored_catalogs())
+    check('rejected URLs never wrote a mod-log row', modlog_count('plugin_catalog_add') == 0)
+    check('rejected URLs never contacted anything', hits == [], hits)
+
+    body = add_catalog(fbase + '/good.json')
+    check('a valid catalog URL is stored', stored_catalogs() == fbase + '/good.json', stored_catalogs())
+    check('adding a catalog is mod-logged', modlog_count('plugin_catalog_add') == 1)
+    add_catalog(fbase + '/good.json')
+    check('adding the same catalog twice stores it once', stored_catalogs() == fbase + '/good.json')
+
+    page, code = get(super_s, '/admin/plugins')
+    check('the page lists the catalog and its entries', code == 200 and fbase + '/good.json' in page)
+    new_b = entry_block(page, cat_new)
+    check('an uninstalled entry shows display metadata and its catalog',
+          'Name ' + cat_new in new_b and 'desc ' + cat_new in new_b and '1.0.0' in new_b
+          and 'auth' in new_b and fbase + '/good.json' in new_b, new_b[:300])
+    check('an uninstalled entry is available', 'Available' in new_b, new_b[:300])
+    check('an entry at the installed version is installed with its version',
+          'Installed' in entry_block(page, cat_inst) and '1.0.0' in entry_block(page, cat_inst),
+          entry_block(page, cat_inst)[:300])
+    upd_b = entry_block(page, cat_upd)
+    check('a newer catalog version reads as update available (1.10.0 > 1.9.0)',
+          'Update available' in upd_b and '1.9.0' in upd_b and '1.10.0' in upd_b, upd_b[:300])
+    down_b = entry_block(page, cat_down)
+    check('an older catalog version is not an update',
+          'Installed' in down_b and 'Update available' not in down_b, down_b[:300])
+    check('entries missing a field are skipped and reported',
+          entry_block(page, 'zz214-nosha-%d' % PID) == '' and 'zz214-nosha-%d' % PID in page
+          and 'skipped' in page.lower())
+    check('entries with a bad digest, scheme or id are skipped',
+          all(entry_block(page, i) == '' for i in ('zz214-badsha-%d' % PID, 'zz214-ftp-%d' % PID, 'zz214/slash')))
+    check('listing never changed any plugin state',
+          row_state(cat_new) == '0\t-1' and not os.path.isdir(os.path.join(PLUGINS, cat_new)))
+
+    # A short cache avoids refetching on every view; refresh bypasses it.
+    n = len(hits)
+    get(super_s, '/admin/plugins')
+    check('a second view is served from the short cache', len(hits) == n, (n, len(hits)))
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/refresh')
+    check('refresh fetches again', len(hits) > n, (n, len(hits)))
+
+    # Each failure is contained to its own catalog; the page still renders.
+    second = fbase + '/other.json'
+    dead = 'http://%s:1/never.json' % gateway
+    broken_urls = ['/bad.json', '/err.json', '/future.json', '/huge.json', '/many.json', '/redir-bad.json']
+    for u in [second, dead] + [fbase + b for b in broken_urls]:
+        add_catalog(u)
+    page, code = get(super_s, '/admin/plugins')
+    check('broken catalogs leave the page rendering', code == 200, code)
+    check('a second catalog contributes its entries and URL',
+          'Name ' + cat_other in entry_block(page, cat_other) and second in entry_block(page, cat_other))
+    check('good entries still list beside broken catalogs', 'Available' in entry_block(page, cat_new))
+
+    def catalog_block(page, url):
+        pos = page.find('data-catalog-url="%s"' % url)
+        return page[pos:pos + 700] if pos >= 0 else ''
+
+    for u, why in ((fbase + '/bad.json', 'not valid JSON'), (fbase + '/err.json', 'HTTP 500'),
+                   (fbase + '/future.json', 'format'), (fbase + '/huge.json', 'too large'),
+                   (fbase + '/many.json', 'too many'), (fbase + '/redir-bad.json', 'HTTPS'),
+                   (dead, 'could not be reached')):
+        cb = catalog_block(page, u)
+        check('catalog %s shows its own error (%s)' % (u.replace(fbase, ''), why),
+              'catalog-error' in cb and why.lower() in cb.lower(), cb[:400])
+    check('a healthy catalog shows no error', 'catalog-error' not in catalog_block(page, fbase + '/good.json').split('data-catalog-url')[0])
+
+    # Redirects that stay acceptable are followed.
+    for u in [second, dead] + [fbase + b for b in broken_urls]:
+        post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': u})
+    add_catalog(fbase + '/redir-ok.json')
+    page, _ = get(super_s, '/admin/plugins')
+    check('an acceptable redirect is followed', cat_other in page)
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/redir-ok.json'})
+
+    # Remove.
+    before = modlog_count('plugin_catalog_remove')
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/good.json'})
+    check('removing a catalog drops it from the setting', stored_catalogs() == '', stored_catalogs())
+    check('removing a catalog is mod-logged', modlog_count('plugin_catalog_remove') == before + 1)
+    n = len(hits)
+    page, _ = get(super_s, '/admin/plugins')
+    check('a removed catalog is no longer listed or contacted',
+          'data-catalog-entry' not in page and len(hits) == n)
+
+    # A host without outbound HTTP gets an explanation, not a fetch.
+    add_catalog(fbase + '/good.json')
+    cfg_text = open(CFG).read()
+    try:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text.replace("return [", "return [\n    'outbound_http_disabled' => true,", 1))
+        n = len(hits)
+        page, code = get(super_s, '/admin/plugins')
+        check('a host without outbound HTTP explains the missing feature',
+              code == 200 and 'outbound http' in page.lower() and 'not available' in page.lower(), code)
+        post(super_s, '/admin/plugins', '/admin/plugins/catalog/refresh')
+        check('no fetch is attempted without outbound HTTP', len(hits) == n, (n, len(hits)))
+    finally:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text)
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/good.json'})
 finally:
-    for name in fixtures + ['zz28-baduninstall-%d' % PID]:
+    for name in fixtures + catalog_fixtures + ['zz28-baduninstall-%d' % PID]:
         sql("DELETE FROM plugins WHERE name='%s'" % name)
         sql("DELETE FROM settings WHERE `key` LIKE '%s.%%'" % name)
         sql("DELETE FROM plugin_migrations WHERE `plugin`='%s'" % name)
@@ -363,6 +568,10 @@ finally:
     sql('DROP TABLE IF EXISTS `%s`' % probe_table)
     sql('DROP TABLE IF EXISTS `%s`' % bad_table)
     sql("DELETE FROM settings WHERE `key`='homepage_url'")
+    sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+    sql("DELETE FROM modlog WHERE action LIKE 'plugin_catalog%'")
+    for cache in glob.glob(os.path.join(ROOT, 'storage', 'cache', 'catalog-*.json')):
+        os.remove(cache)
     # Restore the regime marker if a failed run short-circuited the backfill.
     migrate()
 

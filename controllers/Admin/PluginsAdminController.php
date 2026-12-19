@@ -15,7 +15,7 @@ class PluginsAdminController
     public function pluginsPage(): void
     {
         Guard::requireSuper();
-        View::render('admin/plugins', ['plugins' => $this->pluginList(), 'pageTitle' => 'Plugins — AdminCP']);
+        View::render('admin/plugins', ['plugins' => $this->pluginList(), 'catalogs' => \RetroBB\Core\PluginCatalog::overview(), 'pageTitle' => 'Plugins — AdminCP']);
     }
 
     /** @return array{name:string,version:string,description:string,author:string,valid:bool,legacy:bool,reason:string,enabled:int}[] */
