@@ -623,6 +623,55 @@ try:
             f.write(cfg_text)
     post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/good.json'})
 
+    # The test-only flag is what lets the fixture work; with it UNSET (a real
+    # board) private and loopback http addresses must be refused everywhere.
+    cfg_text = open(CFG).read()
+    nflag = cfg_text.count("'catalog_allow_http_private' => true,")
+    check('the test config carries the private-http flag this block removes', nflag == 1, nflag)
+    unset_cfg = cfg_text.replace("'catalog_allow_http_private' => true,", '')
+    n = len(hits)
+    try:
+        with open(CFG, 'w') as f:
+            f.write(unset_cfg)
+        for bad in (fbase + '/good.json', 'http://localhost/c.json', 'http://127.0.0.1/c.json',
+                    'http://[::1]/c.json', 'http://169.254.169.254/latest/meta-data'):
+            body = add_catalog(bad)
+            check('flag unset: catalog URL %r is refused' % bad,
+                  stored_catalogs() == '' and 'flash-error' in body, stored_catalogs())
+        check('flag unset: nothing was contacted', len(hits) == n, (n, len(hits)))
+        # A redirect hop is checked with the same rule (Http::get calls
+        # allowedUrl on every hop), so an https origin redirecting to a private
+        # http address is refused: assert the rule on those targets directly.
+        snippet = ("require 'core/Bootstrap.php'; \\RetroBB\\Core\\Bootstrap::cli(getcwd());"
+                   "foreach (['http://localhost/x','http://127.0.0.1:8080/x','http://10.0.0.5/x',"
+                   "'http://169.254.169.254/x','https://example.org/x'] as $u) "
+                   "echo (\\RetroBB\\Core\\Http::allowedUrl($u) ? '1' : '0');")
+        tmp_cfg = os.path.join(ROOT, 'storage', 'zz68-unset-%d.php' % PID)
+        with open(tmp_cfg, 'w') as f:
+            f.write(unset_cfg)
+        try:
+            r = sh('docker', 'run', '--rm', '-v', ROOT + ':/app', '-v', tmp_cfg + ':/app/config.php',
+                   '-w', '/app', '--network', 'retrobb-net', 'retrobb-php', 'php', '-r', snippet)
+        finally:
+            os.unlink(tmp_cfg)
+        check('flag unset: private/loopback/metadata http hops are refused, https allowed',
+              r.stdout.strip() == '00001', (r.stdout + r.stderr)[-300:])
+    finally:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text)
+
+    # The 10-catalog cap refuses the 11th and says why in the mod log.
+    sql("DELETE FROM modlog WHERE action='plugin_catalog_refused'")
+    for i in range(10):
+        add_catalog(fbase + '/cap%d.json' % i)
+    check('ten catalogs are accepted', len(re.split(r'\\n|\n', stored_catalogs())) == 10, stored_catalogs())
+    body = add_catalog(fbase + '/cap-extra.json')
+    check('an eleventh catalog is refused', 'cap-extra' not in stored_catalogs() and 'flash-error' in body)
+    check('a catalog refused for the cap is mod-logged with the reason',
+          sql("SELECT COUNT(*) FROM modlog WHERE action='plugin_catalog_refused' "
+              "AND detail LIKE '%limit%' AND detail LIKE '%cap-extra%'") == '1')
+    sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+
     # --- install from a catalog with a digest check (issue #215) -------------
     import hashlib
 
@@ -903,6 +952,10 @@ try:
                 'old version was restored', mk_en, conf="'plugin_update_fail_swap' => true,")
     upd_refused('update not newer', u_en, serve_update(u_en, '1.0.0', uzip(u_en, '1.0.0', v2_en)),
                 'not newer', mk_en, downloads=0)
+    # The catalog may claim a newer version than the zip actually ships.
+    upd_refused('update where the zip ships an older version than the catalog claims', u_en,
+                serve_update(u_en, '2.0.0', uzip(u_en, '1.0.0', v2_en)),
+                'ships version 1.0.0', mk_en, downloads=1)
     none_url = serve_update(u_none, '2.0.0', uzip(u_none, '2.0.0', v2_en))
     body, _ = updpost(super_s, none_url, u_none)
     check('update of a plugin that is not installed is refused and creates nothing',

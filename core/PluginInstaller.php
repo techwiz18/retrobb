@@ -28,14 +28,7 @@ class PluginInstaller
     /** Largest upload accepted: the board cap, clamped by what PHP allows. */
     public static function uploadLimit(): int
     {
-        $bytes = self::MAX_ZIP_BYTES;
-        foreach ([ini_get('upload_max_filesize'), ini_get('post_max_size')] as $h) {
-            $cap = is_string($h) ? php_shorthand_bytes($h) : 0;
-            if ($cap > 0) {
-                $bytes = min($bytes, $cap);
-            }
-        }
-        return $bytes;
+        return php_upload_clamp(self::MAX_ZIP_BYTES);
     }
 
     /** Whether a plugin folder (or dangling link) of this name is already in plugins/. */
@@ -126,6 +119,7 @@ class PluginInstaller
             return ['ok' => false, 'error' => 'A plugin folder named "' . $st['name'] . '" already exists, so nothing was installed.', 'name' => $st['name']];
         }
         if (!@rename($st['dir'], $target)) {
+            self::logLast('install move into ' . $target);
             self::discard($st['work']);
             return ['ok' => false, 'error' => 'Could not move the plugin into plugins/ (is it writable?).', 'name' => $st['name']];
         }
@@ -140,8 +134,10 @@ class PluginInstaller
      *  the state row, settings and migration records are never touched, and
      *  nothing is enabled, loaded or migrated (#28). `plugin_update_fail_swap`
      *  in config.php forces the swap to fail (used by plugincheck).
+     *  A non-empty $installedVersion also refuses a zip whose own manifest
+     *  version is not greater (a catalog can claim more than the zip ships).
      *  @return array{ok:bool,error:string,name:string} */
-    public static function replace(string $zipPath, string $expectName): array
+    public static function replace(string $zipPath, string $expectName, string $installedVersion = ''): array
     {
         $st = self::stageZip($zipPath);
         if (!$st['ok']) {
@@ -158,13 +154,21 @@ class PluginInstaller
         if (!is_dir($target) || is_link($target)) {
             return $fail('Plugin "' . $expectName . '" is not installed as a folder, so nothing was changed.');
         }
+        if ($installedVersion !== '') {
+            $shipped = Plugins::inspect($st['dir'])['version'];
+            if (!PluginCatalog::isNewer($shipped, $installedVersion)) {
+                return $fail('The downloaded zip ships version ' . $shipped . ', which is not newer than the installed version ' . $installedVersion . ', so nothing was changed.');
+            }
+        }
         // Dot-prefixed, so the plugin scan (glob '/*') never lists the aside copy.
         $aside = self::pluginsDir() . '/.old-' . $expectName . '-' . bin2hex(random_bytes(4));
         if (!@rename($target, $aside)) {
+            self::logLast('update: move aside ' . $target);
             return $fail('Could not move the old version aside (is plugins/ writable?). The old version was left in place.');
         }
         $moved = !config_value('plugin_update_fail_swap', false) && @rename($st['dir'], $target);
         if (!$moved) {
+            self::logLast('update: move new version into ' . $target);
             if (!@rename($aside, $target)) {
                 error_log('RetroBB plugin update: could not restore ' . $aside . ' to ' . $target);
                 return $fail('Could not move the new version into place, and restoring the old one failed: it is saved at ' . basename($aside) . ' in plugins/.');
@@ -174,6 +178,13 @@ class PluginInstaller
         self::removeTree($aside);
         self::discard($st['work']);
         return ['ok' => true, 'error' => '', 'name' => $expectName];
+    }
+
+    /** Log why the last @-suppressed filesystem call failed. */
+    private static function logLast(string $what): void
+    {
+        $e = error_get_last();
+        error_log('RetroBB plugin installer: ' . $what . ' failed: ' . ($e['message'] ?? 'unknown cause'));
     }
 
     /** Layout and per-entry checks before anything touches the disk.

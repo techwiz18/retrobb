@@ -13,14 +13,18 @@ namespace RetroBB\Core;
  *
  * Config (config.php, both default off):
  *   outbound_http_disabled      true = the host never makes outbound calls
- *   catalog_allow_http_private  true = also accept http:// to localhost or a
- *                               private/loopback IP literal. For the test
- *                               board's local fixture server; never set on a
- *                               real board.
+ *   catalog_allow_http_private  TEST-ONLY and security-weakening: also accept
+ *                               http:// to localhost or a private/loopback IP
+ *                               literal (an SSRF door to the host's own
+ *                               network). Exists for the test board's local
+ *                               fixture server; never set on a real board.
+ *                               plugincheck proves it is refused when unset.
  */
 final class Http
 {
     private const MAX_REDIRECTS = 3;
+    /** Internal marker from the transports: no response at all (not shown to users). */
+    private const UNREACHED = 'could not be reached';
 
     /** Whether a URL may be fetched: https, a host, no credentials, no spaces. */
     public static function allowedUrl(string $url): bool
@@ -125,10 +129,10 @@ final class Http
         if (self::streamUsable()) {
             $r = self::viaStream($url, $maxBytes, $timeout, $deadline);
         }
-        if ($r['status'] === 0 && $r['error'] === 'could not be reached' && function_exists('curl_init')) {
+        if ($r['status'] === 0 && $r['error'] === self::UNREACHED && function_exists('curl_init')) {
             $r = self::viaCurl($url, $maxBytes, $timeout);
         }
-        if ($r['error'] === 'could not be reached') {
+        if ($r['error'] === self::UNREACHED) {
             error_log('RetroBB outbound fetch failed: ' . $url);
             $r['error'] = 'The server could not be reached.';
         }
@@ -145,7 +149,9 @@ final class Http
         ]);
         $fp = @fopen($url, 'rb', false, $ctx);
         if ($fp === false) {
-            return ['status' => 0, 'body' => '', 'location' => '', 'error' => 'could not be reached'];
+            $last = error_get_last();
+            error_log('RetroBB outbound fetch (stream) failed: ' . ($last['message'] ?? 'unknown cause') . ' for ' . $url);
+            return ['status' => 0, 'body' => '', 'location' => '', 'error' => self::UNREACHED];
         }
         stream_set_timeout($fp, $timeout);
         $status = 0;
@@ -206,6 +212,7 @@ final class Http
         ]);
         curl_exec($ch);
         $errno = curl_errno($ch);
+        $cause = curl_error($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         if ($tooBig) {
@@ -215,7 +222,8 @@ final class Http
             return ['status' => $status, 'body' => '', 'location' => '', 'error' => 'The server timed out.'];
         }
         if ($errno !== 0 || $status === 0) {
-            return ['status' => 0, 'body' => '', 'location' => '', 'error' => 'could not be reached'];
+            error_log('RetroBB outbound fetch (cURL) failed: errno ' . $errno . ($cause !== '' ? ' ' . $cause : '') . ' for ' . $url);
+            return ['status' => 0, 'body' => '', 'location' => '', 'error' => self::UNREACHED];
         }
         return ['status' => $status, 'body' => $body, 'location' => $location, 'error' => ''];
     }

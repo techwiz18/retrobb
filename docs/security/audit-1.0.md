@@ -435,6 +435,18 @@ The findings were re-fixed and re-verified, not waived.
   enables it; installs, updates and refusals are mod-logged. Fetches are
   time- and size-limited, and the board sends no member data to a catalog. The
   remaining risk is the operator enabling code they have not read.
+- **Catalog and zip fetches are not SSRF-filtered beyond the scheme (#68).**
+  An `https://` catalog or zip URL that names localhost, a private range or a
+  cloud metadata address is not blocked, and DNS rebinding (a public name that
+  later resolves to a private address) is not defended against. A super
+  administrator who adds such a catalog gets a blind status oracle (the page
+  shows "reachable", an HTTP status or a parse error, never the response body).
+  Accepted: catalogs are added only by a super administrator, none is
+  preconfigured, and the same person can already run plugin code. The
+  `catalog_allow_http_private` config key additionally permits plain `http://`
+  to loopback and private literals; it is test-only, weakens this control, and
+  must never be set on a real board (`plugincheck` proves it is refused when
+  unset).
 - **The board trusts its database.** A SQL write primitive is game over; the
   application's controls assume the database content is what earlier versions
   of the app wrote.
