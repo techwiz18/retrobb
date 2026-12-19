@@ -11,9 +11,6 @@ namespace RetroBB\Core;
  * entry missing a required field is skipped and reported. Catalogs are
  * contacted only when a super administrator opens or refreshes the plugins
  * page. No catalog is configured by default.
- *
- * Reusable by the install ticket (#215): urls(), allowedUrl(), fetchCatalog()
- * and Http::get() for the zip download.
  */
 final class PluginCatalog
 {
@@ -27,6 +24,12 @@ final class PluginCatalog
     public static function allowedUrl(string $url): bool
     {
         return Http::allowedUrl($url);
+    }
+
+    /** Whether catalog version $a is strictly greater than $b (a leading "v" is ignored). */
+    public static function isNewer(string $a, string $b): bool
+    {
+        return version_compare(ltrim($a, 'v'), ltrim($b, 'v'), '>');
     }
 
     /** @return list<string> the configured catalog URLs, in stored order */
@@ -183,7 +186,7 @@ final class PluginCatalog
                 $have = $installed[$e['id']] ?? null;
                 $e['installed_version'] = $have ?? '';
                 $e['state'] = $have === null ? 'available'
-                    : (version_compare(ltrim($e['version'], 'v'), ltrim($have, 'v'), '>') ? 'update' : 'installed');
+                    : (self::isNewer($e['version'], $have) ? 'update' : 'installed');
             }
             unset($e);
             $catalogs[] = ['url' => $url] + $res;
@@ -193,7 +196,6 @@ final class PluginCatalog
 
     /**
      * Download an entry's zip and verify its SHA-256 against the entry. The
-     * reusable download-and-verify step (install #215, update #216). The
      * verified bytes are written to a temp file the caller must unlink.
      * Nothing is left on disk on any failure.
      * @param array<string,string> $entry a parsed catalog entry (zip_url, sha256)
@@ -211,6 +213,9 @@ final class PluginCatalog
         }
         $path = tempnam(sys_get_temp_dir(), 'rbbplug');
         if ($path === false || @file_put_contents($path, $r['body']) === false) {
+            if ($path !== false) {
+                @unlink($path);
+            }
             return $fail('Could not write the downloaded zip to a temporary file.');
         }
         return ['ok' => true, 'error' => '', 'path' => $path];
@@ -288,7 +293,7 @@ final class PluginCatalog
             return $fail('Plugin "' . $id . '" is not installed, so there is nothing to update.');
         }
         $have = Plugins::inspect($dir)['version'];
-        if (!version_compare(ltrim($entry['version'], 'v'), ltrim($have, 'v'), '>')) {
+        if (!self::isNewer($entry['version'], $have)) {
             return $fail('The catalog version ' . $entry['version'] . ' is not newer than the installed version ' . $have . '.', $have, $entry['version']);
         }
         $dl = self::downloadVerified($entry);
@@ -296,7 +301,7 @@ final class PluginCatalog
             return $fail($dl['error'], $have, $entry['version']);
         }
         try {
-            $r = PluginInstaller::replace($dl['path'], $id);
+            $r = PluginInstaller::replace($dl['path'], $id, $have);
         } finally {
             @unlink($dl['path']);
         }

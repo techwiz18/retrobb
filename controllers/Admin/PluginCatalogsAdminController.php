@@ -32,6 +32,7 @@ class PluginCatalogsAdminController
         $stored = Settings::coerce('plugin_catalogs', implode("\n", $urls));
         if ($stored === null) {
             $_SESSION['flash_error'] = 'Catalog not added: at most ' . PluginCatalog::MAX_CATALOGS . ' catalogs are allowed.';
+            Modlog::log((int) Auth::user()['id'], 'plugin_catalog_refused', 'plugin_catalog', 0, 'refused (limit of ' . PluginCatalog::MAX_CATALOGS . ' catalogs reached): ' . mb_substr($url, 0, 200));
             redirect('/admin/plugins');
         }
         if (count($urls) !== count(PluginCatalog::urls())) {

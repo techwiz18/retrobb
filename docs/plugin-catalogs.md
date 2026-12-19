@@ -143,3 +143,9 @@ who controls both the zip and its digest. That is why catalogs are added by
 the board's operator and none is preconfigured. Plugin code runs with the
 site's full privileges once enabled; see the residual-risk list in
 [the 1.0 audit](security/audit-1.0.md).
+
+The board checks that a URL is `https://`, not where it points: an HTTPS
+catalog or zip address naming localhost, a private network or a cloud metadata
+host is not blocked, and DNS rebinding is not defended against. A super
+administrator could use that to probe addresses the server can reach (they see
+only a status or error, never the response body). Add only catalogs you trust.
