@@ -71,5 +71,6 @@ $importToken = (string) ($token ?? ($_SESSION['import_token'] ?? ''));
   <div class="recent-row"><span>Skipped</span><b><?= (int) ($tally['skipped'] ?? 0) ?></b></div>
 </div>
 <p class="muted">Imported members log in with their old <?= e(\RetroBB\Core\Import\Sources::name($source)) ?> passwords (upgraded silently on first login). Guest posts belong to the Guest account.</p>
+<p class="muted">Not imported: polls, attachments, PMs, bans, avatars, permissions. Forums nested deeper than the board allows are flattened.</p>
 <p><a class="btn" href="<?= e(url('/')) ?>">Visit the board</a></p>
 <?php endif; ?>
