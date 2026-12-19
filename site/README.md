@@ -1,7 +1,7 @@
 # Project website (`site/`)
 
-Static HTML + CSS for the RetroBB project site (spec #218). No JavaScript
-framework, no external requests, no cookies. Not part of the runtime set, the
+Static HTML + CSS for the RetroBB project site (spec #218). One tiny dependency-free script (`assets/skin.js`, the
+skin switcher), no external requests, no cookies. Not part of the runtime set, the
 release zip or the `live` branch.
 
 ## Working on it
@@ -16,11 +16,35 @@ release zip or the `live` branch.
   `order:` (nav position), then a line `---`, then the body HTML. Use
   `{{root}}` for links between pages (`<a href="{{root}}download.html">`) and
   `{{version}}` for the version. Pages need no edit to any shared file.
+- Skins: Classic, Midnight, Silver, each Light, Dark or Auto, picked in the nav
+  row by `assets/skin.js` and kept in `localStorage` only. Markup is always
+  Classic + Auto, so JS off falls back to that; sitecheck enforces it, plus no
+  cookies and no inline scripts.
 - Shared chrome: `site/layout.html`. Styles: `site/assets/site.css` (the Classic
   tokens are prepended from `public/assets/style-retro.css` at build time).
 - Docs pages come from the allowlist in `scripts/site_docs.py` (`DOCS`, ADRs, README install section); a doc is published only when listed there, and `EXCLUDED` paths never are. To publish a new doc, add a `DOCS` row and its `DESCRIPTIONS` entry.
 - Pages generated from other sources (docs, changelog): add a function to
   `GENERATORS` in `scripts/build-site.py` returning `Page` objects.
+
+## Regenerating the screenshots
+
+`site/assets/shots/` (Gallery page) comes from a throwaway test board, never
+the dev board or `retrobb_live`:
+
+```sh
+sh scripts/mysql-up.sh
+RETROBB_TEST_NS=60 sh scripts/testenv.sh      # use a free namespace; board on :81<ns>
+. storage/test.env
+# optional: add a few fake members for a fuller member list (example.com emails only)
+python3 scripts/capture-site-shots.py         # needs python3 playwright + chromium, Pillow
+sh scripts/testenv.sh --down
+```
+
+The script signs in as the seeded `admin`, sets the `retrobb_skin` and
+`retrobb_theme` cookies, writes `<skin>-<mode>-<page>.png` (pages: index,
+topic, members, admin; plus `mobile`, a 760px topic view) and palette-quantises
+each PNG (about 20 to 35 KB). It refuses a base that is not localhost or is
+:8080. Check each image for real names or addresses before committing.
 
 ## Maintainer steps (one-off, in GitHub)
 

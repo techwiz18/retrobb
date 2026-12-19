@@ -1,0 +1,40 @@
+title: Features
+nav: Features
+order: 20
+---
+<h1 class="maintitle">Features</h1>
+<p>What RetroBB {{version}} does today. This list follows the project README and CHANGELOG; the <a href="{{root}}gallery.html">gallery</a> shows it in all three skins.</p>
+
+<div class="cat-row">The retro stuff</div>
+<div class="panel"><ul>
+<li>The classic board index, forums, topics and posts layout you remember.</li>
+<li>Three built-in skins: <strong>Classic</strong>, <strong>Midnight</strong> (a phosphor terminal) and <strong>Silver</strong> (platinum grey).</li>
+<li>Light, Dark and Auto themes; Auto follows your device.</li>
+<li>BBCode (<code>[b]</code>, <code>[quote]</code>, <code>[code]</code>, <code>[url]</code> and more), postbit mini-profiles and a member list.</li>
+</ul></div>
+
+<div class="cat-row">The modern comforts</div>
+<div class="panel"><ul>
+<li>Search-engine-friendly URLs such as <code>/topic/welcome-to-retrobb.t1</code> that survive renames.</li>
+<li>Quiet by default: fast pages, no tracking, no ads, and a 760px layout for phones (still improving).</li>
+<li>Alerts, mentions, reactions and private messages (drafts, trash and reply threading), each toggleable board-wide in AdminCP, Features.</li>
+<li>Opt-in <strong>Remember me</strong> (30 days, sliding) for your own device; ordinary sessions keep their configured idle and absolute limits.</li>
+<li>Real "new post" markers from per-user read tracking, not just recent activity.</li>
+<li>Search across titles and bodies; importers for phpBB 3.x, SMF 2.x and MyBB 1.8 (they skip polls, attachments, PMs, bans, avatars and permissions, and retries are safe).</li>
+<li>Forgot-password flow, user post deletes (configurable window), and bare URLs that link themselves.</li>
+</ul></div>
+
+<div class="cat-row">Security and privacy</div>
+<div class="panel"><ul>
+<li>Two-step verification: authenticator apps (enrolment shows a QR code) with recovery codes, optional passkeys, and an opt-in enforcement policy for staff or the whole board.</li>
+<li>Registration spam protection: an invisible honeypot, a built-in human check, or Cloudflare Turnstile, hCaptcha or reCAPTCHA.</li>
+<li>Members can download their data as JSON and erase their account (a 14-day pending period with a cancel link, then their personal data is removed).</li>
+</ul></div>
+
+<div class="cat-row">Moderation and extending</div>
+<div class="panel"><ul>
+<li>Reports and a mod queue, warnings, temporary and permanent bans, move, split and merge topics, and a full mod log.</li>
+<li>Community plugins through a simple hooks system.</li>
+<li>Pure PHP with no framework, MIT licensed. It needs PHP 8.1+ and MySQL 8+ (or MariaDB 10.6+) with InnoDB.</li>
+</ul></div>
+<p>RetroBB is a release candidate: see the README's status section on <a href="https://github.com/techwiz18/retrobb">GitHub</a> for the known gaps.</p>
