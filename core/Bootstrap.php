@@ -55,6 +55,7 @@ final class Bootstrap
         'core/View.php',
         'core/Router.php',
         'core/Plugins.php',
+        'core/PluginInstaller.php',
         'core/Migrator.php',
         'core/Modlog.php',
         'core/ForumAccess.php',

@@ -845,6 +845,8 @@ try:
           lambda who: {}, loc='/admin/plugins')
     drive('plugin uninstall', 'super', '/admin/plugin/zz13-no-such-plugin/uninstall',
           lambda who: {}, loc='/admin/plugins')
+    drive('plugin zip upload', 'super', '/admin/plugins/upload',
+          lambda who: {}, loc='/admin/plugins')
     drive('import test', 'super', '/admin/import/test',
           lambda who: {'source': ''}, status=(200,), body_has='Pick phpBB, SMF or MyBB')
     drive('import run', 'super', '/admin/import/run',

@@ -168,6 +168,7 @@ $r->get('#^/admin/features$#', [\RetroBB\Controllers\Admin\SettingsAdminControll
 $r->post('#^/admin/features$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'saveFeatures']);
 $r->get('#^/admin/import$#', [\RetroBB\Controllers\ImportController::class, 'form']);
 $r->get('#^/admin/plugins$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginsPage']);
+$r->post('#^/admin/plugins/upload$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginUpload']);
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginToggle']);
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)/uninstall$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginUninstall']);
 $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class, 'test']);
