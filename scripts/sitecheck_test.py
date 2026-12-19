@@ -66,10 +66,59 @@ class SiteTest(unittest.TestCase):
         self.assertIn('favicon.svg', html)
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'assets', 'favicon.svg')))
 
-    def test_page_needs_no_javascript_and_sets_no_cookie(self):
+    def test_page_has_no_inline_script_and_sets_no_cookie(self):
         html = open(self.page(), encoding='utf-8').read().lower()
-        self.assertNotIn('<script', html)
+        self.assertEqual(re.findall(r'<script(?![^>]*\ssrc=)', html), [])
         self.assertNotIn('document.cookie', html)
+
+    def test_without_js_every_page_is_classic_auto(self):
+        # The markup itself carries the fallback; the script only changes it.
+        html = open(self.page(), encoding='utf-8').read()
+        body = re.search(r'<body[^>]*class="([^"]*)"', html).group(1).split()
+        self.assertIn('skin-classic', body)
+        self.assertIn('theme-auto', body)
+        self.assertNotIn('theme-dark', body)
+
+    def test_all_skins_and_modes_have_tokens_in_the_built_css(self):
+        css = open(os.path.join(self.out, 'assets', 'site.css'), encoding='utf-8').read()
+        for sel in ('body.skin-midnight', 'body.skin-silver', 'body.theme-dark',
+                    'body.skin-midnight.theme-dark', 'body.skin-silver.theme-dark',
+                    'body.theme-auto', 'body.skin-midnight.theme-auto',
+                    'body.skin-silver.theme-auto', 'prefers-color-scheme: dark'):
+            self.assertIn(sel, css)
+
+    def test_every_page_loads_the_switcher_script(self):
+        html = open(self.page(), encoding='utf-8').read()
+        self.assertIn('assets/skin.js', html)
+        self.assertTrue(os.path.isfile(os.path.join(self.out, 'assets', 'skin.js')))
+
+    def test_script_remembers_the_choice_only_in_local_storage(self):
+        js = open(os.path.join(self.out, 'assets', 'skin.js'), encoding='utf-8').read()
+        self.assertIn('localStorage', js)
+
+    def test_cookie_write_in_script_fails(self):
+        open(os.path.join(self.out, 'assets', 'skin.js'), 'a', encoding='utf-8').write('\ndocument.cookie = "a=b";\n')
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cookie', result.stdout.lower())
+
+    def test_other_storage_in_script_fails(self):
+        for api in ('sessionStorage.setItem("a","b")', 'indexedDB.open("x")', 'cookieStore.set("a","b")'):
+            with self.subTest(api=api):
+                open(os.path.join(self.out, 'assets', 'skin.js'), 'a', encoding='utf-8').write('\n' + api + ';\n')
+                self.assertNotEqual(self.check().returncode, 0)
+                self.setUp()
+
+    def test_inline_script_or_cookie_in_page_fails(self):
+        for frag in ('<script>document.cookie="a=b"</script>', '<script>var x=1</script>'):
+            with self.subTest(frag=frag):
+                self.edit('index.html', lambda t, frag=frag: t.replace('</main>', frag + '</main>', 1))
+                self.assertNotEqual(self.check().returncode, 0)
+                self.setUp()
+
+    def test_page_that_is_not_classic_auto_without_js_fails(self):
+        self.edit('index.html', lambda t: t.replace('skin-classic theme-auto', 'skin-silver theme-dark'))
+        self.assertNotEqual(self.check().returncode, 0)
 
     def test_broken_internal_link_fails(self):
         self.edit('index.html', lambda t: t.replace('</main>', '<a href="no-such-page.html">x</a></main>'))

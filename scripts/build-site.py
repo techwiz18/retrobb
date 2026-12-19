@@ -51,12 +51,23 @@ def read_version(root=ROOT):
 
 
 def classic_tokens(root=ROOT):
-    """The :root and body.skin-* token lines of the board stylesheet."""
+    """Every skin and mode token rule of the board stylesheet: the :root and
+    body.skin-* / body.theme-* lines, plus the prefers-color-scheme block that
+    drives theme-auto."""
     css = open(os.path.join(root, 'public', 'assets', 'style-retro.css'), encoding='utf-8').read()
-    lines = [ln for ln in css.splitlines() if ln.startswith(':root ') or ln.startswith('body.skin-')]
-    if not any(ln.startswith(':root ') for ln in lines):
+    out, in_media = [], False
+    for ln in css.splitlines():
+        if ln.startswith('@media (prefers-color-scheme: dark)'):
+            in_media = True
+        if in_media:
+            out.append(ln)
+            if ln.startswith('}'):
+                in_media = False
+        elif ln.startswith((':root ', 'body.skin-', 'body.theme-')):
+            out.append(ln)
+    if not any(ln.startswith(':root ') for ln in out):
         sys.exit('build-site: no :root token line in public/assets/style-retro.css')
-    return '\n'.join(lines)
+    return '\n'.join(out)
 
 
 def parse_page(path, rel):
@@ -120,7 +131,7 @@ def build(site, out):
     css_path = os.path.join(out, 'assets', 'site.css')
     css = open(css_path, encoding='utf-8').read()
     open(css_path, 'w', encoding='utf-8').write(
-        '/* Classic skin tokens, copied from public/assets/style-retro.css at build time. */\n'
+        '/* Skin and mode tokens, copied from public/assets/style-retro.css at build time. */\n'
         + classic_tokens() + '\n' + css)
     for p in pages:
         dest = os.path.join(out, p.url)
