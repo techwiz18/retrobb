@@ -7,6 +7,7 @@ topics and posts, and must leave the recount cells (topic/forum counts and
 last-post columns) untouched. An interrupted run (only the first user chunk)
 must resume without duplicating the users it already imported.
 """
+import hashlib
 import os
 import re
 import sys
@@ -129,7 +130,31 @@ def setup_mybb():
         " username VARCHAR(255) NOT NULL, dateline INT NOT NULL, subject VARCHAR(255) NOT NULL,"
         " message MEDIUMTEXT NOT NULL, visible INT NOT NULL)" % SRC)
     mybb_structure()
+    mybb_users()
     mybb_topics_posts()
+
+
+MYBB_PASSWORD = 'oldpass1'
+MYBB_SALT = 'abcdefgh'
+
+
+def mybb_hash(password, salt):
+    """MyBB 1.8's stored hash: md5(md5(salt) . md5(password)), hex digests."""
+    return hashlib.md5((hashlib.md5(salt.encode()).hexdigest()
+                        + hashlib.md5(password.encode()).hexdigest()).encode()).hexdigest()
+
+
+def mybb_users():
+    """Members by primary group (MyBB: 2 Registered, 3 Super Moderators,
+    4 Administrators, 5 Awaiting Activation, 6 Moderators, 7 Banned). Expected
+    import: uids 1-4 (admin, member, two mods); uids 5 and 6 are skipped."""
+    pw = mybb_hash(MYBB_PASSWORD, MYBB_SALT)
+    members = [(1, 'alice', 4, 7), (2, 'bob', 2, 0), (3, 'carol', 3, 1),
+               (4, 'dave', 6, 2), (5, 'erin', 5, 0), (6, 'frank', 7, 0)]
+    sql("INSERT INTO `%s`.mybb_users VALUES " % SRC + ",".join(
+        "(%d,'%s-mb-%s','%s.mb-%s@example.invalid','%s','%s',%d,%d,%d)"
+        % (uid, MARK, n, MARK, n, pw, MYBB_SALT, gid, 1000000000 + uid, posts)
+        for uid, n, gid, posts in members))
 
 
 def mybb_structure():
@@ -154,14 +179,18 @@ def mybb_topics_posts():
     Expected import: 2 topics (tid 1 in forum 2, sticky + locked; tid 2 in the
     sub-forum) and 3 posts (pid 1-3). Excluded: tid 3 (moved stub), tid 4
     (unapproved), tid 5 (soft-deleted) and their posts, pid 4 (unapproved),
-    pid 6 (soft-deleted)."""
+    pid 6 (soft-deleted). Members now import, so tid 6 is authored by member
+    bob (uid 2) and holds his post (pid 7) plus one by the banned uid 6 (pid 8),
+    which falls to Guest like any non-imported author. Expected total: 3 topics,
+    5 posts."""
     sql("INSERT INTO `%s`.mybb_threads VALUES "
         "(1,2,'%s mybb topic A',0,'Visitor',1000000100,10,1,'1',1),"
         "(2,3,'%s mybb sub topic',99,'Gone',1000000300,0,0,'0',1),"
         "(3,2,'%s mybb moved stub',0,'Visitor',1000000400,0,0,'moved|1',1),"
         "(4,2,'%s mybb unapproved',0,'Visitor',1000000500,0,0,'0',0),"
-        "(5,2,'%s mybb deleted',0,'Visitor',1000000600,0,0,'0',-1)"
-        % ((SRC,) + (MARK,) * 5))
+        "(5,2,'%s mybb deleted',0,'Visitor',1000000600,0,0,'0',-1),"
+        "(6,2,'%s mybb member topic',2,'bob',1000000700,0,0,'0',1)"
+        % ((SRC,) + (MARK,) * 6))
     sql("INSERT INTO `%s`.mybb_posts VALUES "
         "(1,1,0,'Visitor',1000000100,'topic A',"
         "'[quote=''Bob'' pid=''7'' dateline=''1000000050'']earlier[/quote]hello',1),"
@@ -169,7 +198,9 @@ def mybb_topics_posts():
         "(3,2,99,'Gone',1000000300,'sub topic','sub body',1),"
         "(4,1,0,'Visitor',1000000160,'hidden','unapproved post',0),"
         "(5,4,0,'Visitor',1000000500,'unapproved','post in hidden topic',1),"
-        "(6,1,0,'Visitor',1000000170,'deleted','deleted post',-1)" % SRC)
+        "(6,1,0,'Visitor',1000000170,'deleted','deleted post',-1),"
+        "(7,6,2,'bob',1000000700,'member topic','member post',1),"
+        "(8,6,6,'frank',1000000750,'re: member','banned reply',1)" % SRC)
 
 
 def start(op, source, prefix):
@@ -200,6 +231,55 @@ def drive(op, html):
             return html
         html = run_step(op, html)
     return html
+
+
+def mybb_name(n):
+    return '%s-mb-%s' % (MARK, n)
+
+
+def mybb_interrupted_run(op, users_before):
+    """Only the first user chunk runs; the full run must resume on it."""
+    run_step(op, start(op, 'mybb', 'mybb_'))
+    check('mybb interrupted run imported its user chunk',
+          rows()[0] == users_before + 4, rows())
+
+
+def mybb_user_checks(op, counts, users_before):
+    check('mybb preview counts only the importable members',
+          re.search(r'Users</span><b>4</b>', counts) is not None, why(counts))
+    check('mybb import adds exactly the 4 importable members (no duplicates after resume)',
+          rows()[0] == users_before + 4
+          and num("SELECT COUNT(*) FROM users WHERE username LIKE '%s-mb-%%'" % MARK) == 4)
+    check('mybb awaiting-activation and banned members are not imported',
+          num("SELECT COUNT(*) FROM users WHERE username IN ('%s','%s')"
+              % (mybb_name('erin'), mybb_name('frank'))) == 0)
+
+    def group(n):
+        return sql("SELECT user_group FROM users WHERE username='%s'" % mybb_name(n))
+
+    check('mybb groups map: admin, super mod and mod to staff, rest to member',
+          (group('alice'), group('carol'), group('dave'), group('bob'))
+          == ('admin', 'mod', 'mod', 'member'),
+          (group('alice'), group('carol'), group('dave'), group('bob')))
+    check('mybb member keeps email, registration date and post count',
+          sql("SELECT email,created_at,posts_count FROM users WHERE username='%s'" % mybb_name('alice'))
+          == '%s.mb-alice@example.invalid\t2001-09-09 01:46:41\t7' % MARK)
+    check('mybb members arrive with the mybb scheme and their salt',
+          sql("SELECT auth_scheme,passwd_salt FROM users WHERE username='%s'" % mybb_name('bob'))
+          == 'mybb\t' + MYBB_SALT)
+    check('mybb guard mapped every imported user',
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='user'" % SRC) == 4)
+
+    bob = mybb_name('bob')
+    login(session(), bob, 'wrong-password')
+    check('mybb wrong password fails and leaves the hash alone',
+          sql("SELECT auth_scheme FROM users WHERE username='%s'" % bob) == 'mybb')
+    ok = session()
+    login(ok, bob, MYBB_PASSWORD)
+    _, _, home = get(ok, '/')
+    check('mybb old password logs in', '/logout' in home or 'Log out' in home)
+    check('mybb login upgrades the hash to modern',
+          sql("SELECT auth_scheme,passwd_salt FROM users WHERE username='%s'" % bob) == 'modern')
 
 
 def cleanup():
@@ -321,6 +401,8 @@ try:
     wrong = start(op, 'mybb', 'nope_')
     check('mybb wrong prefix names the missing tables',
           'nope_forums' in wrong and 'nope_users' in wrong, why(wrong))
+    users_before_my = rows()[0]
+    mybb_interrupted_run(op, users_before_my)
     before_my = rows()
     counts = start(op, 'mybb', 'mybb_')
     preview = re.search(r'Categories \+ forums</span><b>(\d+)</b>', counts)
@@ -356,10 +438,10 @@ try:
           and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='category'" % SRC) == 2)
 
     check('mybb import adds only the visible topics and posts',
-          after_my[3] == before_my[3] + 2 and after_my[4] == before_my[4] + 3, (before_my, after_my))
+          after_my[3] == before_my[3] + 3 and after_my[4] == before_my[4] + 5, (before_my, after_my))
     check('mybb preview topic and post counts match the run',
-          re.search(r'Topics</span><b>2</b>', counts) is not None
-          and re.search(r'Posts</span><b>3</b>', counts) is not None, why(counts))
+          re.search(r'Topics</span><b>3</b>', counts) is not None
+          and re.search(r'Posts</span><b>5</b>', counts) is not None, why(counts))
     check('mybb sub-forum topic stayed in the child forum',
           num("SELECT COUNT(*) FROM topics t JOIN forums f ON f.id=t.forum_id"
               " WHERE t.title='%s mybb sub topic' AND f.name='%s mybb subforum'" % (MARK, MARK)) == 1)
@@ -376,29 +458,40 @@ try:
           num("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id"
               " WHERE t.title='%s mybb topic A' AND p.body_bbcode='[quote=Bob]earlier[/quote]hello'" % MARK) == 1)
     guest = num("SELECT id FROM users WHERE email='guest@example.invalid'")
+    bob_id = num("SELECT id FROM users WHERE username='%s'" % mybb_name('bob'))
     check('mybb guest and non-imported authors post as Guest',
-          guest > 0
-          and num("SELECT COUNT(*) FROM topics WHERE title LIKE '%s mybb%%' AND user_id<>%d" % (MARK, guest)) == 0
+          guest > 0 and bob_id > 0
+          and num("SELECT COUNT(*) FROM topics WHERE title LIKE '%s mybb%%' AND title<>'%s mybb member topic'"
+                  " AND user_id<>%d" % (MARK, MARK, guest)) == 0
           and num("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id"
-                  " WHERE t.title LIKE '%s mybb%%' AND p.user_id<>%d" % (MARK, guest)) == 0)
+                  " WHERE t.title LIKE '%s mybb%%' AND p.body_bbcode NOT IN ('member post')"
+                  " AND p.user_id<>%d" % (MARK, guest)) == 0)
+    check('mybb imported member authors their topic and post',
+          num("SELECT COUNT(*) FROM topics WHERE title='%s mybb member topic' AND user_id=%d" % (MARK, bob_id)) == 1
+          and num("SELECT COUNT(*) FROM posts WHERE body_bbcode='member post' AND user_id=%d" % bob_id) == 1)
+    check('mybb post by a banned member falls to Guest',
+          num("SELECT COUNT(*) FROM posts WHERE body_bbcode='banned reply' AND user_id=%d" % guest) == 1)
+    check('mybb recount gives the member their post count',
+          sql("SELECT posts_count FROM users WHERE id=%d" % bob_id) == '1')
     check('mybb recount filled the topic cells',
           sql("SELECT posts_count FROM topics WHERE title='%s mybb topic A'" % MARK) == '2')
     check('mybb guard mapped every topic and post',
-          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='topic'" % SRC) == 2
-          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='post'" % SRC) == 3)
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='topic'" % SRC) == 3
+          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='post'" % SRC) == 5)
     my_cells = sql("SELECT posts_count,last_post_at,last_post_user_id FROM topics WHERE title LIKE '%s mybb%%' ORDER BY id" % MARK)
     my_forum_cells = sql("SELECT topics_count,posts_count,last_topic_id FROM forums WHERE name LIKE '%s mybb%%' ORDER BY id" % MARK)
-    my_member_cells = sql("SELECT posts_count FROM users WHERE id=%d" % guest)
+    my_member_cells = sql("SELECT id,posts_count FROM users WHERE id IN (%d,%d) ORDER BY id" % (guest, bob_id))
+    mybb_user_checks(op, counts, users_before_my)
 
     run6 = drive(op, start(op, 'mybb', 'mybb_'))
     check('mybb re-run finished', 'Import finished.' in run6, why(run6))
     check('mybb re-run inserts zero rows', rows() == after_my, (after_my, rows()))
     check('mybb re-run adds no guard rows',
-          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 13)
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 20)
     check('mybb re-run leaves topic, forum and member cells alone',
           sql("SELECT posts_count,last_post_at,last_post_user_id FROM topics WHERE title LIKE '%s mybb%%' ORDER BY id" % MARK) == my_cells
           and sql("SELECT topics_count,posts_count,last_topic_id FROM forums WHERE name LIKE '%s mybb%%' ORDER BY id" % MARK) == my_forum_cells
-          and sql("SELECT posts_count FROM users WHERE id=%d" % guest) == my_member_cells)
+          and sql("SELECT id,posts_count FROM users WHERE id IN (%d,%d) ORDER BY id" % (guest, bob_id)) == my_member_cells)
     note('import rows now: users=%d categories=%d forums=%d topics=%d posts=%d' % rows())
 finally:
     cleanup()
