@@ -178,6 +178,12 @@ try:
     check('import page documents safe retries',
           "Don't run twice" not in form and 'safe' in form.lower())
 
+    check('source dropdown lists each registered source',
+          '<option value="phpbb">phpBB 3.x</option>' in form
+          and '<option value="smf">SMF 2.x</option>' in form)
+    check('unknown source is rejected',
+          'Pick phpBB or SMF.' in start(op, 'nosuch', 'x_'))
+
     # --- phpBB: interrupted run, then resume -------------------------------
     before = rows()
     run_step(op, start(op, 'phpbb', 'phpbb_'))

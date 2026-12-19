@@ -7,6 +7,7 @@ use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Import\Guard as ImportGuard;
+use RetroBB\Core\Import\Sources;
 use RetroBB\Core\PostBody;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -20,7 +21,7 @@ class ImportController
     /** @return \RetroBB\Core\Import\Base */
     private function reader(array $cfg, \PDO $src): object
     {
-        $cls = $cfg['source'] === 'smf' ? \RetroBB\Core\Import\Smf::class : \RetroBB\Core\Import\Phpbb::class;
+        $cls = Sources::reader((string) $cfg['source']);
         return new $cls($src, (string) ($cfg['prefix'] ?? ''), (string) $cfg['db']);
     }
 
@@ -36,8 +37,8 @@ class ImportController
         Guard::requireSuper();
         Guard::csrf('/admin/import');
         $source = (string) ($_POST['source'] ?? '');
-        if (!in_array($source, ['phpbb', 'smf'], true)) {
-            View::render('admin/import', ['stage' => 'form', 'error' => 'Pick phpBB or SMF.', 'pageTitle' => 'Import — AdminCP']);
+        if (!Sources::has($source)) {
+            View::render('admin/import', ['stage' => 'form', 'error' => Sources::pickPrompt(), 'pageTitle' => 'Import — AdminCP']);
             return;
         }
         $cfg = [
@@ -52,7 +53,7 @@ class ImportController
         try {
             $src = \RetroBB\Core\Import\Base::connect($cfg);
             $reader = $this->reader($cfg, $src);
-            $tables = $source === 'smf' ? \RetroBB\Core\Import\Smf::TABLES : \RetroBB\Core\Import\Phpbb::TABLES;
+            $tables = Sources::tables($source);
             $missing = $reader->missingTables($tables);
         } catch (\Throwable $t) {
             View::render('admin/import', ['stage' => 'form', 'error' => $t->getMessage(), 'pageTitle' => 'Import — AdminCP']);
