@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Check the built project website (spec #218). Exits non-zero on any problem.
+
+    python3 scripts/sitecheck.py [--dir dist/site]
+
+  - every internal link/resource resolves to a file (and #fragment to an id);
+  - the version on every page is RETROBB_VERSION from core/helpers.php;
+  - nothing loads from another origin (img, script, stylesheet, iframe, css
+    url()/@import, ...). Plain <a href="https://..."> navigation is allowed.
+
+Run it through `sh scripts/sitecheck.sh`, which builds first. Not part of the
+board gate (scripts/gate.sh, runtests.py): it needs no board.
+"""
+import argparse
+import os
+import re
+import sys
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXTERNAL = re.compile(r'^(?:[a-z][a-z0-9+.-]*:|//)', re.I)
+# Attributes that fetch something (as opposed to <a href>, which navigates).
+LOADING = {('img', 'src'), ('script', 'src'), ('iframe', 'src'), ('source', 'src'),
+           ('video', 'src'), ('audio', 'src'), ('embed', 'src'), ('object', 'data'),
+           ('video', 'poster'), ('form', 'action'), ('img', 'srcset'), ('source', 'srcset')}
+
+
+class Scan(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links, self.loads, self.ids, self.version = [], [], set(), None
+        self.styles = []
+        self._in_style = False
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v or '') for k, v in attrs}
+        if a.get('id'):
+            self.ids.add(a['id'])
+        if a.get('name') and tag == 'a':
+            self.ids.add(a['name'])
+        if tag == 'meta' and a.get('name') == 'retrobb-version':
+            self.version = a.get('content')
+        if tag == 'style':
+            self._in_style = True
+        if tag == 'link' and a.get('href'):
+            self.loads.append(a['href'])
+        elif tag == 'a' and a.get('href') is not None:
+            self.links.append(a['href'])
+        for (t, attr) in LOADING:
+            if tag == t and a.get(attr):
+                self.loads.append(a[attr])
+        if a.get('style'):
+            self.styles.append(a['style'])
+
+    def handle_endtag(self, tag):
+        if tag == 'style':
+            self._in_style = False
+
+    def handle_data(self, data):
+        if self._in_style:
+            self.styles.append(data)
+
+
+def css_refs(css):
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    refs = [m.strip('\'" ') for m in re.findall(r'url\(\s*([^)]*?)\s*\)', css)]
+    refs += re.findall(r'@import\s+[\'"]([^\'"]+)[\'"]', css)
+    return refs
+
+
+def expected_version():
+    text = open(os.path.join(ROOT, 'core', 'helpers.php'), encoding='utf-8').read()
+    m = re.search(r"const RETROBB_VERSION = '([^']+)'", text)
+    return m.group(1) if m else None
+
+
+def target_file(base_dir, from_file, ref):
+    path = unquote(urlsplit(ref).path)
+    if path == '':
+        return from_file
+    full = os.path.normpath(os.path.join(os.path.dirname(from_file), path))
+    if path.endswith('/') or os.path.isdir(full):
+        full = os.path.join(full, 'index.html')
+    return full
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--dir', default=os.path.join(ROOT, 'dist', 'site'))
+    base = os.path.abspath(ap.parse_args().dir)
+    problems = []
+    want = expected_version()
+    if not want:
+        problems.append('cannot read RETROBB_VERSION from core/helpers.php')
+    if not os.path.isfile(os.path.join(base, 'index.html')):
+        problems.append(f'{base}/index.html missing (run scripts/build-site.py first)')
+    scans, files = {}, []
+    for dirpath, _, names in os.walk(base):
+        files += [os.path.join(dirpath, n) for n in names]
+    for f in files:
+        if f.endswith('.html'):
+            s = Scan()
+            s.feed(open(f, encoding='utf-8').read())
+            scans[f] = s
+    ids_cache = {f: s.ids for f, s in scans.items()}
+
+    def rel(f):
+        return os.path.relpath(f, base)
+
+    def resolve(f, ref, kind):
+        if EXTERNAL.match(ref):
+            return
+        t = target_file(base, f, ref)
+        if not t.startswith(base + os.sep) or not os.path.isfile(t):
+            problems.append(f'{rel(f)}: broken internal {kind} "{ref}"')
+            return
+        frag = urlsplit(ref).fragment
+        if frag and t in ids_cache and unquote(frag) not in ids_cache[t]:
+            problems.append(f'{rel(f)}: "{ref}" points at a missing #{frag}')
+
+    for f, s in scans.items():
+        if s.version != want:
+            problems.append(f'{rel(f)}: version {s.version!r} != RETROBB_VERSION {want!r}')
+        for ref in s.links:
+            resolve(f, ref, 'link')
+        for ref in s.loads:
+            if EXTERNAL.match(ref):
+                problems.append(f'{rel(f)}: external resource load "{ref}"')
+            else:
+                resolve(f, ref, 'resource')
+        for css in s.styles:
+            for ref in css_refs(css):
+                if EXTERNAL.match(ref) and not ref.startswith('data:'):
+                    problems.append(f'{rel(f)}: external resource load "{ref}" in inline style')
+    for f in files:
+        if f.endswith('.css'):
+            for ref in css_refs(open(f, encoding='utf-8').read()):
+                if ref.startswith('data:'):
+                    continue
+                if EXTERNAL.match(ref):
+                    problems.append(f'{rel(f)}: external resource load "{ref}"')
+                elif not os.path.isfile(target_file(base, f, ref)):
+                    problems.append(f'{rel(f)}: broken url() "{ref}"')
+
+    if problems:
+        print('sitecheck: FAIL')
+        for p in problems:
+            print('  ' + p)
+        return 1
+    print(f'sitecheck: ok ({len(scans)} page(s), version {want})')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

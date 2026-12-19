@@ -20,6 +20,11 @@ jobs:
       - name: Docs claims (README vs source)
         run: python3 scripts/doccheck.py
 
+      # Project website (spec #218): builds site/ and checks links, version and
+      # external loads. Deliberately its own step, not part of the gate.
+      - name: Project website check
+        run: sh scripts/sitecheck.sh
+
       - name: Branch invariant
         run: |
           if ! git rev-parse --verify --quiet origin/main >/dev/null \
