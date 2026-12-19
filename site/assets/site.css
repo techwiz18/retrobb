@@ -21,6 +21,14 @@ main { padding:12px; }
 .statstrip { display:flex; flex-wrap:wrap; gap:16px; padding:6px 10px; background:var(--sub-bg); color:var(--sub-text); border:1px solid var(--border); border-top:0; font-size:12px; }
 .sitefoot { padding:8px 12px; border-top:1px solid var(--border); background:var(--bar-bg); color:var(--muted); font-size:12px; }
 :focus-visible { outline:2px solid var(--link); outline-offset:2px; }
+/* Gallery */
+.shotgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; margin:8px 0 16px; }
+.shot { margin:0; border:1px solid var(--border); background:var(--row2); }
+.shot img { display:block; width:100%; height:auto; }
+.shot figcaption { padding:4px 8px; font-size:12px; background:var(--sub-bg); color:var(--sub-text); border-top:1px solid var(--border); }
+.shothead { font-size:14px; margin:12px 0 0; }
+.shotnav { font-size:13px; }
+
 .skinbar { float:right; font-size:12px; }
 .skinbar label { margin-left:10px; }
 .skinbar select { font:inherit; background:var(--input-bg); color:var(--input-text); border:1px solid var(--border); }
