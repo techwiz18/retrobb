@@ -13,7 +13,8 @@ require_once __DIR__ . '/Theme.php';
  *
  * Rule keys: page (AdminCP page that owns the key), default (seeded value),
  * int [min,max], bool, enum [allowed], text (max chars), url, http_url
- * (strict absolute http(s), empty allowed), feature (alias feature() accepts).
+ * (strict absolute http(s), empty allowed), catalog_urls (newline list of
+ * allowed catalog URLs, see PluginCatalog), feature (alias feature() accepts).
  */
 final class Settings
 {
@@ -54,6 +55,9 @@ final class Settings
         'skin_label_midnight' => ['page' => 'theme', 'default' => '', 'text' => 24],
         'skin_label_silver' => ['page' => 'theme', 'default' => '', 'text' => 24],
         'board_logo' => ['page' => 'theme', 'default' => '', 'text' => 100],
+        // Operator-pinned plugin catalog URLs, one per line (issue #214). Empty
+        // by default: a fresh board contacts nobody.
+        'plugin_catalogs' => ['page' => 'plugins', 'default' => '', 'catalog_urls' => true],
         // Internal regime marker (issue #28): the plugin backfill in
         // bin/migrate.php sets it, so every migrated board has "1". No AdminCP
         // page owns it, so the settings forms can never write it.
@@ -111,6 +115,9 @@ final class Settings
             }
             $doc = Theme::parse($raw);
             return $doc === null ? null : Theme::encode($doc);
+        }
+        if (!empty($def['catalog_urls'])) {
+            return PluginCatalog::normalize($raw);
         }
         if (isset($def['text'])) {
             return mb_substr($raw, 0, $def['text']);
