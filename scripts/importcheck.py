@@ -117,8 +117,8 @@ def setup_source():
 
 
 def setup_mybb():
-    """MyBB 1.8 fixture. One builder per table family so each part of the
-    importer (structure, users, topics/posts) extends its own function."""
+    """MyBB 1.8 fixture, one builder per table family: structure, users,
+    topics and posts."""
     sql("CREATE TABLE `%s`.mybb_users (uid INT PRIMARY KEY, username VARCHAR(255) NOT NULL,"
         " email VARCHAR(255) NOT NULL, password VARCHAR(120) NOT NULL, salt VARCHAR(10) NOT NULL,"
         " usergroup INT NOT NULL, regdate INT NOT NULL, postnum INT NOT NULL)" % SRC)
@@ -146,11 +146,14 @@ def mybb_hash(password, salt):
 
 def mybb_users():
     """Members by primary group (MyBB: 2 Registered, 3 Super Moderators,
-    4 Administrators, 5 Awaiting Activation, 6 Moderators, 7 Banned). Expected
-    import: uids 1-4 (admin, member, two mods); uids 5 and 6 are skipped."""
+    4 Administrators, 5 Awaiting Activation, 6 Moderators, 7 Banned). The
+    importable members are uids 1-4 and 7 (admin, member, two mods, and gina,
+    whose name is already taken on the board); uids 5 and 6 are skipped. Dave
+    claims 5 posts in MyBB and authors exactly 5 imported posts."""
     pw = mybb_hash(MYBB_PASSWORD, MYBB_SALT)
     members = [(1, 'alice', 4, 7), (2, 'bob', 2, 0), (3, 'carol', 3, 1),
-               (4, 'dave', 6, 2), (5, 'erin', 5, 0), (6, 'frank', 7, 0)]
+               (4, 'dave', 6, 5), (5, 'erin', 5, 0), (6, 'frank', 7, 0),
+               (7, 'gina', 2, 0)]
     sql("INSERT INTO `%s`.mybb_users VALUES " % SRC + ",".join(
         "(%d,'%s-mb-%s','%s.mb-%s@example.invalid','%s','%s',%d,%d,%d)"
         % (uid, MARK, n, MARK, n, pw, MYBB_SALT, gid, 1000000000 + uid, posts)
@@ -158,10 +161,10 @@ def mybb_users():
 
 
 def mybb_structure():
-    """Categories and forums. Expected import: 1 category + the Imported one,
-    6 forums (fid 2,3,5,6,7,8). fid 4 is a link forum (skipped); fid 7 sits
-    past the depth limit (flattened); fid 8 hangs under the link; fid 5 has
-    no category."""
+    """Categories and forums: 1 category plus the Imported one, and 6 forums
+    (fid 2,3,5,6,7,8). fid 4 is a link forum (skipped); fid 7 sits past the
+    depth limit (flattened); fid 8 hangs under the link; fid 5 has no
+    category."""
     sql("CREATE TABLE `%s`.mybb_forums (fid INT PRIMARY KEY, name VARCHAR(255) NOT NULL,"
         " description TEXT NOT NULL, linkto VARCHAR(180) NOT NULL, type CHAR(1) NOT NULL,"
         " pid INT NOT NULL, disporder INT NOT NULL)" % SRC)
@@ -174,23 +177,37 @@ def mybb_structure():
         for fid, n, d, link, t, pid in rows))
 
 
+# pid -> (stored MyBB body, body once converted to our quote dialect)
+MYBB_QUOTE_CASES = {
+    9: ("[quote='O'Brien' pid='5' dateline='1000000050']x[/quote]a", "[quote=O'Brien]x[/quote]a"),
+    10: ('[quote="Mary Jane" pid="6" dateline="1000000051"]y[/quote]b', '[quote=Mary Jane]y[/quote]b'),
+    11: ("[quote='Say \"hi\" now' pid='7']z[/quote]c", '[quote=Say "hi" now]z[/quote]c'),
+    12: ("[quote='a]b' pid='8']w[/quote]d", '[quote=ab]w[/quote]d'),
+    13: ('[quote]bare[/quote]e', '[quote]bare[/quote]e'),
+}
+MYBB_QUOTES = {pid: body for pid, (body, _) in MYBB_QUOTE_CASES.items()}
+
+
 def mybb_topics_posts():
     """Topics and posts. Authors 0 (guest) and 99 (not imported) post as Guest.
-    Expected import: 2 topics (tid 1 in forum 2, sticky + locked; tid 2 in the
-    sub-forum) and 3 posts (pid 1-3). Excluded: tid 3 (moved stub), tid 4
-    (unapproved), tid 5 (soft-deleted) and their posts, pid 4 (unapproved),
-    pid 6 (soft-deleted). Members now import, so tid 6 is authored by member
-    bob (uid 2) and holds his post (pid 7) plus one by the banned uid 6 (pid 8),
-    which falls to Guest like any non-imported author. Expected total: 3 topics,
-    5 posts."""
+    Imported: tid 1 (forum 2, sticky + locked, pid 1-2), tid 2 (sub-forum,
+    pid 3), tid 6 (member bob's topic: his pid 7 and a banned member's pid 8,
+    which falls to Guest) and tid 7 (member dave's topic: pid 9-13, one quote
+    dialect each). Not imported: tid 3 (moved stub), tid 4 (unapproved), tid 5
+    (soft-deleted), pid 4 (unapproved), pid 6 (soft-deleted), tid 8 (in the
+    link forum 4) and tid 9 (in the category 1), which have no forum to land
+    in. Totals: 4 topics, 10 posts."""
     sql("INSERT INTO `%s`.mybb_threads VALUES "
         "(1,2,'%s mybb topic A',0,'Visitor',1000000100,10,1,'1',1),"
         "(2,3,'%s mybb sub topic',99,'Gone',1000000300,0,0,'0',1),"
         "(3,2,'%s mybb moved stub',0,'Visitor',1000000400,0,0,'moved|1',1),"
         "(4,2,'%s mybb unapproved',0,'Visitor',1000000500,0,0,'0',0),"
         "(5,2,'%s mybb deleted',0,'Visitor',1000000600,0,0,'0',-1),"
-        "(6,2,'%s mybb member topic',2,'bob',1000000700,0,0,'0',1)"
-        % ((SRC,) + (MARK,) * 6))
+        "(6,2,'%s mybb member topic',2,'bob',1000000700,0,0,'0',1),"
+        "(7,2,'%s mybb quote topic',4,'dave',1000000800,0,0,'0',1),"
+        "(8,4,'%s mybb link topic',0,'Visitor',1000000900,0,0,'0',1),"
+        "(9,1,'%s mybb category topic',0,'Visitor',1000001000,0,0,'0',1)"
+        % ((SRC,) + (MARK,) * 9))
     sql("INSERT INTO `%s`.mybb_posts VALUES "
         "(1,1,0,'Visitor',1000000100,'topic A',"
         "'[quote=''Bob'' pid=''7'' dateline=''1000000050'']earlier[/quote]hello',1),"
@@ -200,7 +217,11 @@ def mybb_topics_posts():
         "(5,4,0,'Visitor',1000000500,'unapproved','post in hidden topic',1),"
         "(6,1,0,'Visitor',1000000170,'deleted','deleted post',-1),"
         "(7,6,2,'bob',1000000700,'member topic','member post',1),"
-        "(8,6,6,'frank',1000000750,'re: member','banned reply',1)" % SRC)
+        "(8,6,6,'frank',1000000750,'re: member','banned reply',1)," % SRC
+        + ",".join("(%d,7,4,'dave',%d,'quotes','%s',1)" % (pid, 1000000800 + pid, body.replace("'", "''"))
+                   for pid, body in sorted(MYBB_QUOTES.items()))
+        + ",(14,8,0,'Visitor',1000000900,'link','post in link forum',1)"
+        ",(15,9,0,'Visitor',1000001000,'cat','post in category',1)")
 
 
 def start(op, source, prefix):
@@ -237,19 +258,26 @@ def mybb_name(n):
     return '%s-mb-%s' % (MARK, n)
 
 
+def mybb_taken_name():
+    """A board member already holding source member gina's username."""
+    sql("INSERT INTO users (username, email, password_hash, user_group, posts_count,"
+        " email_verified, created_at) VALUES ('%s','%s.taken@example.invalid','x','member',0,1,"
+        "'2020-01-01 00:00:00')" % (mybb_name('gina'), MARK))
+
+
 def mybb_interrupted_run(op, users_before):
     """Only the first user chunk runs; the full run must resume on it."""
     run_step(op, start(op, 'mybb', 'mybb_'))
     check('mybb interrupted run imported its user chunk',
-          rows()[0] == users_before + 4, rows())
+          rows()[0] == users_before + 5, rows())
 
 
 def mybb_user_checks(op, counts, users_before):
     check('mybb preview counts only the importable members',
-          re.search(r'Users</span><b>4</b>', counts) is not None, why(counts))
-    check('mybb import adds exactly the 4 importable members (no duplicates after resume)',
-          rows()[0] == users_before + 4
-          and num("SELECT COUNT(*) FROM users WHERE username LIKE '%s-mb-%%'" % MARK) == 4)
+          re.search(r'Users</span><b>5</b>', counts) is not None, why(counts))
+    check('mybb import adds exactly the 5 importable members (no duplicates after resume)',
+          rows()[0] == users_before + 5
+          and num("SELECT COUNT(*) FROM users WHERE username LIKE '%s-mb-%%'" % MARK) == 6)
     check('mybb awaiting-activation and banned members are not imported',
           num("SELECT COUNT(*) FROM users WHERE username IN ('%s','%s')"
               % (mybb_name('erin'), mybb_name('frank'))) == 0)
@@ -261,14 +289,22 @@ def mybb_user_checks(op, counts, users_before):
           (group('alice'), group('carol'), group('dave'), group('bob'))
           == ('admin', 'mod', 'mod', 'member'),
           (group('alice'), group('carol'), group('dave'), group('bob')))
-    check('mybb member keeps email, registration date and post count',
-          sql("SELECT email,created_at,posts_count FROM users WHERE username='%s'" % mybb_name('alice'))
-          == '%s.mb-alice@example.invalid\t2001-09-09 01:46:41\t7' % MARK)
+    check('mybb member keeps email and registration date',
+          sql("SELECT email,created_at FROM users WHERE username='%s'" % mybb_name('alice'))
+          == '%s.mb-alice@example.invalid\t2001-09-09 01:46:41' % MARK)
+    check('mybb member post count is exactly their imported posts, not the source tally added on top',
+          sql("SELECT posts_count FROM users WHERE username='%s'" % mybb_name('dave')) == '5'
+          and sql("SELECT posts_count FROM users WHERE username='%s'" % mybb_name('alice')) == '0')
+    check('mybb name taken on the board is suffixed, the existing account untouched',
+          sql("SELECT email FROM users WHERE username='%s'" % mybb_name('gina'))
+          == '%s.taken@example.invalid' % MARK
+          and sql("SELECT email FROM users WHERE username='%s_imported'" % mybb_name('gina'))
+          == 'imported-7@example.invalid')
     check('mybb members arrive with the mybb scheme and their salt',
           sql("SELECT auth_scheme,passwd_salt FROM users WHERE username='%s'" % mybb_name('bob'))
           == 'mybb\t' + MYBB_SALT)
     check('mybb guard mapped every imported user',
-          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='user'" % SRC) == 4)
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='user'" % SRC) == 5)
 
     bob = mybb_name('bob')
     login(session(), bob, 'wrong-password')
@@ -280,6 +316,29 @@ def mybb_user_checks(op, counts, users_before):
     check('mybb old password logs in', '/logout' in home or 'Log out' in home)
     check('mybb login upgrades the hash to modern',
           sql("SELECT auth_scheme,passwd_salt FROM users WHERE username='%s'" % bob) == 'modern')
+    mybb_hash_fail_closed()
+
+
+def mybb_hash_fail_closed():
+    """A mybb-scheme account whose salt is empty or whose hash is not 32 hex
+    digits can never log in, whatever password is tried."""
+    good = mybb_hash(MYBB_PASSWORD, MYBB_SALT)
+    cases = [('nosalt', good, ''), ('shorthash', good[:31], MYBB_SALT),
+             ('nonhex', 'z' * 32, MYBB_SALT), ('emptyhash', '', MYBB_SALT),
+             ('hashasplain', MYBB_PASSWORD, MYBB_SALT)]
+    for n, hashed, salt in cases:
+        sql("INSERT INTO users (username, email, password_hash, auth_scheme, passwd_salt, user_group,"
+            " posts_count, email_verified, created_at) VALUES ('%s-fc-%s','%s.fc-%s@example.invalid',"
+            "'%s','mybb','%s','member',0,1,'2020-01-01 00:00:00')" % (MARK, n, MARK, n, hashed, salt))
+        for pw in (MYBB_PASSWORD, hashed, ''):
+            s = session()
+            login(s, '%s-fc-%s' % (MARK, n), pw)
+            _, _, home = get(s, '/')
+            check('mybb %s account cannot log in with %r' % (n, pw[:8]),
+                  '/logout' not in home and 'Log out' not in home)
+        check('mybb %s account keeps its stored hash' % n,
+              sql("SELECT auth_scheme FROM users WHERE username='%s-fc-%s'" % (MARK, n)) == 'mybb')
+    sql("DELETE FROM users WHERE username LIKE '%s-fc-%%'" % MARK)
 
 
 def cleanup():
@@ -318,10 +377,12 @@ try:
     check('import page documents safe retries',
           "Don't run twice" not in form and 'safe' in form.lower())
 
-    check('source dropdown lists each registered source',
-          '<option value="phpbb" data-prefix="phpbb_">phpBB 3.x</option>' in form
-          and '<option value="smf" data-prefix="smf_">SMF 2.x</option>' in form
-          and '<option value="mybb" data-prefix="mybb_">MyBB 1.8</option>' in form)
+    for key, label in (('phpbb', 'phpBB 3.x'), ('smf', 'SMF 2.x'), ('mybb', 'MyBB 1.8')):
+        option = re.search(r'<option\b[^>]*value=["\']%s["\'][^>]*>\s*%s\s*</option>'
+                           % (key, re.escape(label)), form)
+        check('source dropdown lists %s with its %s_ prefix' % (label, key),
+              option is not None
+              and re.search(r'data-prefix=["\']%s_["\']' % key, option.group(0)) is not None)
     check('unknown source is rejected',
           'Pick phpBB, SMF or MyBB.' in start(op, 'nosuch', 'x_'))
 
@@ -401,14 +462,19 @@ try:
     wrong = start(op, 'mybb', 'nope_')
     check('mybb wrong prefix names the missing tables',
           'nope_forums' in wrong and 'nope_users' in wrong, why(wrong))
+    mybb_taken_name()
     users_before_my = rows()[0]
     mybb_interrupted_run(op, users_before_my)
     before_my = rows()
     counts = start(op, 'mybb', 'mybb_')
     preview = re.search(r'Categories \+ forums</span><b>(\d+)</b>', counts)
     check('mybb preview shows the counts page', preview is not None, why(counts))
+    modlog_before = num("SELECT COUNT(*) FROM modlog WHERE action='import' AND detail='mybb import finished'")
     run5 = drive(op, counts)
     check('mybb import finished', 'Import finished.' in run5, why(run5))
+    check('mybb import is written to the mod log',
+          num("SELECT COUNT(*) FROM modlog WHERE action='import' AND detail='mybb import finished'")
+          == modlog_before + 1)
     SKIPPED = 'polls, attachments, PMs, bans, avatars, permissions'
     _, _, wizard = get(op, '/admin/import')
     check('wizard form names MyBB and what is skipped',
@@ -444,10 +510,14 @@ try:
           and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='category'" % SRC) == 2)
 
     check('mybb import adds only the visible topics and posts',
-          after_my[3] == before_my[3] + 3 and after_my[4] == before_my[4] + 5, (before_my, after_my))
+          after_my[3] == before_my[3] + 4 and after_my[4] == before_my[4] + 10, (before_my, after_my))
     check('mybb preview topic and post counts match the run',
-          re.search(r'Topics</span><b>3</b>', counts) is not None
-          and re.search(r'Posts</span><b>5</b>', counts) is not None, why(counts))
+          re.search(r'Topics</span><b>%d</b>' % (after_my[3] - before_my[3]), counts) is not None
+          and re.search(r'Posts</span><b>%d</b>' % (after_my[4] - before_my[4]), counts) is not None,
+          why(counts))
+    check('mybb threads in a link forum or a category are not imported',
+          num("SELECT COUNT(*) FROM topics WHERE title IN ('%s mybb link topic','%s mybb category topic')"
+              % (MARK, MARK)) == 0)
     check('mybb sub-forum topic stayed in the child forum',
           num("SELECT COUNT(*) FROM topics t JOIN forums f ON f.id=t.forum_id"
               " WHERE t.title='%s mybb sub topic' AND f.name='%s mybb subforum'" % (MARK, MARK)) == 1)
@@ -460,6 +530,10 @@ try:
     check('mybb hidden and deleted posts are absent',
           num("SELECT COUNT(*) FROM posts WHERE body_bbcode IN ('unapproved post','post in hidden topic',"
               "'deleted post')") == 0)
+    check('mybb quote names convert in every dialect',
+          all(num("SELECT COUNT(*) FROM posts WHERE topic_id IN (SELECT id FROM topics WHERE title='%s mybb quote topic')"
+                  " AND body_bbcode='%s'" % (MARK, want.replace("'", "''"))) == 1
+              for _, want in MYBB_QUOTE_CASES.values()))
     check('mybb quote converted to our dialect',
           num("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id"
               " WHERE t.title='%s mybb topic A' AND p.body_bbcode='[quote=Bob]earlier[/quote]hello'" % MARK) == 1)
@@ -467,11 +541,11 @@ try:
     bob_id = num("SELECT id FROM users WHERE username='%s'" % mybb_name('bob'))
     check('mybb guest and non-imported authors post as Guest',
           guest > 0 and bob_id > 0
-          and num("SELECT COUNT(*) FROM topics WHERE title LIKE '%s mybb%%' AND title<>'%s mybb member topic'"
-                  " AND user_id<>%d" % (MARK, MARK, guest)) == 0
+          and num("SELECT COUNT(*) FROM topics WHERE title LIKE '%s mybb%%' AND title NOT IN ('%s mybb member topic','%s mybb quote topic')"
+                  " AND user_id<>%d" % (MARK, MARK, MARK, guest)) == 0
           and num("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id"
-                  " WHERE t.title LIKE '%s mybb%%' AND p.body_bbcode NOT IN ('member post')"
-                  " AND p.user_id<>%d" % (MARK, guest)) == 0)
+                  " WHERE t.title LIKE '%s mybb%%' AND t.title NOT IN ('%s mybb member topic','%s mybb quote topic')"
+                  " AND p.body_bbcode NOT IN ('member post') AND p.user_id<>%d" % (MARK, MARK, MARK, guest)) == 0)
     check('mybb imported member authors their topic and post',
           num("SELECT COUNT(*) FROM topics WHERE title='%s mybb member topic' AND user_id=%d" % (MARK, bob_id)) == 1
           and num("SELECT COUNT(*) FROM posts WHERE body_bbcode='member post' AND user_id=%d" % bob_id) == 1)
@@ -482,8 +556,8 @@ try:
     check('mybb recount filled the topic cells',
           sql("SELECT posts_count FROM topics WHERE title='%s mybb topic A'" % MARK) == '2')
     check('mybb guard mapped every topic and post',
-          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='topic'" % SRC) == 3
-          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='post'" % SRC) == 5)
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='topic'" % SRC) == 4
+          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='post'" % SRC) == 10)
     my_cells = sql("SELECT posts_count,last_post_at,last_post_user_id FROM topics WHERE title LIKE '%s mybb%%' ORDER BY id" % MARK)
     my_forum_cells = sql("SELECT topics_count,posts_count,last_topic_id FROM forums WHERE name LIKE '%s mybb%%' ORDER BY id" % MARK)
     my_member_cells = sql("SELECT id,posts_count FROM users WHERE id IN (%d,%d) ORDER BY id" % (guest, bob_id))
@@ -493,7 +567,7 @@ try:
     check('mybb re-run finished', 'Import finished.' in run6, why(run6))
     check('mybb re-run inserts zero rows', rows() == after_my, (after_my, rows()))
     check('mybb re-run adds no guard rows',
-          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 20)
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 27)
     check('mybb re-run leaves topic, forum and member cells alone',
           sql("SELECT posts_count,last_post_at,last_post_user_id FROM topics WHERE title LIKE '%s mybb%%' ORDER BY id" % MARK) == my_cells
           and sql("SELECT topics_count,posts_count,last_topic_id FROM forums WHERE name LIKE '%s mybb%%' ORDER BY id" % MARK) == my_forum_cells

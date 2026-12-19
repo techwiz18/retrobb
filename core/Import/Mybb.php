@@ -19,6 +19,16 @@ class Mybb extends Base
 {
     public const TABLES = ['users', 'forums', 'threads', 'posts'];
 
+    /** The source tally is only a seed: the recount makes it match what imported. */
+    public const RECOUNT_MEMBER_POSTS = true;
+
+    // MyBB's default primary user groups.
+    private const GROUP_SUPER_MOD = 3;
+    private const GROUP_ADMIN = 4;
+    private const GROUP_AWAITING = 5;
+    private const GROUP_MOD = 6;
+    private const GROUP_BANNED = 7;
+
     public function counts(): array
     {
         [$cats, $forums] = $this->fetchStructure();
@@ -91,8 +101,8 @@ class Mybb extends Base
 
     // --- users -------------------------------------------------------------
 
-    /** Primary groups left out: 5 Awaiting Activation, 7 Banned. */
-    private const SKIPPED_GROUPS = '5, 7';
+    /** Primary groups left out: Awaiting Activation and Banned. */
+    private const SKIPPED_GROUPS = self::GROUP_AWAITING . ', ' . self::GROUP_BANNED;
 
     private function countUsers(): int
     {
@@ -103,15 +113,13 @@ class Mybb extends Base
     public function fetchUsers(int $off, int $lim): array
     {
         $u = $this->table('users');
-        $st = $this->src->prepare(
-            "SELECT uid, username, email, password, salt, usergroup, regdate, postnum
-             FROM $u WHERE usergroup NOT IN (" . self::SKIPPED_GROUPS . ') ORDER BY uid LIMIT ? OFFSET ?'
-        );
-        $st->bindValue(1, $lim, \PDO::PARAM_INT);
-        $st->bindValue(2, $off, \PDO::PARAM_INT);
-        $st->execute();
         $out = [];
-        foreach ($st->fetchAll() as $r) {
+        foreach ($this->page(
+            "SELECT uid, username, email, password, salt, usergroup, regdate, postnum
+             FROM $u WHERE usergroup NOT IN (" . self::SKIPPED_GROUPS . ') ORDER BY uid LIMIT ? OFFSET ?',
+            $off,
+            $lim
+        ) as $r) {
             $gid = (int) $r['usergroup'];
             $out[] = [
                 'old_id' => (int) $r['uid'],
@@ -120,9 +128,12 @@ class Mybb extends Base
                 'passhash' => (string) $r['password'],
                 'scheme' => 'mybb',
                 'salt' => (string) ($r['salt'] ?? ''),
-                // Primary group only: 4 Administrators, 3 Super Moderators, 6 Moderators.
-                'group' => self::groupFor($gid === 4, $gid === 3 || $gid === 6),
-                'created' => date('Y-m-d H:i:s', max(0, (int) $r['regdate'])),
+                // Primary group only.
+                'group' => self::groupFor(
+                    $gid === self::GROUP_ADMIN,
+                    $gid === self::GROUP_SUPER_MOD || $gid === self::GROUP_MOD
+                ),
+                'created' => self::stamp($r['regdate']),
                 'posts' => max(0, (int) $r['postnum']),
             ];
         }
@@ -131,35 +142,56 @@ class Mybb extends Base
 
     // --- topics and posts ---------------------------------------------------
 
+    /**
+     * The forums the run creates, as an SQL list for the preview: a thread
+     * outside them (link forum, category, unknown forum) is skipped by the run.
+     */
+    private function importableForums(): string
+    {
+        $ids = array_map(static fn (array $f): int => $f['old_id'], $this->fetchStructure()[1]);
+        return $ids ? implode(',', $ids) : '0';
+    }
+
     /** SQL fragment: a thread alias that is visible and not a moved stub. */
     private static function liveThread(string $alias): string
     {
         return "$alias.visible=1 AND $alias.closed NOT LIKE 'moved|%'";
     }
 
-    /** MyBB quote dialect → ours: [quote='Bob' pid='1' dateline='2'] -> [quote=Bob]. */
+    /**
+     * MyBB quote dialect → ours: [quote='Bob' pid='1' dateline='2'] -> [quote=Bob].
+     * The name ends at its closing quote followed by a ` pid=`/` dateline=`
+     * attribute or the closing bracket, so apostrophes, spaces, the other
+     * quote character and `]` inside a name survive; brackets are dropped from
+     * the name because ours ends at the first `]`. A bare [quote] is untouched.
+     */
     public static function convertBody(string $text): string
     {
-        return (string) preg_replace('/\[quote=([\'"])(.+?)\1[^\]]*\]/i', '[quote=$2]', $text);
+        return (string) preg_replace_callback(
+            '/\[quote=([\'"])(.*?)\1(?:\s+(?:pid|dateline)=[^\]]*)?\]/i',
+            static fn (array $m): string => '[quote=' . str_replace([']', '['], '', $m[2]) . ']',
+            $text
+        );
     }
 
     private function countTopics(): int
     {
-        return $this->count('SELECT COUNT(*) FROM ' . $this->table('threads') . ' t WHERE ' . self::liveThread('t'));
+        return $this->count(
+            'SELECT COUNT(*) FROM ' . $this->table('threads') . ' t WHERE ' . self::liveThread('t')
+            . ' AND t.fid IN (' . $this->importableForums() . ')'
+        );
     }
 
     /** @return normalized topic rows ordered by id. */
     public function fetchTopics(int $off, int $lim): array
     {
-        $st = $this->src->prepare(
-            'SELECT t.tid, t.fid, t.subject, t.uid, t.dateline, t.views, t.sticky, t.closed FROM '
-            . $this->table('threads') . ' t WHERE ' . self::liveThread('t') . ' ORDER BY t.tid LIMIT ? OFFSET ?'
-        );
-        $st->bindValue(1, $lim, \PDO::PARAM_INT);
-        $st->bindValue(2, $off, \PDO::PARAM_INT);
-        $st->execute();
         $out = [];
-        foreach ($st->fetchAll() as $r) {
+        foreach ($this->page(
+            'SELECT t.tid, t.fid, t.subject, t.uid, t.dateline, t.views, t.sticky, t.closed FROM '
+            . $this->table('threads') . ' t WHERE ' . self::liveThread('t') . ' ORDER BY t.tid LIMIT ? OFFSET ?',
+            $off,
+            $lim
+        ) as $r) {
             $title = trim((string) $r['subject']);
             $out[] = [
                 'old_id' => (int) $r['tid'],
@@ -168,7 +200,7 @@ class Mybb extends Base
                 'pinned' => (int) $r['sticky'] === 1 ? 1 : 0,
                 'locked' => (int) $r['closed'] === 1 ? 1 : 0,
                 'views' => max(0, (int) $r['views']),
-                'created' => date('Y-m-d H:i:s', max(0, (int) $r['dateline'])),
+                'created' => self::stamp($r['dateline']),
                 'starter_old' => (int) $r['uid'],
             ];
         }
@@ -180,22 +212,21 @@ class Mybb extends Base
         return $this->count(
             'SELECT COUNT(*) FROM ' . $this->table('posts') . ' p JOIN ' . $this->table('threads')
             . ' t ON t.tid=p.tid WHERE p.visible=1 AND ' . self::liveThread('t')
+            . ' AND t.fid IN (' . $this->importableForums() . ')'
         );
     }
 
     /** @return normalized post rows ordered by id. */
     public function fetchPosts(int $off, int $lim): array
     {
-        $st = $this->src->prepare(
+        $out = [];
+        foreach ($this->page(
             'SELECT p.pid, p.tid, p.uid, p.username, p.dateline, p.subject, p.message FROM '
             . $this->table('posts') . ' p JOIN ' . $this->table('threads')
-            . ' t ON t.tid=p.tid WHERE p.visible=1 AND ' . self::liveThread('t') . ' ORDER BY p.pid LIMIT ? OFFSET ?'
-        );
-        $st->bindValue(1, $lim, \PDO::PARAM_INT);
-        $st->bindValue(2, $off, \PDO::PARAM_INT);
-        $st->execute();
-        $out = [];
-        foreach ($st->fetchAll() as $r) {
+            . ' t ON t.tid=p.tid WHERE p.visible=1 AND ' . self::liveThread('t') . ' ORDER BY p.pid LIMIT ? OFFSET ?',
+            $off,
+            $lim
+        ) as $r) {
             $out[] = [
                 'old_id' => (int) $r['pid'],
                 'topickey' => (int) $r['tid'],
@@ -203,7 +234,7 @@ class Mybb extends Base
                 'guestname' => self::guestLabel((string) ($r['username'] ?? '')),
                 'subject' => mb_substr(trim((string) ($r['subject'] ?? '')), 0, 120),
                 'body' => self::convertBody((string) $r['message']),
-                'created' => date('Y-m-d H:i:s', max(0, (int) $r['dateline'])),
+                'created' => self::stamp($r['dateline']),
             ];
         }
         return $out;

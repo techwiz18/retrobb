@@ -12,6 +12,12 @@ use PDO;
  */
 abstract class Base
 {
+    /**
+     * True when members' post counts are recounted from the imported posts at
+     * the end of a run, instead of the source tally plus one per post.
+     */
+    public const RECOUNT_MEMBER_POSTS = false;
+
     protected PDO $src;
     protected string $pre;
     protected string $db;
@@ -66,6 +72,25 @@ abstract class Base
             }
         }
         return $missing;
+    }
+
+    /**
+     * Run a prepared `... LIMIT ? OFFSET ?` query and return its rows. The
+     * query's last two placeholders are the page size and offset.
+     */
+    protected function page(string $sql, int $off, int $lim): array
+    {
+        $st = $this->src->prepare($sql);
+        $st->bindValue(1, $lim, PDO::PARAM_INT);
+        $st->bindValue(2, $off, PDO::PARAM_INT);
+        $st->execute();
+        return $st->fetchAll();
+    }
+
+    /** A source unix timestamp as a board datetime; junk or negatives become the epoch. */
+    protected static function stamp(mixed $unix): string
+    {
+        return date('Y-m-d H:i:s', max(0, (int) $unix));
     }
 
     protected function count(string $sql, array $params = []): int
