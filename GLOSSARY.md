@@ -156,13 +156,14 @@ opens or refreshes the plugins page.
 _Avoid_: Plugin store, repository, marketplace
 
 **Catalog entry**:
-One plugin a catalog offers: its plugin identity, display metadata, version,
-zip URL and zip SHA-256.
+One plugin a catalog offers: its plugin identity, name, version, description,
+author, zip URL and zip SHA-256. All seven fields are required.
 _Avoid_: Listing, package
 
 **Staged plugin**:
 A plugin directory that is on disk but has no enabled state, so it is listed
-and validated but never loaded.
+and validated but never loaded. Zip upload and catalog install both leave a
+plugin staged.
 _Avoid_: Pending plugin, inactive plugin
 
 ## Startup

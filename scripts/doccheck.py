@@ -340,6 +340,55 @@ def check_release_ready() -> None:
         ok(f"newest CHANGELOG section is [{version}]")
 
 
+def php_int(src: str, const: str) -> int | None:
+    """Value of `const NAME = 5;` or `= 5 * 1024 * 1024;` in PHP source."""
+    m = re.search(rf"const {const} = (\d+(?: \* \d+)*);", src)
+    if not m:
+        return None
+    n = 1
+    for part in m.group(1).split("*"):
+        n *= int(part)
+    return n
+
+
+def check_plugin_catalog_doc() -> None:
+    """docs/plugin-catalogs.md must quote the shipped limits, and the route
+    matrix must list every /admin/plugins/* route."""
+    doc_path = ROOT / "docs" / "plugin-catalogs.md"
+    if not doc_path.exists():
+        fail("docs/plugin-catalogs.md is missing")
+        return
+    doc = read(doc_path)
+    cat = read(ROOT / "core" / "PluginCatalog.php")
+    inst = read(ROOT / "core" / "PluginInstaller.php")
+    want = [
+        ("PluginCatalog::FORMAT", php_int(cat, "FORMAT"), 1),
+        ("PluginCatalog::MAX_ENTRIES", php_int(cat, "MAX_ENTRIES"), 1),
+        ("PluginCatalog::MAX_CATALOGS", php_int(cat, "MAX_CATALOGS"), 1),
+        ("PluginCatalog::CACHE_SECONDS (minutes)", php_int(cat, "CACHE_SECONDS"), 60),
+        ("PluginCatalog::MAX_BODY (KiB)", php_int(cat, "MAX_BODY"), 1024),
+        ("PluginInstaller::MAX_ENTRIES", php_int(inst, "MAX_ENTRIES"), 1),
+        ("PluginInstaller::MAX_FILE_BYTES (MiB)", php_int(inst, "MAX_FILE_BYTES"), 1048576),
+        ("PluginInstaller::MAX_TOTAL_BYTES (MiB)", php_int(inst, "MAX_TOTAL_BYTES"), 1048576),
+        ("PluginInstaller::MAX_ZIP_BYTES (MiB)", php_int(inst, "MAX_ZIP_BYTES"), 1048576),
+    ]
+    for label, raw, div in want:
+        if raw is None:
+            fail(f"{label}: constant not found in source")
+            continue
+        shown = str(raw // div)
+        if re.search(rf"\b{shown}\b", doc):
+            ok(f"{label} = {shown} stated")
+        else:
+            fail(f"docs/plugin-catalogs.md does not state {label} = {shown}")
+    matrix = read(ROOT / "docs" / "security" / "route-matrix.md")
+    for path in re.findall(r"#\^(/admin/plugins/[a-z/]+)\$#", read(ROOT / "public" / "index.php")):
+        if f"`{path}`" in matrix:
+            ok(f"route-matrix lists {path}")
+        else:
+            fail(f"route-matrix.md has no row for {path}")
+
+
 def main() -> int:
     if not README.exists():
         print("SETUP: README.md not found")
@@ -366,6 +415,8 @@ def main() -> int:
     print("- release stage (Status, roadmap)")
     check_status_claims(readme)
     check_roadmap_planned(readme)
+    print("- plugin catalog doc vs code")
+    check_plugin_catalog_doc()
     if "--release" in sys.argv:
         print("- release gate (CHANGELOG cut for this version)")
         check_release_ready()
