@@ -59,4 +59,10 @@ class Mail
     {
         return canonical_absolute_url('/verify-email?token=' . $token);
     }
+
+    /** '' when board_url is unset — callers must not send the cancel mail. */
+    public static function cancelErasureLink(string $token): string
+    {
+        return canonical_absolute_url('/erase-account/cancel?token=' . $token);
+    }
 }

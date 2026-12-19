@@ -296,6 +296,8 @@ try:
     AUX['admin_target'] = mkuser('zz13_admin_target', 'admin')
     AUX['report_author'] = mkuser('zz13_report_author', 'member')
     AUX['verify_target'] = mkuser('zz13_verify_target', 'member')
+    AUX['erase_admin'] = mkuser('zz13_erase_admin', 'member')
+    AUX['erase_super'] = mkuser('zz13_erase_super', 'member')
     sql("UPDATE users SET email_verified=0 WHERE id=%d" % AUX['verify_target'])
 
     FORUM = int_sql("SELECT id FROM forums ORDER BY id LIMIT 1")
@@ -418,6 +420,18 @@ try:
     drive('resend verification', 'member', '/verify-email/resend',
           lambda who: {}, loc='/verify-email')
 
+    # Self-service erasure (#189): the member route is driven with a wrong
+    # password so no tier can start a real erasure; the refusal is the same
+    # flash and redirect for every signed-in tier.
+    def erase_truth(who, _got):
+        check('erase account: %s wrong password starts nothing' % who,
+              sql("SELECT COUNT(*) FROM users WHERE erasure_requested_at IS NOT NULL "
+                  "AND id=%d" % SESS[who]['id']) == '0')
+
+    drive('erase account (wrong password)', 'member', '/settings/erase',
+          lambda who: {'password': 'zz13-wrong-password'}, loc='/settings/erase',
+          truth=erase_truth)
+
     # PM compose + delete, drafts: shared fixtures per signed-in tier.
     for who in TIERS:
         subject = 'zz13 pm %s' % who
@@ -477,6 +491,15 @@ try:
     drive('settings profile', 'member', '/settings/profile',
           lambda who: {'form': 'profile', 'email': emails[who], 'bio': bios[who], 'email_password': PW},
           truth=profile_truth)
+
+    def export_truth(who, got):
+        check('data export: %s download is JSON for their own account' % who,
+              '"username": "zz13_%s"' % who in got[2])
+        check('data export: %s clock started' % who,
+              sql("SELECT last_export_at IS NOT NULL FROM users WHERE id=%d" % SESS[who]['id']) == '1')
+
+    drive('data export', 'member', '/settings/export', lambda who: {'password': PW},
+          status=(200,), truth=export_truth)
 
     # MFA POSTs change credentials. Prove the tier gate with a stale token so
     # no probe enrolls a factor, spends a step-up window or rotates codes.
@@ -858,6 +881,21 @@ try:
     drive('verify member', 'admin', '/admin/user/%d/verify' % AUX['verify_target'],
           lambda who: {}, loc='/admin/users', truth=verify_truth)
 
+    # One erase target per allowed tier: the first erasure removes its row.
+    erase_who = {'admin': ('erase_admin', 'zz13_erase_admin'),
+                 'super': ('erase_super', 'zz13_erase_super')}
+
+    def erase_truth(who, _got):
+        check('erase member: %s removed the member' % who,
+              sql("SELECT COUNT(*) FROM users WHERE id=%d" % AUX[erase_who[who][0]]) == '0')
+
+    drive('erase member', 'admin',
+          lambda who: '/admin/user/%d/erase' % AUX[erase_who[who][0]],
+          lambda who: {'username': erase_who[who][1]}, loc='/admin/users', truth=erase_truth)
+
+    drive('run erasure (tier only)', 'admin',
+          '/admin/erasures/%d/run' % AUX['verify_target'], lambda who: {}, stale=True)
+
     drive('mfa reset (tier only)', 'super',
           '/admin/user/%d/mfa-reset' % AUX['group_target'], lambda who: {}, stale=True)
 
@@ -882,6 +920,8 @@ try:
                                                'password': 'zz13-newpass',
                                                'password2': 'zz13-newpass'}),
         ('verify email', '/verify-email', {'token': 'f' * 64}),
+        ('cancel erasure link', '/erase-account/cancel', {'token': 'f' * 64}),
+        ('cancel erasure sign-in', '/login/erasure', {}),
         ('logout', '/logout', {}),
     ):
         for who in TIERS:

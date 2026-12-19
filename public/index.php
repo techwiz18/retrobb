@@ -125,6 +125,12 @@ $r->get('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginForm'])
 $r->post('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginSubmit']);
 $r->get('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeForm']);
 $r->post('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeSubmit']);
+$r->get('#^/login/erasure$#', [\RetroBB\Controllers\ErasureController::class, 'pendingPage']);
+$r->post('#^/login/erasure$#', [\RetroBB\Controllers\ErasureController::class, 'pendingCancel']);
+$r->get('#^/erase-account/cancel$#', [\RetroBB\Controllers\ErasureController::class, 'cancelLinkPage']);
+$r->post('#^/erase-account/cancel$#', [\RetroBB\Controllers\ErasureController::class, 'cancelLinkSubmit']);
+$r->get('#^/settings/erase$#', [\RetroBB\Controllers\ErasureController::class, 'settingsForm']);
+$r->post('#^/settings/erase$#', [\RetroBB\Controllers\ErasureController::class, 'settingsSubmit']);
 $r->get('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotForm']);
 $r->post('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotSubmit']);
 $r->get('#^/reset-password$#', [\RetroBB\Controllers\AuthController::class, 'resetForm']);
@@ -136,6 +142,7 @@ $r->post('#^/logout$#', [\RetroBB\Controllers\AuthController::class, 'logout']);
 $r->get('#^/members$#', [\RetroBB\Controllers\ProfileController::class, 'index']);
 $r->get('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsForm']);
 $r->post('#^/settings/profile$#', [\RetroBB\Controllers\ProfileController::class, 'settingsSubmit']);
+$r->post('#^/settings/export$#', [\RetroBB\Controllers\ExportController::class, 'download']);
 $r->get('#^/settings/security$#', [\RetroBB\Controllers\MfaController::class, 'securityPage']);
 $r->post('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'startEnrollment']);
 $r->get('#^/settings/security/enroll$#', [\RetroBB\Controllers\MfaController::class, 'enrollmentPage']);
@@ -170,6 +177,8 @@ $r->get('#^/admin/security$#', [\RetroBB\Controllers\Admin\SettingsAdminControll
 $r->post('#^/admin/security/app-key$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'generateAppKey']);
 $r->get('#^/admin/structure$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'structurePage']);
 $r->get('#^/admin/bans$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'bansPage']);
+$r->get('#^/admin/erasures$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'erasuresPage']);
+$r->post('#^/admin/erasures/(\d+)/run$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'runErasure']);
 $r->get('#^/admin/users$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'usersPage']);
 $r->get('#^/admin/modlog$#', [\RetroBB\Controllers\Admin\MaintenanceAdminController::class, 'modlogPage']);
 // AdminCP entry to the shared mod queue (same content as /mod/reports but
@@ -186,6 +195,8 @@ $r->post('#^/admin/user/(\d+)/group$#', [\RetroBB\Controllers\Admin\UsersAdminCo
 $r->post('#^/admin/user/(\d+)/super$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'superToggle']);
 $r->post('#^/admin/user/(\d+)/mfa-reset$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'mfaReset']);
 $r->post('#^/admin/user/(\d+)/verify$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'verifyUser']);
+$r->get('#^/admin/user/(\d+)/erase$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'eraseForm']);
+$r->post('#^/admin/user/(\d+)/erase$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'erase']);
 $r->post('#^/admin/category/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'moveCategory']);
 $r->get('#^/admin/category/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editCategoryForm']);
 $r->post('#^/admin/category/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameCategory']);

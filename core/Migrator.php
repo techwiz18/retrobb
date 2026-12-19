@@ -6,6 +6,7 @@ namespace RetroBB\Core;
 require_once __DIR__ . '/Db.php';
 require_once __DIR__ . '/Settings.php';
 require_once __DIR__ . '/Plugins.php';
+require_once __DIR__ . '/DeletedUser.php';
 
 /** The migration runner (issue #104). CLI, installer and AdminCP "Database
  *  updates" all call this one method; none of them includes a CLI script. */
@@ -215,7 +216,7 @@ final class Migrator
         //   already are UTF-8 and survive the trip byte-identical.
         try {
             $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
-            $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens'];
+            $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens', 'erasure_cancels'];
             $nonMb4 = $pdo->query(
                 "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=" . $pdo->quote($dbName)
             )->fetchAll(\PDO::FETCH_ASSOC);
@@ -281,5 +282,8 @@ final class Migrator
             // returning 403.
             $bootstrapSuper();
         }
+
+        // Last, so a fresh board's demo seed and owner keep the first ids.
+        DeletedUser::ensure($pdo);
     }
 }

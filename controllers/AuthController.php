@@ -210,6 +210,12 @@ class AuthController
             return;
         }
         $user = User::findByLogin($login);
+        // No scheduler: a due Pending erasure runs on the first sign-in attempt
+        // for that account (#189). The account is then simply not found.
+        if ($user && \RetroBB\Models\PendingErasure::isDue($user)
+            && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id'])) {
+            $user = null;
+        }
         if (!$user || !\RetroBB\Core\Passwords::verify($pass, $user)) {
             self::loginFailed($tkey);
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Invalid login.']);
@@ -233,6 +239,8 @@ class AuthController
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => $msg]);
             return;
         }
+        // A Pending erasure signs in to one page only (cancel), after the factor too.
+        $pending = \RetroBB\Models\PendingErasure::isPending($user);
         // The password is only the first factor. Hold the intent in the
         // session and leave Auth::login() to the challenge; nothing else on
         // the board may see this visitor as signed in.
@@ -254,6 +262,9 @@ class AuthController
         }
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);
+        if ($pending) {
+            ErasureController::holdForCancel($user, false);
+        }
         Auth::login($user);
         // Opt-in, after the full sign-in: registration and a pending
         // second-factor challenge never reach this line with a token.

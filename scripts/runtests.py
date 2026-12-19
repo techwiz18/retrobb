@@ -62,6 +62,7 @@ SUITES = [
     'deltest',
     'readonly',
     'admincheck',
+    'adminerasetest',
     'concurrency',
     'viewcount',
     'viewstrict',
@@ -82,6 +83,10 @@ SUITES = [
     'prunetest',
     'livebuildtest',
     'pluginpendingtest',
+    'deletedusertest',
+    'erasuretest',
+    'exporttest',
+    'selferasuretest',
 ]
 
 

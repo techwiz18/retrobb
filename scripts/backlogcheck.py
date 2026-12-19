@@ -44,12 +44,12 @@ try:
     for n in range(50):
         sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at)"
             " VALUES ('zz115_member_%d', 'zz115m%d@example.com', 'x', 'member', 1, NOW())" % (n, n))
-    total_users = int(sql("SELECT COUNT(*) FROM users"))
+    total_users = int(sql("SELECT COUNT(*) FROM users WHERE user_group<>'deleted'"))
     pages = max(1, -(-total_users // 50))
     check('members list has a second page', pages >= 2, '%d users' % total_users)
     # Page truth comes from the DB at test time, never hardcoded (issue #9).
-    last_p1 = sql("SELECT username FROM users ORDER BY id ASC LIMIT 1 OFFSET 49")
-    first_p2 = sql("SELECT username FROM users ORDER BY id ASC LIMIT 1 OFFSET 50")
+    last_p1 = sql("SELECT username FROM users WHERE user_group<>'deleted' ORDER BY id ASC LIMIT 1 OFFSET 49")
+    first_p2 = sql("SELECT username FROM users WHERE user_group<>'deleted' ORDER BY id ASC LIMIT 1 OFFSET 50")
     code, _, p2 = get(admin, '/members?page=2')
     check('members page 2 renders 200', code == 200, code)
     check('members page 2 starts at the 51st account',

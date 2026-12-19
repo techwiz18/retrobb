@@ -1733,8 +1733,8 @@ try:
     counts = overview_counts(html)
     rows = overview_rows(html)
     by_id = {r['id']: r for r in rows}
-    total = int(sql('SELECT COUNT(*) FROM users'))
-    enrolled_total = int(sql('SELECT COUNT(*) FROM users u WHERE EXISTS'
+    total = int(sql("SELECT COUNT(*) FROM users WHERE user_group<>'deleted'"))
+    enrolled_total = int(sql('SELECT COUNT(*) FROM users u WHERE u.user_group<>\'deleted\' AND EXISTS'
                              ' (SELECT 1 FROM mfa_credentials c WHERE c.user_id=u.id)'))
     check('the security tab renders the enrollment overview',
           status == 200 and 'mfa-overview' in html, status)

@@ -299,7 +299,12 @@ class Auth
         } catch (\Throwable) {
             return;
         }
-        if (!$fresh) {
+        if (!$fresh || $fresh['user_group'] === DeletedUser::GROUP) {
+            self::logout(true);
+            return;
+        }
+        // A Pending erasure (#189) locks the account: no session survives it.
+        if (!empty($fresh['erasure_requested_at'])) {
             self::logout(true);
             return;
         }
@@ -359,7 +364,7 @@ class Auth
             \RetroBB\Models\RememberToken::clearCookie();
             return false;
         }
-        if (!$user || $ban) {
+        if (!$user || $ban || $user['user_group'] === DeletedUser::GROUP || !empty($user['erasure_requested_at'])) {
             \RetroBB\Models\RememberToken::revokeAll($id);
             \RetroBB\Models\RememberToken::clearCookie();
             return false;

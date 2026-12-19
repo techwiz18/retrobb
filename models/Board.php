@@ -229,11 +229,11 @@ class Board
         $pdo = Db::pdo();
         try {
             return [
-                'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users')->fetch()['c'],
+                'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql())->fetch()['c'],
                 'posts' => (int) $pdo->query('SELECT COUNT(*) c FROM posts WHERE deleted=0')->fetch()['c'],
                 'topics' => (int) $pdo->query('SELECT COUNT(*) c FROM topics WHERE deleted=0')->fetch()['c'],
-                'newest' => $pdo->query('SELECT username FROM users ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
-                'newest_id' => (int) ($pdo->query('SELECT id FROM users ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
+                'newest' => $pdo->query('SELECT username FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
+                'newest_id' => (int) ($pdo->query('SELECT id FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
             ];
         } catch (\Throwable) {
             return ['users' => 0, 'posts' => 0, 'topics' => 0, 'newest' => '—'];

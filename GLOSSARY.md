@@ -205,3 +205,29 @@ The closure that applies to non-staff visitors while the core schema is
 behind. It is separate from the owner-chosen board closed setting; if both
 apply, the update closure's notice wins.
 _Avoid_: Maintenance mode
+
+## Account erasure and data export
+
+**Erasure**:
+Removing a member's identity and personal data while their contributions stay,
+attributed to the **Deleted user**. Started by the member or an admin.
+_Avoid_: Account deletion, hard delete, GDPR delete
+
+**Pending erasure**:
+The 14-day period after a member asks to erase their own account, during which
+they can only sign in to cancel. Admin-started erasure skips it.
+_Avoid_: Grace period, soft delete, deactivation
+
+**Deleted user**:
+The single shared stand-in that content is attributed to after erasure.
+_Avoid_: Ghost user, anonymous
+
+**Data export**:
+A member's own copy of the personal data the board holds about them, excluding
+secrets, delivered directly to them.
+_Avoid_: Backup, data dump
+
+**Ban fingerprint**:
+A one-way hash of an erased member's email kept with an active ban so erasure
+cannot evade it.
+_Avoid_: Email hash
