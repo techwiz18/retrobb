@@ -32,6 +32,9 @@ class Scan(HTMLParser):
         self.links, self.loads, self.ids, self.version = [], [], set(), None
         self.styles = []
         self._in_style = False
+        self.body_class = None
+        self.inline_script = False
+        self._script_src = False
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v or '') for k, v in attrs}
@@ -43,6 +46,11 @@ class Scan(HTMLParser):
             self.version = a.get('content')
         if tag == 'style':
             self._in_style = True
+        if tag == 'body':
+            self.body_class = a.get('class', '')
+        if tag == 'script':
+            self._script_src = bool(a.get('src'))
+            self.inline_script = self.inline_script or not self._script_src
         if tag == 'link' and a.get('href'):
             self.loads.append(a['href'])
         elif tag == 'a' and a.get('href') is not None:
@@ -60,6 +68,18 @@ class Scan(HTMLParser):
     def handle_data(self, data):
         if self._in_style:
             self.styles.append(data)
+
+
+# Forbidden in the page and in every script: cookies, and any storage that is
+# not localStorage. A static scan of source text, so each rule names its token.
+FORBIDDEN_JS = [
+    (re.compile(r'document\s*\.\s*cookie|cookieStore|Set-Cookie', re.I), 'cookie access'),
+    (re.compile(r'sessionStorage|indexedDB|openDatabase|caches\s*\.'), 'storage other than localStorage'),
+]
+
+
+def forbidden_in(text):
+    return [why for rx, why in FORBIDDEN_JS if rx.search(text)]
 
 
 def css_refs(css):
@@ -122,6 +142,14 @@ def main():
     for f, s in scans.items():
         if s.version != want:
             problems.append(f'{rel(f)}: version {s.version!r} != RETROBB_VERSION {want!r}')
+        if s.inline_script:
+            problems.append(f'{rel(f)}: inline <script> (use a local assets/*.js file)')
+        classes = (s.body_class or '').split()
+        if 'skin-classic' not in classes or 'theme-auto' not in classes \
+                or any(c in classes for c in ('theme-dark', 'theme-light', 'skin-midnight', 'skin-silver')):
+            problems.append(f'{rel(f)}: <body> must be Classic + Auto in markup (JS-off fallback), got "{s.body_class}"')
+        for why in forbidden_in(open(f, encoding='utf-8').read()):
+            problems.append(f'{rel(f)}: {why}')
         for ref in s.links:
             resolve(f, ref, 'link')
         for ref in s.loads:
@@ -134,6 +162,9 @@ def main():
                 if EXTERNAL.match(ref) and not ref.startswith('data:'):
                     problems.append(f'{rel(f)}: external resource load "{ref}" in inline style')
     for f in files:
+        if f.endswith('.js'):
+            for why in forbidden_in(open(f, encoding='utf-8').read()):
+                problems.append(f'{rel(f)}: {why}')
         if f.endswith('.css'):
             for ref in css_refs(open(f, encoding='utf-8').read()):
                 if ref.startswith('data:'):

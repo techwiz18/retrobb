@@ -1,7 +1,7 @@
 # Project website (`site/`)
 
-Static HTML + CSS for the RetroBB project site (spec #218). No JavaScript
-framework, no external requests, no cookies. Not part of the runtime set, the
+Static HTML + CSS for the RetroBB project site (spec #218). One tiny dependency-free script (`assets/skin.js`, the
+skin switcher), no external requests, no cookies. Not part of the runtime set, the
 release zip or the `live` branch.
 
 ## Working on it
@@ -16,6 +16,10 @@ release zip or the `live` branch.
   `order:` (nav position), then a line `---`, then the body HTML. Use
   `{{root}}` for links between pages (`<a href="{{root}}download.html">`) and
   `{{version}}` for the version. Pages need no edit to any shared file.
+- Skins: Classic, Midnight, Silver, each Light, Dark or Auto, picked in the nav
+  row by `assets/skin.js` and kept in `localStorage` only. Markup is always
+  Classic + Auto, so JS off falls back to that; sitecheck enforces it, plus no
+  cookies and no inline scripts.
 - Shared chrome: `site/layout.html`. Styles: `site/assets/site.css` (the Classic
   tokens are prepended from `public/assets/style-retro.css` at build time).
 - Pages generated from other sources (docs, changelog): add a function to
