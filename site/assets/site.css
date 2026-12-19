@@ -1,0 +1,23 @@
+/* Project site styles. Tokens (:root, body.skin-*) are prepended by
+   scripts/build-site.py from public/assets/style-retro.css; reuse them
+   (var(--panel), var(--border), ...) rather than hard-coding colours. */
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); font:15px/1.55 Tahoma, Verdana, Arial, sans-serif; color:var(--text); }
+a { color:var(--link); }
+.page-wrap { max-width:880px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px var(--panel) inset, 3px 3px 0 rgba(0,0,0,.35); }
+.topbar { display:flex; align-items:center; gap:12px; padding:14px 16px; background:var(--header-bg); color:var(--header-text); flex-wrap:wrap; box-shadow:inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35); }
+.topbar a { color:var(--header-text); text-decoration:none; }
+.logo { flex:1 1 auto; }
+.logo a { font-size:18px; font-weight:bold; letter-spacing:.5px; }
+.floppy { width:22px; height:22px; vertical-align:-4px; }
+.tagline { font-size:12px; margin-left:8px; }
+.navrow { padding:6px 12px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12px; }
+.navrow a { margin-right:12px; }
+.navrow a[aria-current="page"] { font-weight:bold; text-decoration:none; color:var(--text); }
+main { padding:12px; }
+.maintitle { font-weight:bold; font-size:18px; line-height:1.3; padding:4px 0 6px; border-bottom:2px solid var(--border); margin:8px 0; }
+.cat-row { background:var(--cat); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); color:var(--strong-text); font-weight:bold; font-size:13px; padding:6px 10px; margin:14px 0 0; border:1px solid var(--border); }
+.panel { border:1px solid var(--border); border-top:0; padding:10px; background:var(--row); }
+.statstrip { display:flex; flex-wrap:wrap; gap:16px; padding:6px 10px; background:var(--sub-bg); color:var(--sub-text); border:1px solid var(--border); border-top:0; font-size:12px; }
+.sitefoot { padding:8px 12px; border-top:1px solid var(--border); background:var(--bar-bg); color:var(--muted); font-size:12px; }
+:focus-visible { outline:2px solid var(--link); outline-offset:2px; }
