@@ -10,8 +10,9 @@ namespace RetroBB\Core\Import;
  *   parent and its nearest category ancestor as category; link forums
  *   (`linkto` set) are skipped and never count as an ancestor; a forum with
  *   no category ancestor is flagged `uncategorised` and lands in "Imported"
- * - users, topics, posts: fetched by their own methods below (kept apart so
- *   each can grow without touching the structure code)
+ * - users: fetched by their own method (kept apart from structure)
+ * - topics: visible only; moved stubs (closed `moved|<id>`) skipped; sticky
+ *   and closed carried; posts: visible posts of those topics, by id
  * - skipped: polls, attachments, PMs, bans, avatars, permissions
  */
 class Mybb extends Base
@@ -101,29 +102,83 @@ class Mybb extends Base
         return [];
     }
 
-    // --- topics (extended by the MyBB topics/posts ticket) ----------------
+    // --- topics and posts ---------------------------------------------------
+
+    /** SQL fragment: a thread alias that is visible and not a moved stub. */
+    private static function liveThread(string $alias): string
+    {
+        return "$alias.visible=1 AND $alias.closed NOT LIKE 'moved|%'";
+    }
+
+    /** MyBB quote dialect → ours: [quote='Bob' pid='1' dateline='2'] -> [quote=Bob]. */
+    public static function convertBody(string $text): string
+    {
+        return (string) preg_replace('/\[quote=([\'"])(.+?)\1[^\]]*\]/i', '[quote=$2]', $text);
+    }
 
     private function countTopics(): int
     {
-        return 0;
+        return $this->count('SELECT COUNT(*) FROM ' . $this->table('threads') . ' t WHERE ' . self::liveThread('t'));
     }
 
     /** @return normalized topic rows ordered by id. */
     public function fetchTopics(int $off, int $lim): array
     {
-        return [];
+        $st = $this->src->prepare(
+            'SELECT t.tid, t.fid, t.subject, t.uid, t.dateline, t.views, t.sticky, t.closed FROM '
+            . $this->table('threads') . ' t WHERE ' . self::liveThread('t') . ' ORDER BY t.tid LIMIT ? OFFSET ?'
+        );
+        $st->bindValue(1, $lim, \PDO::PARAM_INT);
+        $st->bindValue(2, $off, \PDO::PARAM_INT);
+        $st->execute();
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $title = trim((string) $r['subject']);
+            $out[] = [
+                'old_id' => (int) $r['tid'],
+                'forumkey' => (int) $r['fid'],
+                'title' => mb_substr($title !== '' ? $title : '(no subject)', 0, 120),
+                'pinned' => (int) $r['sticky'] === 1 ? 1 : 0,
+                'locked' => (int) $r['closed'] === 1 ? 1 : 0,
+                'views' => max(0, (int) $r['views']),
+                'created' => date('Y-m-d H:i:s', max(0, (int) $r['dateline'])),
+                'starter_old' => (int) $r['uid'],
+            ];
+        }
+        return $out;
     }
-
-    // --- posts (extended by the MyBB topics/posts ticket) -----------------
 
     private function countPosts(): int
     {
-        return 0;
+        return $this->count(
+            'SELECT COUNT(*) FROM ' . $this->table('posts') . ' p JOIN ' . $this->table('threads')
+            . ' t ON t.tid=p.tid WHERE p.visible=1 AND ' . self::liveThread('t')
+        );
     }
 
     /** @return normalized post rows ordered by id. */
     public function fetchPosts(int $off, int $lim): array
     {
-        return [];
+        $st = $this->src->prepare(
+            'SELECT p.pid, p.tid, p.uid, p.username, p.dateline, p.subject, p.message FROM '
+            . $this->table('posts') . ' p JOIN ' . $this->table('threads')
+            . ' t ON t.tid=p.tid WHERE p.visible=1 AND ' . self::liveThread('t') . ' ORDER BY p.pid LIMIT ? OFFSET ?'
+        );
+        $st->bindValue(1, $lim, \PDO::PARAM_INT);
+        $st->bindValue(2, $off, \PDO::PARAM_INT);
+        $st->execute();
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $out[] = [
+                'old_id' => (int) $r['pid'],
+                'topickey' => (int) $r['tid'],
+                'author_old' => (int) $r['uid'],
+                'guestname' => self::guestLabel((string) ($r['username'] ?? '')),
+                'subject' => mb_substr(trim((string) ($r['subject'] ?? '')), 0, 120),
+                'body' => self::convertBody((string) $r['message']),
+                'created' => date('Y-m-d H:i:s', max(0, (int) $r['dateline'])),
+            ];
+        }
+        return $out;
     }
 }
