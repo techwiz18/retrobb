@@ -9,7 +9,8 @@ namespace RetroBB\Core;
  * when the hash is upgraded to modern (see AuthController::loginSubmit).
  *
  * Schemes in users.auth_scheme: 'modern' (default), 'phpbb' (phpass $H$),
- * 'smf' (bcrypt or SHA-1 of lowercase(username) + password).
+ * 'smf' (bcrypt or SHA-1 of lowercase(username) + password),
+ * 'mybb' (md5(md5(salt) . md5(password)), salt in passwd_salt).
  */
 class Passwords
 {
@@ -32,6 +33,14 @@ class Passwords
                 return hash_equals(strtolower($hash), sha1($pre));
             }
             return false;
+        }
+        if ($scheme === 'mybb') {
+            // MyBB: md5(md5(salt) . md5(password)); the salt sits in passwd_salt.
+            $salt = (string) ($user['passwd_salt'] ?? '');
+            if ($salt === '' || !preg_match('/^[0-9a-f]{32}$/i', $hash)) {
+                return false;
+            }
+            return hash_equals(strtolower($hash), md5(md5($salt) . md5($password)));
         }
         return password_verify($password, $hash);
     }

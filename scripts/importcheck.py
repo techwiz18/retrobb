@@ -7,6 +7,7 @@ topics and posts, and must leave the recount cells (topic/forum counts and
 last-post columns) untouched. An interrupted run (only the first user chunk)
 must resume without duplicating the users it already imported.
 """
+import hashlib
 import os
 import re
 import sys
@@ -129,6 +130,30 @@ def setup_mybb():
         " username VARCHAR(255) NOT NULL, dateline INT NOT NULL, subject VARCHAR(255) NOT NULL,"
         " message MEDIUMTEXT NOT NULL, visible INT NOT NULL)" % SRC)
     mybb_structure()
+    mybb_users()
+
+
+MYBB_PASSWORD = 'oldpass1'
+MYBB_SALT = 'abcdefgh'
+
+
+def mybb_hash(password, salt):
+    """MyBB 1.8's stored hash: md5(md5(salt) . md5(password)), hex digests."""
+    return hashlib.md5((hashlib.md5(salt.encode()).hexdigest()
+                        + hashlib.md5(password.encode()).hexdigest()).encode()).hexdigest()
+
+
+def mybb_users():
+    """Members by primary group (MyBB: 2 Registered, 3 Super Moderators,
+    4 Administrators, 5 Awaiting Activation, 6 Moderators, 7 Banned). Expected
+    import: uids 1-4 (admin, member, two mods); uids 5 and 6 are skipped."""
+    pw = mybb_hash(MYBB_PASSWORD, MYBB_SALT)
+    members = [(1, 'alice', 4, 7), (2, 'bob', 2, 0), (3, 'carol', 3, 1),
+               (4, 'dave', 6, 2), (5, 'erin', 5, 0), (6, 'frank', 7, 0)]
+    sql("INSERT INTO `%s`.mybb_users VALUES " % SRC + ",".join(
+        "(%d,'%s-mb-%s','%s.mb-%s@example.invalid','%s','%s',%d,%d,%d)"
+        % (uid, MARK, n, MARK, n, pw, MYBB_SALT, gid, 1000000000 + uid, posts)
+        for uid, n, gid, posts in members))
 
 
 def mybb_structure():
@@ -176,6 +201,55 @@ def drive(op, html):
             return html
         html = run_step(op, html)
     return html
+
+
+def mybb_name(n):
+    return '%s-mb-%s' % (MARK, n)
+
+
+def mybb_interrupted_run(op, users_before):
+    """Only the first user chunk runs; the full run must resume on it."""
+    run_step(op, start(op, 'mybb', 'mybb_'))
+    check('mybb interrupted run imported its user chunk',
+          rows()[0] == users_before + 4, rows())
+
+
+def mybb_user_checks(op, counts, users_before):
+    check('mybb preview counts only the importable members',
+          re.search(r'Users</span><b>4</b>', counts) is not None, why(counts))
+    check('mybb import adds exactly the 4 importable members (no duplicates after resume)',
+          rows()[0] == users_before + 4
+          and num("SELECT COUNT(*) FROM users WHERE username LIKE '%s-mb-%%'" % MARK) == 4)
+    check('mybb awaiting-activation and banned members are not imported',
+          num("SELECT COUNT(*) FROM users WHERE username IN ('%s','%s')"
+              % (mybb_name('erin'), mybb_name('frank'))) == 0)
+
+    def group(n):
+        return sql("SELECT user_group FROM users WHERE username='%s'" % mybb_name(n))
+
+    check('mybb groups map: admin, super mod and mod to staff, rest to member',
+          (group('alice'), group('carol'), group('dave'), group('bob'))
+          == ('admin', 'mod', 'mod', 'member'),
+          (group('alice'), group('carol'), group('dave'), group('bob')))
+    check('mybb member keeps email, registration date and post count',
+          sql("SELECT email,created_at,posts_count FROM users WHERE username='%s'" % mybb_name('alice'))
+          == '%s.mb-alice@example.invalid\t2001-09-09 01:46:41\t7' % MARK)
+    check('mybb members arrive with the mybb scheme and their salt',
+          sql("SELECT auth_scheme,passwd_salt FROM users WHERE username='%s'" % mybb_name('bob'))
+          == 'mybb\t' + MYBB_SALT)
+    check('mybb guard mapped every imported user',
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='user'" % SRC) == 4)
+
+    bob = mybb_name('bob')
+    login(session(), bob, 'wrong-password')
+    check('mybb wrong password fails and leaves the hash alone',
+          sql("SELECT auth_scheme FROM users WHERE username='%s'" % bob) == 'mybb')
+    ok = session()
+    login(ok, bob, MYBB_PASSWORD)
+    _, _, home = get(ok, '/')
+    check('mybb old password logs in', '/logout' in home or 'Log out' in home)
+    check('mybb login upgrades the hash to modern',
+          sql("SELECT auth_scheme,passwd_salt FROM users WHERE username='%s'" % bob) == 'modern')
 
 
 def cleanup():
@@ -297,6 +371,8 @@ try:
     wrong = start(op, 'mybb', 'nope_')
     check('mybb wrong prefix names the missing tables',
           'nope_forums' in wrong and 'nope_users' in wrong, why(wrong))
+    users_before_my = rows()[0]
+    mybb_interrupted_run(op, users_before_my)
     before_my = rows()
     counts = start(op, 'mybb', 'mybb_')
     preview = re.search(r'Categories \+ forums</span><b>(\d+)</b>', counts)
@@ -331,11 +407,13 @@ try:
           num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='forum'" % SRC) == 6
           and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='category'" % SRC) == 2)
 
+    mybb_user_checks(op, counts, users_before_my)
+
     run6 = drive(op, start(op, 'mybb', 'mybb_'))
     check('mybb re-run finished', 'Import finished.' in run6, why(run6))
     check('mybb re-run inserts zero rows', rows() == after_my, (after_my, rows()))
     check('mybb re-run adds no guard rows',
-          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 8)
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 12)
     note('import rows now: users=%d categories=%d forums=%d topics=%d posts=%d' % rows())
 finally:
     cleanup()

@@ -88,17 +88,44 @@ class Mybb extends Base
         return trim((string) ($row['linkto'] ?? '')) !== '';
     }
 
-    // --- users (extended by the MyBB users ticket) ------------------------
+    // --- users -------------------------------------------------------------
+
+    /** Primary groups left out: 5 Awaiting Activation, 7 Banned. */
+    private const SKIPPED_GROUPS = '5, 7';
 
     private function countUsers(): int
     {
-        return 0;
+        return $this->count('SELECT COUNT(*) FROM ' . $this->table('users') . ' WHERE usergroup NOT IN (' . self::SKIPPED_GROUPS . ')');
     }
 
     /** @return normalized user rows ordered by id. */
     public function fetchUsers(int $off, int $lim): array
     {
-        return [];
+        $u = $this->table('users');
+        $st = $this->src->prepare(
+            "SELECT uid, username, email, password, salt, usergroup, regdate, postnum
+             FROM $u WHERE usergroup NOT IN (" . self::SKIPPED_GROUPS . ') ORDER BY uid LIMIT ? OFFSET ?'
+        );
+        $st->bindValue(1, $lim, \PDO::PARAM_INT);
+        $st->bindValue(2, $off, \PDO::PARAM_INT);
+        $st->execute();
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $gid = (int) $r['usergroup'];
+            $out[] = [
+                'old_id' => (int) $r['uid'],
+                'username' => mb_substr(trim((string) $r['username']), 0, 50),
+                'email' => mb_substr(trim((string) $r['email']), 0, 190),
+                'passhash' => (string) $r['password'],
+                'scheme' => 'mybb',
+                'salt' => (string) ($r['salt'] ?? ''),
+                // Primary group only: 4 Administrators, 3 Super Moderators, 6 Moderators.
+                'group' => self::groupFor($gid === 4, $gid === 3 || $gid === 6),
+                'created' => date('Y-m-d H:i:s', max(0, (int) $r['regdate'])),
+                'posts' => max(0, (int) $r['postnum']),
+            ];
+        }
+        return $out;
     }
 
     // --- topics (extended by the MyBB topics/posts ticket) ----------------
