@@ -1,7 +1,9 @@
-<?php /** @var array $plugins */ ?>
+<?php /** @var array $plugins @var array $catalogs */ ?>
 <h1 class="maintitle">AdminCP — Plugins</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'plugins']); ?>
 <p class="muted">Drop-in extensions from <code>plugins/</code>. Code runs as the site owner — only enable what you trust. New folders start off; changes take effect on the next page load.</p>
+<?php \RetroBB\Core\View::partial('admin/_plugin_catalogs', ['catalogs' => $catalogs]); ?>
+<h2 class="subtitle">Installed</h2>
 <div class="recent-list">
 <?php foreach ($plugins as $p): ?>
 <div class="recent-row"><span><b><?= e($p['name']) ?></b><?php if ($p['version'] !== ''): ?> <span class="muted"><?= e($p['version']) ?></span><?php endif; ?> <?= $p['enabled'] ? '<b class="status-ok">[on]</b>' : '<span class="muted">[off]</span>' ?><br>

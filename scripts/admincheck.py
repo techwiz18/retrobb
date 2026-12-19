@@ -512,6 +512,11 @@ EXPECTED = {
         ('post', r'/admin/plugin/([A-Za-z0-9_-]+)'): 'pluginToggle',
         ('post', r'/admin/plugin/([A-Za-z0-9_-]+)/uninstall'): 'pluginUninstall',
     },
+    'Admin\\PluginCatalogsAdminController': {
+        ('post', '/admin/plugins/catalog'): 'add',
+        ('post', '/admin/plugins/catalog/remove'): 'remove',
+        ('post', '/admin/plugins/catalog/refresh'): 'refresh',
+    },
     'Admin\\ThemeAdminController': {
         ('get', '/admin/theme'): 'themePage',
         ('post', '/admin/theme/save'): 'saveTheme',

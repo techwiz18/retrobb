@@ -170,6 +170,9 @@ $r->get('#^/admin/import$#', [\RetroBB\Controllers\ImportController::class, 'for
 $r->get('#^/admin/plugins$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginsPage']);
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginToggle']);
 $r->post('#^/admin/plugin/([A-Za-z0-9_-]+)/uninstall$#', [\RetroBB\Controllers\Admin\PluginsAdminController::class, 'pluginUninstall']);
+$r->post('#^/admin/plugins/catalog$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'add']);
+$r->post('#^/admin/plugins/catalog/remove$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'remove']);
+$r->post('#^/admin/plugins/catalog/refresh$#', [\RetroBB\Controllers\Admin\PluginCatalogsAdminController::class, 'refresh']);
 $r->post('#^/admin/import/test$#', [\RetroBB\Controllers\ImportController::class, 'test']);
 $r->post('#^/admin/import/run$#', [\RetroBB\Controllers\ImportController::class, 'run']);
 $r->get('#^/admin/spam$#', [\RetroBB\Controllers\Admin\SettingsAdminController::class, 'spamPage']);

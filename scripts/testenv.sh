@@ -136,6 +136,9 @@ return [
     // Test-only MFA key: enrolment refuses without one (spec #49). Fixed so
     // every run of the suite can encrypt/decrypt; never use this on a board.
     'app_key' => '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    // Test-only: lets plugincheck's local fixture catalog server (a private
+    // address, plain http) be used. Real boards leave this unset (https only).
+    'catalog_allow_http_private' => true,
 ];
 PHP
 

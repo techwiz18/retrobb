@@ -40,6 +40,10 @@ A member can download a JSON copy of the personal data the board holds about the
 
 Plugins add their own section through the `member_export` filter (see the README). A plugin that throws is skipped and noted in the file under `skipped_plugins`; the rest of the export is unaffected.
 
+## Plugin catalogs
+
+No plugin catalog is configured by default. Catalogs you add under AdminCP, Plugins are contacted only when a super administrator opens or refreshes that page, never in the background. The request is a plain GET for the catalog file; the board sends no member data, only a generic `RetroBB` user agent.
+
 ## Email
 
 Self-service erasure sends a confirmation and a cancel link, so it needs a Board URL (Settings) to build that link; without one it is unavailable and an admin erases the account on request. The board sends mail through PHP's `mail()` and cannot tell whether the host actually delivers it, so it does not check that: if mail is broken on your host the request still starts, the member is told the email could not be sent, and signing in within 14 days still cancels it.

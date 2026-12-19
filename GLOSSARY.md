@@ -149,6 +149,22 @@ A plugin manifest written before manifest IDs, identified by its directory
 name until it is updated.
 _Avoid_: Old plugin, beta plugin
 
+**Catalog**:
+An operator-pinned HTTPS URL of a JSON list of installable plugins. None is
+configured by default, and it is contacted only when a super administrator
+opens or refreshes the plugins page.
+_Avoid_: Plugin store, repository, marketplace
+
+**Catalog entry**:
+One plugin a catalog offers: its plugin identity, display metadata, version,
+zip URL and zip SHA-256.
+_Avoid_: Listing, package
+
+**Staged plugin**:
+A plugin directory that is on disk but has no enabled state, so it is listed
+and validated but never loaded.
+_Avoid_: Pending plugin, inactive plugin
+
 ## Startup
 
 **Entry point**:
