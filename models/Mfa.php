@@ -220,7 +220,11 @@ final class Mfa
             );
             $st->execute([date('Y-m-d H:i:s'), $userId, self::hashCode($code)]);
             return $st->rowCount() === 1;
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            // Same refusal as a wrong code to the member, but the operator
+            // must be able to tell a database fault from a typo. Never log
+            // the code or its hash.
+            error_log('RetroBB: recovery code check failed for user ' . $userId . ': ' . $t->getMessage());
             return false;
         }
     }
