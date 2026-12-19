@@ -10,12 +10,13 @@ namespace RetroBB\Core\Import;
  */
 final class Sources
 {
-    /** @return array<string, array{name: string, option: string, reader: class-string<Base>}> */
+    /** @return array<string, array{name: string, option: string, prefix: string, reader: class-string<Base>}> */
     private static function all(): array
     {
         return [
-            'phpbb' => ['name' => 'phpBB', 'option' => 'phpBB 3.x', 'reader' => Phpbb::class],
-            'smf' => ['name' => 'SMF', 'option' => 'SMF 2.x', 'reader' => Smf::class],
+            'phpbb' => ['name' => 'phpBB', 'option' => 'phpBB 3.x', 'prefix' => 'phpbb_', 'reader' => Phpbb::class],
+            'smf' => ['name' => 'SMF', 'option' => 'SMF 2.x', 'prefix' => 'smf_', 'reader' => Smf::class],
+            'mybb' => ['name' => 'MyBB', 'option' => 'MyBB 1.8', 'prefix' => 'mybb_', 'reader' => Mybb::class],
         ];
     }
 
@@ -42,6 +43,12 @@ final class Sources
         return self::all()[$key]['option'];
     }
 
+    /** Table prefix the wizard pre-fills for this source. */
+    public static function prefix(string $key): string
+    {
+        return self::all()[$key]['prefix'];
+    }
+
     /** @return class-string<Base> */
     public static function reader(string $key): string
     {
@@ -54,10 +61,11 @@ final class Sources
         return (self::reader($key))::TABLES;
     }
 
-    /** "Pick phpBB or SMF." */
+    /** "Pick phpBB, SMF or MyBB." */
     public static function pickPrompt(): string
     {
         $names = array_map(static fn (string $k): string => self::name($k), self::keys());
-        return 'Pick ' . implode(' or ', $names) . '.';
+        $last = array_pop($names);
+        return 'Pick ' . ($names ? implode(', ', $names) . ' or ' : '') . $last . '.';
     }
 }

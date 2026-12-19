@@ -158,24 +158,25 @@ class ImportController
                     }
                     $catMap[$c['old_id']] = $newId;
                 }
-                if (!$catMap) {
-                    // A board with forums but no categories still needs a home.
-                    // Keyed as source category 0 so a re-run reuses it.
-                    $fallbackCat = $this->guard->local('category', 0);
-                    if ($fallbackCat <= 0) {
+                // "Imported" is the home for forums with no category. Keyed as
+                // source category 0 so a re-run reuses it.
+                $importedCat = function () use (&$n): int {
+                    $id = $this->guard->local('category', 0);
+                    if ($id <= 0) {
                         Db::pdo()->prepare('INSERT INTO categories (title, sort) VALUES (?,0)')->execute(['Imported']);
-                        $fallbackCat = (int) Db::pdo()->lastInsertId();
-                        $this->guard->put('category', 0, $fallbackCat);
+                        $id = (int) Db::pdo()->lastInsertId();
+                        $this->guard->put('category', 0, $id);
                         $n++;
                     }
-                } else {
-                    $fallbackCat = (int) reset($catMap);
-                }
+                    return $id;
+                };
+                // A board with forums but no categories still needs a home.
+                $fallbackCat = $catMap ? (int) reset($catMap) : $importedCat();
                 foreach ($forums as $f) {
                     if ($this->guard->local('forum', $f['old_id']) > 0) {
                         continue;
                     }
-                    $catId = $catMap[$f['catkey']] ?? $fallbackCat;
+                    $catId = !empty($f['uncategorised']) ? $importedCat() : ($catMap[$f['catkey']] ?? $fallbackCat);
                     Db::pdo()->prepare('INSERT INTO forums (category_id, name, slug, description, sort) VALUES (?,?,?,?,0)')
                         ->execute([$catId, $f['name'], Slug::make($f['name']), $f['desc']]);
                     $this->guard->put('forum', $f['old_id'], (int) Db::pdo()->lastInsertId());

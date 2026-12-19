@@ -1,6 +1,6 @@
 """Verify the importer re-run guard (issue #62).
 
-Builds a throwaway phpBB + SMF source database in the test MySQL and imports it
+Builds a throwaway phpBB + SMF + MyBB source database in the test MySQL and imports it
 through the real AdminCP in POST chunks. Each importer is driven twice against
 the same fixture: a second run must insert zero users, categories, forums,
 topics and posts, and must leave the recount cells (topic/forum counts and
@@ -109,9 +109,43 @@ def setup_source():
         "(2,1,2,1000000350,'re: smf topic','second','%s-sue',1),"
         "(3,2,1,1000000400,'%s smf sub topic','sub body','%s-sam',1)"
         % (SRC, MARK, MARK, MARK, MARK, MARK))
+    setup_mybb()
     return check('source fixture created',
                  num('SELECT COUNT(*) FROM `%s`.phpbb_posts' % SRC) == 3
                  and num('SELECT COUNT(*) FROM `%s`.smf_messages' % SRC) == 3)
+
+
+def setup_mybb():
+    """MyBB 1.8 fixture. One builder per table family so each part of the
+    importer (structure, users, topics/posts) extends its own function."""
+    sql("CREATE TABLE `%s`.mybb_users (uid INT PRIMARY KEY, username VARCHAR(255) NOT NULL,"
+        " email VARCHAR(255) NOT NULL, password VARCHAR(120) NOT NULL, salt VARCHAR(10) NOT NULL,"
+        " usergroup INT NOT NULL, regdate INT NOT NULL, postnum INT NOT NULL)" % SRC)
+    sql("CREATE TABLE `%s`.mybb_threads (tid INT PRIMARY KEY, fid INT NOT NULL,"
+        " subject VARCHAR(255) NOT NULL, uid INT NOT NULL, username VARCHAR(255) NOT NULL,"
+        " dateline INT NOT NULL, views INT NOT NULL, sticky INT NOT NULL,"
+        " closed VARCHAR(30) NOT NULL, visible INT NOT NULL)" % SRC)
+    sql("CREATE TABLE `%s`.mybb_posts (pid INT PRIMARY KEY, tid INT NOT NULL, uid INT NOT NULL,"
+        " username VARCHAR(255) NOT NULL, dateline INT NOT NULL, subject VARCHAR(255) NOT NULL,"
+        " message MEDIUMTEXT NOT NULL, visible INT NOT NULL)" % SRC)
+    mybb_structure()
+
+
+def mybb_structure():
+    """Categories and forums. Expected import: 1 category + the Imported one,
+    6 forums (fid 2,3,5,6,7,8). fid 4 is a link forum (skipped); fid 7 sits
+    past the depth limit (flattened); fid 8 hangs under the link; fid 5 has
+    no category."""
+    sql("CREATE TABLE `%s`.mybb_forums (fid INT PRIMARY KEY, name VARCHAR(255) NOT NULL,"
+        " description TEXT NOT NULL, linkto VARCHAR(180) NOT NULL, type CHAR(1) NOT NULL,"
+        " pid INT NOT NULL, disporder INT NOT NULL)" % SRC)
+    rows = [(1, 'cat', '', '', 'c', 0), (2, 'forum', 'desc', '', 'f', 1),
+            (3, 'subforum', 'subdesc', '', 'f', 2), (4, 'link', '', 'http://x', 'f', 1),
+            (5, 'loose', '', '', 'f', 0), (6, 'deep3', '', '', 'f', 3),
+            (7, 'deep4', '', '', 'f', 6), (8, 'under link', '', '', 'f', 4)]
+    sql("INSERT INTO `%s`.mybb_forums VALUES " % SRC + ",".join(
+        "(%d,'%s mybb %s','%s','%s','%s',%d,%d)" % (fid, MARK, n, d, link, t, pid, fid)
+        for fid, n, d, link, t, pid in rows))
 
 
 def start(op, source, prefix):
@@ -145,6 +179,8 @@ def drive(op, html):
 
 
 def cleanup():
+    sql("DELETE FROM categories WHERE id IN (SELECT local_id FROM import_links"
+        " WHERE source LIKE '%%%s%%' AND entity='category')" % SRC)
     sql("DELETE FROM posts WHERE topic_id IN (SELECT id FROM topics WHERE title LIKE '%%%s%%' OR title LIKE '%%smf topic%%')" % MARK)
     sql("DELETE FROM topics WHERE title LIKE '%%%s%%' OR title LIKE '%%smf topic%%'" % MARK)
     sql("DELETE FROM forums WHERE name LIKE '%%%s%%'" % MARK)
@@ -179,10 +215,11 @@ try:
           "Don't run twice" not in form and 'safe' in form.lower())
 
     check('source dropdown lists each registered source',
-          '<option value="phpbb">phpBB 3.x</option>' in form
-          and '<option value="smf">SMF 2.x</option>' in form)
+          '<option value="phpbb" data-prefix="phpbb_">phpBB 3.x</option>' in form
+          and '<option value="smf" data-prefix="smf_">SMF 2.x</option>' in form
+          and '<option value="mybb" data-prefix="mybb_">MyBB 1.8</option>' in form)
     check('unknown source is rejected',
-          'Pick phpBB or SMF.' in start(op, 'nosuch', 'x_'))
+          'Pick phpBB, SMF or MyBB.' in start(op, 'nosuch', 'x_'))
 
     # --- phpBB: interrupted run, then resume -------------------------------
     before = rows()
@@ -255,6 +292,50 @@ try:
     check('smf re-run inserts zero rows', rows() == after_smf, (after_smf, rows()))
     check('smf re-run leaves the topic cells alone',
           sql("SELECT posts_count,last_post_at FROM topics WHERE title='%s smf topic'" % MARK) == smf_cells)
+
+    # --- MyBB: connect, preview, nested structure ----------------------------
+    wrong = start(op, 'mybb', 'nope_')
+    check('mybb wrong prefix names the missing tables',
+          'nope_forums' in wrong and 'nope_users' in wrong, why(wrong))
+    before_my = rows()
+    counts = start(op, 'mybb', 'mybb_')
+    preview = re.search(r'Categories \+ forums</span><b>(\d+)</b>', counts)
+    check('mybb preview shows the counts page', preview is not None, why(counts))
+    run5 = drive(op, counts)
+    check('mybb import finished', 'Import finished.' in run5, why(run5))
+    after_my = rows()
+    check('mybb preview count matches inserted categories + forums',
+          preview is not None and int(preview.group(1)) == (after_my[1] - before_my[1]) + (after_my[2] - before_my[2]),
+          (preview and preview.group(1), before_my, after_my))
+    check('mybb import adds 2 categories and 6 forums',
+          after_my[1] == before_my[1] + 2 and after_my[2] == before_my[2] + 6, (before_my, after_my))
+
+    def child_of(child, parent):
+        return num("SELECT COUNT(*) FROM forums c JOIN forums p ON p.id=c.parent_id"
+                   " WHERE c.name='%s mybb %s' AND p.name='%s mybb %s'" % (MARK, child, MARK, parent))
+
+    check('mybb sub-forum stays under its forum', child_of('subforum', 'forum') == 1)
+    check('mybb forum past the depth limit is flattened, not dropped',
+          num("SELECT COUNT(*) FROM forums c JOIN forums p ON p.id=c.parent_id"
+              " WHERE c.name='%s mybb deep4'" % MARK) == 1
+          and num("SELECT COUNT(*) FROM forums WHERE name='%s mybb deep4'" % MARK) == 1)
+    check('mybb link forum is skipped',
+          num("SELECT COUNT(*) FROM forums WHERE name='%s mybb link'" % MARK) == 0)
+    check('mybb forum under a link forum is kept as a top-level forum',
+          num("SELECT COUNT(*) FROM forums f JOIN categories c ON c.id=f.category_id"
+              " WHERE f.name='%s mybb under link' AND f.parent_id IS NULL AND c.title='%s mybb cat'" % (MARK, MARK)) == 1)
+    check('mybb category-less forum lands in Imported',
+          num("SELECT COUNT(*) FROM forums f JOIN categories c ON c.id=f.category_id"
+              " WHERE f.name='%s mybb loose' AND c.title='Imported'" % MARK) == 1)
+    check('mybb guard mapped every category and forum',
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='forum'" % SRC) == 6
+          and num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%' AND entity='category'" % SRC) == 2)
+
+    run6 = drive(op, start(op, 'mybb', 'mybb_'))
+    check('mybb re-run finished', 'Import finished.' in run6, why(run6))
+    check('mybb re-run inserts zero rows', rows() == after_my, (after_my, rows()))
+    check('mybb re-run adds no guard rows',
+          num("SELECT COUNT(*) FROM import_links WHERE source LIKE '%%%s%%mybb%%'" % SRC) == 8)
     note('import rows now: users=%d categories=%d forums=%d topics=%d posts=%d' % rows())
 finally:
     cleanup()
