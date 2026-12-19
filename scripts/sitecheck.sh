@@ -6,3 +6,4 @@ set -e
 python3 scripts/build-site.py
 python3 scripts/sitecheck.py
 python3 -W ignore::ResourceWarning scripts/sitecheck_test.py
+python3 -W ignore::ResourceWarning scripts/sitehelp_test.py
