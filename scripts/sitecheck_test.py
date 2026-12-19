@@ -28,7 +28,7 @@ def board_version():
     return re.search(r"const RETROBB_VERSION = '([^']+)'", text).group(1)
 
 
-class SiteTest(unittest.TestCase):
+class BuiltSite(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='sitetest-')
         self.out = os.path.join(self.tmp, 'out')
@@ -49,6 +49,8 @@ class SiteTest(unittest.TestCase):
     def check(self):
         return run('sitecheck.py', '--dir', self.out)
 
+
+class SiteTest(BuiltSite):
     def test_home_shows_the_running_version_and_passes_the_check(self):
         html = open(self.page(), encoding='utf-8').read()
         self.assertIn(board_version(), html)
@@ -105,6 +107,75 @@ class SiteTest(unittest.TestCase):
         import branchcheck
         self.assertFalse(branchcheck.in_runtime_set('site/pages/index.html'))
         self.assertFalse(branchcheck.in_runtime_set('scripts/build-site.py'))
+
+
+class DocsSectionTest(BuiltSite):
+    """The docs allowlist, enforced on the built output (ticket #227)."""
+
+    def html_files(self):
+        for d, _, names in os.walk(self.out):
+            for n in names:
+                if n.endswith('.html'):
+                    yield os.path.join(d, n)
+
+    def test_docs_section_is_built_linked_from_the_nav_and_passes(self):
+        home = open(self.page(), encoding='utf-8').read()
+        self.assertIn('docs/index.html', home)
+        for name in ('index', 'upgrade', 'mfa', 'migrations', 'reverse-proxy', 'privacy',
+                     'install', 'security', 'design-decisions', 'changelog', 'plugin-hooks'):
+            self.assertTrue(os.path.isfile(self.page('docs/%s.html' % name)), name)
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_excluded_docs_are_absent_from_the_output(self):
+        for rel in ('agents/ticket-worker', 'ops/branch-recovery', 'ops/shallow-clone',
+                    'ops/proxy-cutover', 'ops/ui-pass'):
+            source = os.path.join(ROOT, 'docs', rel + '.md')
+            self.assertTrue(os.path.isfile(source), source)
+            title = open(source, encoding='utf-8').readline().lstrip('# ').strip()
+            for f in self.html_files():
+                self.assertNotIn('>' + title + '<', open(f, encoding='utf-8').read(), (rel, f))
+            self.assertFalse(os.path.exists(self.page('docs/' + os.path.basename(rel) + '.html')))
+
+    def test_check_fails_when_an_excluded_doc_is_published(self):
+        with open(self.page('docs/ui-pass.html'), 'w', encoding='utf-8') as f:
+            f.write('<meta name="retrobb-version" content="%s"><div data-source="docs/ops/ui-pass.md">x</div>'
+                    % board_version())
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ui-pass', result.stdout)
+
+    def test_check_fails_for_a_docs_page_that_is_not_on_the_allowlist(self):
+        with open(self.page('docs/new-doc.html'), 'w', encoding='utf-8') as f:
+            f.write('<meta name="retrobb-version" content="%s"><p>hello</p>' % board_version())
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('new-doc.html', result.stdout)
+
+    def test_check_fails_for_a_page_sourced_from_an_unlisted_doc(self):
+        self.edit('docs/upgrade.html', lambda t: t.replace('data-source="docs/ops/upgrade.md"',
+                                                           'data-source="docs/ops/brand-new.md"'))
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('brand-new.md', result.stdout)
+
+    def test_a_new_unlisted_doc_in_the_repo_never_reaches_the_output(self):
+        new = os.path.join(ROOT, 'docs', 'zz-unlisted-sitetest.md')
+        self.addCleanup(lambda: os.path.exists(new) and os.remove(new))
+        with open(new, 'w', encoding='utf-8') as f:
+            f.write('# Unlisted\n\nUNLISTEDMARKER\n')
+        out2 = os.path.join(self.tmp, 'out2')
+        self.assertEqual(run('build-site.py', '--out', out2).returncode, 0)
+        for d, _, names in os.walk(out2):
+            for n in names:
+                if n.endswith('.html'):
+                    self.assertNotIn('UNLISTEDMARKER', open(os.path.join(d, n), encoding='utf-8').read())
+        self.assertFalse(os.path.exists(os.path.join(out2, 'docs', 'zz-unlisted-sitetest.html')))
+
+    def test_internal_doc_links_resolve_and_a_broken_one_fails(self):
+        self.assertEqual(self.check().returncode, 0)
+        self.edit('docs/privacy.html', lambda t: t.replace('design-decisions.html#adr-0008',
+                                                           'design-decisions.html#adr-9999'))
+        self.assertNotEqual(self.check().returncode, 0)
 
 
 if __name__ == '__main__':

@@ -18,6 +18,7 @@ release zip or the `live` branch.
   `{{version}}` for the version. Pages need no edit to any shared file.
 - Shared chrome: `site/layout.html`. Styles: `site/assets/site.css` (the Classic
   tokens are prepended from `public/assets/style-retro.css` at build time).
+- Docs pages come from the allowlist in `scripts/site_docs.py` (`DOCS`, ADRs, README install section); a doc is published only when listed there, and `EXCLUDED` paths never are. To publish a new doc, add a `DOCS` row and its `DESCRIPTIONS` entry.
 - Pages generated from other sources (docs, changelog): add a function to
   `GENERATORS` in `scripts/build-site.py` returning `Page` objects.
 

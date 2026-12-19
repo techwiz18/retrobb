@@ -29,6 +29,9 @@ import re
 import shutil
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_docs  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -37,8 +40,10 @@ class Page:
         self.url, self.title, self.body, self.nav, self.order = url, title, body, nav, order
 
 
-# Each generator takes the repo root and returns a list of Page. Empty in the tracer.
-GENERATORS = []
+# Each generator takes the repo root and returns a list of Page.
+GENERATORS = [
+    lambda root: site_docs.generate(root, Page),   # docs section (scripts/site_docs.py)
+]
 
 
 def read_version(root=ROOT):

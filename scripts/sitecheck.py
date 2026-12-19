@@ -8,6 +8,9 @@
   - nothing loads from another origin (img, script, stylesheet, iframe, css
     url()/@import, ...). Plain <a href="https://..."> navigation is allowed.
 
+  - the docs section obeys its allowlist: no page under docs/ except the
+    generated ones, and no page sourced from an excluded or unlisted doc.
+
 Run it through `sh scripts/sitecheck.sh`, which builds first. Not part of the
 board gate (scripts/gate.sh, runtests.py): it needs no board.
 """
@@ -17,6 +20,9 @@ import re
 import sys
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_docs  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTERNAL = re.compile(r'^(?:[a-z][a-z0-9+.-]*:|//)', re.I)
@@ -30,6 +36,7 @@ class Scan(HTMLParser):
     def __init__(self):
         super().__init__()
         self.links, self.loads, self.ids, self.version = [], [], set(), None
+        self.sources = []
         self.styles = []
         self._in_style = False
 
@@ -37,6 +44,8 @@ class Scan(HTMLParser):
         a = {k: (v or '') for k, v in attrs}
         if a.get('id'):
             self.ids.add(a['id'])
+        if a.get('data-source'):
+            self.sources.append(a['data-source'])
         if a.get('name') and tag == 'a':
             self.ids.add(a['name'])
         if tag == 'meta' and a.get('name') == 'retrobb-version':
@@ -83,6 +92,24 @@ def target_file(base_dir, from_file, ref):
     if path.endswith('/') or os.path.isdir(full):
         full = os.path.join(full, 'index.html')
     return full
+
+
+def docs_problems(base, scans):
+    """The docs allowlist (scripts/site_docs.py): every page under docs/ is a
+    generated one, and every page's recorded source is allowlisted, never excluded."""
+    problems = []
+    known = {url for url, _, _ in site_docs.DOCS}
+    known |= {site_docs.ADR_URL, site_docs.PLUGIN_URL, site_docs.INDEX_URL}
+    for f, s in scans.items():
+        rel = os.path.relpath(f, base).replace(os.sep, '/')
+        if rel.startswith('docs/') and rel not in known:
+            problems.append(f'{rel}: docs page is not on the allowlist (scripts/site_docs.py)')
+        for src in s.sources:
+            if site_docs.is_excluded(src):
+                problems.append(f'{rel}: publishes excluded doc {src}')
+            elif not site_docs.allowed_source(src):
+                problems.append(f'{rel}: publishes {src}, which is not on the docs allowlist')
+    return problems
 
 
 def main():
@@ -143,6 +170,7 @@ def main():
                 elif not os.path.isfile(target_file(base, f, ref)):
                     problems.append(f'{rel(f)}: broken url() "{ref}"')
 
+    problems += docs_problems(base, scans)
     if problems:
         print('sitecheck: FAIL')
         for p in problems:
