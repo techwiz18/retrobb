@@ -50,6 +50,8 @@ final class Bootstrap
         'core/Import/Guard.php',
         'core/Import/Phpbb.php',
         'core/Import/Smf.php',
+        'core/Import/Mybb.php',
+        'core/Import/Sources.php',
         'core/View.php',
         'core/Router.php',
         'core/Plugins.php',

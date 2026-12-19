@@ -19,8 +19,9 @@ tracks what's left. Known gaps:
 - **Open audit findings:** the low-severity items R-5 to R-12 in the
   [1.0 security audit](docs/security/audit-1.0.md) are still open, as is
   `HTTP_REFERER` handling ([#160](https://github.com/techwiz18/retrobb/issues/160)).
-- **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
-  sub-forums and skip polls, attachments, PMs, bans, avatars, and permissions.
+- **Importers** handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten
+  sub-forums deeper than the board allows and skip polls, attachments, PMs,
+  bans, avatars, and permissions (the same for all three sources).
   Retries are safe: an import remembers what it already created, so re-running
   a stopped or finished import skips those rows.
 - **Avatars** need the GD extension to resize; without it, uploads that exceed
@@ -179,10 +180,10 @@ it. No catch.
 **Do I need to know code?** No. If you can unzip a file and use cPanel, you can
 run RetroBB. The code part is only for people who want to build plugins.
 
-**Can I move my old phpBB/SMF/MyBB board over?** phpBB and SMF, yes —
-AdminCP → Import walks you through a test run before anything is written.
-MyBB is not supported yet; say so in
-[issues](https://github.com/techwiz18/retrobb/issues) if you need it.
+**Can I move my old phpBB/SMF/MyBB board over?** Yes —
+AdminCP → Import handles phpBB 3.x, SMF 2.x and MyBB 1.8, and walks you
+through a test run before anything is written. Polls, attachments, PMs, bans,
+avatars and permissions are not carried over.
 
 **Does it work on phones?** Partly. A mobile layout kicks in at 760px and
 covers the basics, but responsiveness is still being worked on — topic titles
