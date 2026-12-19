@@ -417,6 +417,24 @@ The findings were re-fixed and re-verified, not waived.
 - **Plugin code runs with full application privileges.** It is trusted once
   installed and enabled; the manifest check prevents a misnamed copy, not a
   malicious plugin. There is no plugin sandbox.
+- **Plugin install and update add a trust boundary (#68).** A super
+  administrator can put plugin code on disk from an uploaded zip or from an
+  operator-added catalog (`docs/plugin-catalogs.md`). Catalog URLs and zip
+  downloads must be HTTPS (redirects too), and a download is installed only if
+  its SHA-256 equals the catalog entry's. That protects against transit
+  tampering and corrupt or partial downloads. It does **not** protect against a
+  malicious or compromised catalog operator, who publishes both the zip and its
+  digest; this is why catalogs are added by the operator and none is
+  preconfigured. An uploaded zip has no digest: its trust is the super
+  administrator's own act. Mitigations that do hold: every new route is
+  super-only behind CSRF (matrix rows 71a-71f, each POST probed by `authzcheck`);
+  zips are unpacked to a staging folder under `storage/` with path-traversal,
+  symlink, entry-count and size checks and validated like a hand-copied plugin
+  before being moved in; install and update never enable, load or run the
+  plugin's code, so a staged plugin stays inert until the super administrator
+  enables it; installs, updates and refusals are mod-logged. Fetches are
+  time- and size-limited, and the board sends no member data to a catalog. The
+  remaining risk is the operator enabling code they have not read.
 - **The board trusts its database.** A SQL write primitive is game over; the
   application's controls assume the database content is what earlier versions
   of the app wrote.

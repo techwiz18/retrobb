@@ -42,7 +42,7 @@ Plugins add their own section through the `member_export` filter (see the README
 
 ## Plugin catalogs
 
-No plugin catalog is configured by default. Catalogs you add under AdminCP, Plugins are contacted only when a super administrator opens or refreshes that page, never in the background. The request is a plain GET for the catalog file; the board sends no member data, only a generic `RetroBB` user agent.
+No plugin catalog is configured by default. Catalogs you add under AdminCP, Plugins are contacted only when a super administrator opens or refreshes that page, never in the background. The request is a plain GET for the catalog file, and installing or updating from a catalog is a plain GET for that entry's zip; the board sends no member data, only a generic `RetroBB` user agent. A zip a super administrator uploads is unpacked on the server and goes nowhere else. Installs, updates and catalog changes are written to the mod log with the catalog URL, not any member data.
 
 ## Email
 
