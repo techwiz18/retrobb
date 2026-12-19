@@ -17,19 +17,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+from site_common import append_text, board_version, read_text, write_text  # noqa: E402
+
 
 def run(script, *args):
     return subprocess.run([sys.executable, os.path.join(HERE, script), *args],
                           capture_output=True, text=True, cwd=ROOT)
 
 
-def board_version():
-    text = open(os.path.join(ROOT, 'core', 'helpers.php'), encoding='utf-8').read()
-    return re.search(r"const RETROBB_VERSION = '([^']+)'", text).group(1)
-
-
 def readme():
-    return open(os.path.join(ROOT, 'README.md'), encoding='utf-8').read()
+    return read_text(os.path.join(ROOT, 'README.md'))
 
 
 class SiteTest(unittest.TestCase):
@@ -47,40 +44,40 @@ class SiteTest(unittest.TestCase):
 
     def edit(self, name, fn):
         path = self.page(name)
-        text = open(path, encoding='utf-8').read()
-        open(path, 'w', encoding='utf-8').write(fn(text))
+        text = read_text(path)
+        write_text(path, fn(text))
 
     def check(self):
         return run('sitecheck.py', '--dir', self.out)
 
     def test_home_shows_the_running_version_and_passes_the_check(self):
-        html = open(self.page(), encoding='utf-8').read()
+        html = read_text(self.page())
         self.assertIn(board_version(), html)
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_home_has_wordmark_tagline_and_favicon(self):
-        html = open(self.page(), encoding='utf-8').read()
+        html = read_text(self.page())
         self.assertIn('RetroBB', html)
         self.assertIn('the old-school forum, reborn', html)
         self.assertIn('favicon.svg', html)
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'assets', 'favicon.svg')))
 
     def test_page_has_no_inline_script_and_sets_no_cookie(self):
-        html = open(self.page(), encoding='utf-8').read().lower()
+        html = read_text(self.page()).lower()
         self.assertEqual(re.findall(r'<script(?![^>]*\ssrc=)', html), [])
         self.assertNotIn('document.cookie', html)
 
     def test_without_js_every_page_is_classic_auto(self):
         # The markup itself carries the fallback; the script only changes it.
-        html = open(self.page(), encoding='utf-8').read()
+        html = read_text(self.page())
         body = re.search(r'<body[^>]*class="([^"]*)"', html).group(1).split()
         self.assertIn('skin-classic', body)
         self.assertIn('theme-auto', body)
         self.assertNotIn('theme-dark', body)
 
     def test_all_skins_and_modes_have_tokens_in_the_built_css(self):
-        css = open(os.path.join(self.out, 'assets', 'site.css'), encoding='utf-8').read()
+        css = read_text(os.path.join(self.out, 'assets', 'site.css'))
         for sel in ('body.skin-midnight', 'body.skin-silver', 'body.theme-dark',
                     'body.skin-midnight.theme-dark', 'body.skin-silver.theme-dark',
                     'body.theme-auto', 'body.skin-midnight.theme-auto',
@@ -88,16 +85,16 @@ class SiteTest(unittest.TestCase):
             self.assertIn(sel, css)
 
     def test_every_page_loads_the_switcher_script(self):
-        html = open(self.page(), encoding='utf-8').read()
+        html = read_text(self.page())
         self.assertIn('assets/skin.js', html)
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'assets', 'skin.js')))
 
     def test_script_remembers_the_choice_only_in_local_storage(self):
-        js = open(os.path.join(self.out, 'assets', 'skin.js'), encoding='utf-8').read()
+        js = read_text(os.path.join(self.out, 'assets', 'skin.js'))
         self.assertIn('localStorage', js)
 
     def test_cookie_write_in_script_fails(self):
-        open(os.path.join(self.out, 'assets', 'skin.js'), 'a', encoding='utf-8').write('\ndocument.cookie = "a=b";\n')
+        append_text(os.path.join(self.out, 'assets', 'skin.js'), '\ndocument.cookie = "a=b";\n')
         result = self.check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('cookie', result.stdout.lower())
@@ -105,7 +102,7 @@ class SiteTest(unittest.TestCase):
     def test_other_storage_in_script_fails(self):
         for api in ('sessionStorage.setItem("a","b")', 'indexedDB.open("x")', 'cookieStore.set("a","b")'):
             with self.subTest(api=api):
-                open(os.path.join(self.out, 'assets', 'skin.js'), 'a', encoding='utf-8').write('\n' + api + ';\n')
+                append_text(os.path.join(self.out, 'assets', 'skin.js'), '\n' + api + ';\n')
                 self.assertNotEqual(self.check().returncode, 0)
                 self.setUp()
 
@@ -147,8 +144,25 @@ class SiteTest(unittest.TestCase):
 
     def test_external_css_url_fails(self):
         css = os.path.join(self.out, 'assets', 'site.css')
-        open(css, 'a', encoding='utf-8').write('\nbody{background:url(https://x.example/a.png)}\n')
+        append_text(css, '\nbody{background:url(https://x.example/a.png)}\n')
         self.assertNotEqual(self.check().returncode, 0)
+
+    def test_script_and_data_anchors_fail(self):
+        for href in ('javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<b>x</b>'):
+            with self.subTest(href=href):
+                self.edit('index.html', lambda t, href=href: t.replace('</main>', '<a href="%s">x</a></main>' % href, 1))
+                result = self.check()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('script or data link', result.stdout)
+                self.setUp()
+
+    def test_css_url_outside_the_site_fails(self):
+        css = os.path.join(self.out, 'assets', 'site.css')
+        # A file that exists, but beyond the output directory.
+        append_text(css, '\nbody{background:url(../../../../../../../../etc/passwd)}\n')
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('broken url()', result.stdout)
 
     def test_outbound_anchor_links_are_allowed(self):
         self.edit('index.html', lambda t: t.replace('</main>', '<a href="https://github.com/techwiz18/retrobb">gh</a></main>'))
@@ -161,7 +175,7 @@ class SiteTest(unittest.TestCase):
 
 
     def html(self, name):
-        return open(self.page(name), encoding='utf-8').read()
+        return read_text(self.page(name))
 
     def test_download_page_shows_version_and_release_candidate_label(self):
         html = self.html('download.html')
@@ -215,7 +229,7 @@ class SiteTest(unittest.TestCase):
         self.assertIn('class="statstrip"', home)
 
     def test_home_channel_label_is_not_hardcoded(self):
-        src = open(os.path.join(ROOT, 'site', 'pages', 'index.html'), encoding='utf-8').read()
+        src = read_text(os.path.join(ROOT, 'site', 'pages', 'index.html'))
         self.assertNotIn('release candidate', src.lower())
         self.assertIn('{{channel}}', src)
 
@@ -227,14 +241,14 @@ class SiteTest(unittest.TestCase):
         site = os.path.join(self.tmp, 'site')
         shutil.copytree(os.path.join(ROOT, 'site'), site)
         path = os.path.join(site, 'pages', 'download.html')
-        text = open(path, encoding='utf-8').read()
-        open(path, 'w', encoding='utf-8').write(re.sub(r'(?m)^order:.*$', 'order: 20', text, count=1))
+        text = read_text(path)
+        write_text(path, re.sub(r'(?m)^order:.*$', 'order: 20', text, count=1))
         result = run('sitecheck.py', '--dir', self.out, '--site', site)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('duplicate nav order 20', result.stdout)
 
     def test_page_not_reachable_from_home_fails(self):
-        open(self.page('orphan.html'), 'w', encoding='utf-8').write(self.html('help.html'))
+        write_text(self.page('orphan.html'), self.html('help.html'))
         result = self.check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('orphan.html: not reachable from the home page', result.stdout)
@@ -245,15 +259,15 @@ class SiteTest(unittest.TestCase):
             for n in names:
                 if n.endswith('.html'):
                     path = os.path.join(dirpath, n)
-                    t = open(path, encoding='utf-8').read()
-                    open(path, 'w', encoding='utf-8').write(
+                    t = read_text(path)
+                    write_text(path, 
                         re.sub(r'<a [^>]*href="(?:\.\./)*help\.html"[^>]*>.*?</a>', '', t, flags=re.S))
         result = self.check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('help.html: not reachable from the home page', result.stdout)
 
     def test_stylesheet_has_a_760px_mobile_pass(self):
-        css = open(os.path.join(self.out, 'assets', 'site.css'), encoding='utf-8').read()
+        css = read_text(os.path.join(self.out, 'assets', 'site.css'))
         self.assertRegex(css, r'@media \(max-width:\s*760px\)')
 
 

@@ -28,8 +28,11 @@ from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import site_docs  # noqa: E402
+from site_common import ROOT, board_version, read_text  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# A link that runs script or inlines a document is never acceptable, even though
+# plain external navigation is.
+ACTIVE_SCHEME = re.compile(r'^\s*(?:javascript|data|vbscript):', re.I)
 EXTERNAL = re.compile(r'^(?:[a-z][a-z0-9+.-]*:|//)', re.I)
 # Attributes that fetch something (as opposed to <a href>, which navigates).
 LOADING = {('img', 'src'), ('script', 'src'), ('iframe', 'src'), ('source', 'src'),
@@ -103,12 +106,6 @@ def css_refs(css):
     return refs
 
 
-def expected_version():
-    text = open(os.path.join(ROOT, 'core', 'helpers.php'), encoding='utf-8').read()
-    m = re.search(r"const RETROBB_VERSION = '([^']+)'", text)
-    return m.group(1) if m else None
-
-
 def target_file(base_dir, from_file, ref):
     path = unquote(urlsplit(ref).path)
     if path == '':
@@ -176,7 +173,7 @@ def main():
     args = ap.parse_args()
     base = os.path.abspath(args.dir)
     problems = []
-    want = expected_version()
+    want = board_version()
     if not want:
         problems.append('cannot read RETROBB_VERSION from core/helpers.php')
     if not os.path.isfile(os.path.join(base, 'index.html')):
@@ -187,7 +184,7 @@ def main():
     for f in files:
         if f.endswith('.html'):
             s = Scan()
-            s.feed(open(f, encoding='utf-8').read())
+            s.feed(read_text(f))
             scans[f] = s
     ids_cache = {f: s.ids for f, s in scans.items()}
 
@@ -214,9 +211,12 @@ def main():
         if 'skin-classic' not in classes or 'theme-auto' not in classes \
                 or any(c in classes for c in ('theme-dark', 'theme-light', 'skin-midnight', 'skin-silver')):
             problems.append(f'{rel(f)}: <body> must be Classic + Auto in markup (JS-off fallback), got "{s.body_class}"')
-        for why in forbidden_in(open(f, encoding='utf-8').read()):
+        for why in forbidden_in(read_text(f)):
             problems.append(f'{rel(f)}: {why}')
         for ref in s.links:
+            if ACTIVE_SCHEME.match(ref):
+                problems.append(f'{rel(f)}: script or data link "{ref}"')
+                continue
             resolve(f, ref, 'link')
         for ref in s.loads:
             if EXTERNAL.match(ref):
@@ -229,16 +229,18 @@ def main():
                     problems.append(f'{rel(f)}: external resource load "{ref}" in inline style')
     for f in files:
         if f.endswith('.js'):
-            for why in forbidden_in(open(f, encoding='utf-8').read()):
+            for why in forbidden_in(read_text(f)):
                 problems.append(f'{rel(f)}: {why}')
         if f.endswith('.css'):
-            for ref in css_refs(open(f, encoding='utf-8').read()):
+            for ref in css_refs(read_text(f)):
                 if ref.startswith('data:'):
                     continue
                 if EXTERNAL.match(ref):
                     problems.append(f'{rel(f)}: external resource load "{ref}"')
-                elif not os.path.isfile(target_file(base, f, ref)):
-                    problems.append(f'{rel(f)}: broken url() "{ref}"')
+                else:
+                    t = target_file(base, f, ref)
+                    if not t.startswith(base + os.sep) or not os.path.isfile(t):
+                        problems.append(f'{rel(f)}: broken url() "{ref}"')
 
     problems += docs_problems(base, scans)
     problems += nav_order_problems(args.site)

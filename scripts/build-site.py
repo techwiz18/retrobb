@@ -32,8 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import site_docs  # noqa: E402
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from site_common import ROOT, board_version, read_text, write_text  # noqa: E402
 
 
 class Page:
@@ -48,18 +47,17 @@ GENERATORS = [
 
 
 def read_version(root=ROOT):
-    text = open(os.path.join(root, 'core', 'helpers.php'), encoding='utf-8').read()
-    m = re.search(r"const RETROBB_VERSION = '([^']+)'", text)
-    if not m:
+    version = board_version(root)
+    if not version:
         sys.exit('build-site: RETROBB_VERSION not found in core/helpers.php')
-    return m.group(1)
+    return version
 
 
 def classic_tokens(root=ROOT):
     """Every skin and mode token rule of the board stylesheet: the :root and
     body.skin-* / body.theme-* lines, plus the prefers-color-scheme block that
     drives theme-auto."""
-    css = open(os.path.join(root, 'public', 'assets', 'style-retro.css'), encoding='utf-8').read()
+    css = read_text(os.path.join(root, 'public', 'assets', 'style-retro.css'))
     out, in_media = [], False
     for ln in css.splitlines():
         if ln.startswith('@media (prefers-color-scheme: dark)'):
@@ -76,7 +74,7 @@ def classic_tokens(root=ROOT):
 
 
 def parse_page(path, rel):
-    text = open(path, encoding='utf-8').read()
+    text = read_text(path)
     head, sep, body = text.partition('\n---\n')
     if not sep:
         sys.exit(f'build-site: {rel} has no "---" line after its header')
@@ -91,7 +89,7 @@ def parse_page(path, rel):
     return Page(url, meta['title'], body, meta.get('nav'), int(meta.get('order', 100)))
 
 
-def load_pages(site):
+def load_pages(site, root=ROOT):
     pages = []
     base = os.path.join(site, 'pages')
     for dirpath, _, files in os.walk(base):
@@ -100,7 +98,7 @@ def load_pages(site):
                 full = os.path.join(dirpath, name)
                 pages.append(parse_page(full, os.path.relpath(full, base).replace(os.sep, '/')))
     for gen in GENERATORS:
-        pages.extend(gen(ROOT))
+        pages.extend(gen(root))
     urls = [p.url for p in pages]
     dupes = {u for u in urls if urls.count(u) > 1}
     if dupes:
@@ -126,22 +124,21 @@ def render(page, pages, layout, version):
     return fill(layout, dict(values, nav=' '.join(items), content=content))
 
 
-def build(site, out):
-    version = read_version()
-    layout = open(os.path.join(site, 'layout.html'), encoding='utf-8').read()
-    pages = load_pages(site)
+def build(site, out, root=ROOT):
+    version = read_version(root)
+    layout = read_text(os.path.join(site, 'layout.html'))
+    pages = load_pages(site, root)
     if os.path.isdir(out):
         shutil.rmtree(out)
     shutil.copytree(os.path.join(site, 'assets'), os.path.join(out, 'assets'))
     css_path = os.path.join(out, 'assets', 'site.css')
-    css = open(css_path, encoding='utf-8').read()
-    open(css_path, 'w', encoding='utf-8').write(
-        '/* Skin and mode tokens, copied from public/assets/style-retro.css at build time. */\n'
-        + classic_tokens() + '\n' + css)
+    write_text(css_path,
+               '/* Skin and mode tokens, copied from public/assets/style-retro.css at build time. */\n'
+               + classic_tokens(root) + '\n' + read_text(css_path))
     for p in pages:
         dest = os.path.join(out, p.url)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        open(dest, 'w', encoding='utf-8').write(render(p, pages, layout, version))
+        write_text(dest, render(p, pages, layout, version))
     return len(pages)
 
 
@@ -149,8 +146,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--site', default=os.path.join(ROOT, 'site'))
     ap.add_argument('--out', default=os.path.join(ROOT, 'dist', 'site'))
+    ap.add_argument('--root', default=ROOT, help='repo root to read docs, version and styles from (tests use a copy)')
     a = ap.parse_args()
-    n = build(a.site, a.out)
+    n = build(a.site, a.out, a.root)
     print(f'build-site: {n} page(s) -> {os.path.relpath(a.out, os.getcwd())}')
 
 
