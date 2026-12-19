@@ -511,6 +511,7 @@ EXPECTED = {
         ('get', '/admin/plugins'): 'pluginsPage',
         ('post', r'/admin/plugin/([A-Za-z0-9_-]+)'): 'pluginToggle',
         ('post', r'/admin/plugin/([A-Za-z0-9_-]+)/uninstall'): 'pluginUninstall',
+        ('post', '/admin/plugins/upload'): 'pluginUpload',
     },
     'Admin\\ThemeAdminController': {
         ('get', '/admin/theme'): 'themePage',
