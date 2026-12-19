@@ -1,0 +1,28 @@
+title: Install
+nav: Install
+order: 30
+---
+<h1 class="maintitle">Install RetroBB</h1>
+<p>About five minutes. You need PHP 8.1+ and MySQL 8+ (or MariaDB 10.6+) with InnoDB, which is the only engine RetroBB supports. Version {{version}} ({{channel}}) is on the <a href="{{root}}download.html">download page</a>.</p>
+<div class="cat-row" id="zip">Option A: zip on shared hosting (cPanel)</div>
+<div class="panel">
+<ol>
+<li>Download the latest zip from <a href="https://github.com/techwiz18/retrobb/releases">GitHub Releases</a>.</li>
+<li>In cPanel, File Manager, open <code>public_html</code>, upload the zip there and <strong>Extract</strong> it. Browse to your domain and the installer starts itself. If your host lets you point the domain at a subfolder, aim it at the inner <code>public</code> folder: stricter, since forum code and data then live above the web root. Either layout works.</li>
+<li>Click through the installer: database details, board and look, features, owner account. It creates a starter category, forum and welcome thread, then disables itself.</li>
+</ol>
+</div>
+<div class="cat-row" id="git">Option B: git clone (test drive or command line)</div>
+<div class="panel">
+<pre>git clone https://github.com/techwiz18/retrobb.git
+cd retrobb
+cp config.example.php config.php   # then edit it with your MySQL details
+php bin/migrate.php --seed
+php -S localhost:8000 -t public public/router.php
+# open http://localhost:8000</pre>
+<p>The trailing <code>public/router.php</code> matters: without it the built-in server returns 404 for pretty URLs such as <code>/topic/...</code>. Migrations need <code>config.php</code> to exist, so copy it first. The seed creates an <code>admin</code> account with a well-known password: change it immediately.</p>
+</div>
+<div class="cat-row">After installing</div>
+<div class="panel">
+<p>Make your boards in AdminCP, set the Board URL and a mail sender, turn on spam protection, and back up your database and <code>config.php</code> regularly.</p>
+</div>

@@ -18,6 +18,7 @@ one template, so tickets add pages without touching each other:
                         so the site cannot drift from the board.
 
 Placeholders in layout and pages: {{version}} (RETROBB_VERSION, core/helpers.php),
+{{channel}} ("release candidate" while the version has an -rc suffix, else "stable release"),
 {{root}} (relative path back to the site root, so a project subpath on GitHub
 Pages works), {{title}}, {{nav}}, {{content}}. A ticket that renders pages from
 other sources (docs, changelog) appends a function to GENERATORS that returns
@@ -103,7 +104,8 @@ def render(page, pages, layout, version):
     for p in sorted((p for p in pages if p.nav), key=lambda p: (p.order, p.nav)):
         cur = ' aria-current="page"' if p.url == page.url else ''
         items.append(f'<a href="{root}{p.url}"{cur}>{p.nav}</a>')
-    values = {'version': version, 'root': root, 'title': page.title}
+    values = {'version': version, 'root': root, 'title': page.title,
+              'channel': 'release candidate' if '-rc' in version else 'stable release'}
     content = fill(page.body, values)
     return fill(layout, dict(values, nav=' '.join(items), content=content))
 

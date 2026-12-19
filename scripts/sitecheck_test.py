@@ -28,6 +28,10 @@ def board_version():
     return re.search(r"const RETROBB_VERSION = '([^']+)'", text).group(1)
 
 
+def readme():
+    return open(os.path.join(ROOT, 'README.md'), encoding='utf-8').read()
+
+
 class SiteTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='sitetest-')
@@ -105,6 +109,46 @@ class SiteTest(unittest.TestCase):
         import branchcheck
         self.assertFalse(branchcheck.in_runtime_set('site/pages/index.html'))
         self.assertFalse(branchcheck.in_runtime_set('scripts/build-site.py'))
+
+
+    def html(self, name):
+        return open(self.page(name), encoding='utf-8').read()
+
+    def test_download_page_shows_version_and_release_candidate_label(self):
+        html = self.html('download.html')
+        self.assertIn(board_version(), html)
+        # The label goes away with the final tag: a "-rc" version carries it, a final one must not.
+        self.assertEqual('-rc' in board_version(), 'release candidate' in html.lower())
+
+    def test_download_page_links_plainly_to_github_releases(self):
+        html = self.html('download.html')
+        self.assertIn('<a href="https://github.com/techwiz18/retrobb/releases">', html)
+        self.assertNotIn('<script', html.lower())
+
+    def test_requirements_match_readme(self):
+        m = re.search(r'\*\*PHP (\d+\.\d+)\+\*\* and \*\*MySQL (\d+)\+\*\*\s+\(or MariaDB (\d+\.\d+)\+\)', readme())
+        self.assertIsNotNone(m, 'README requirements sentence changed')
+        php, mysql, maria = m.groups()
+        for name in ('download.html', 'install.html'):
+            html = self.html(name)
+            self.assertIn(f'PHP {php}+', html, name)
+            self.assertIn(f'MySQL {mysql}+', html, name)
+            self.assertIn(f'MariaDB {maria}+', html, name)
+            self.assertIn('InnoDB', html, name)
+
+    def test_install_guide_covers_zip_and_git_clone_paths(self):
+        html = self.html('install.html')
+        self.assertIn('cPanel', html)
+        self.assertIn('git clone https://github.com/techwiz18/retrobb.git', html)
+        self.assertIn('php bin/migrate.php --seed', html)
+        self.assertIn('public/router.php', html)
+
+    def test_both_pages_are_in_the_main_nav_and_check_passes(self):
+        home = self.html('index.html')
+        self.assertIn('href="download.html">Download<', home)
+        self.assertIn('href="install.html">Install<', home)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == '__main__':
