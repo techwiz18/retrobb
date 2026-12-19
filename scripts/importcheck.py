@@ -409,6 +409,12 @@ try:
     check('mybb preview shows the counts page', preview is not None, why(counts))
     run5 = drive(op, counts)
     check('mybb import finished', 'Import finished.' in run5, why(run5))
+    SKIPPED = 'polls, attachments, PMs, bans, avatars, permissions'
+    _, _, wizard = get(op, '/admin/import')
+    check('wizard form names MyBB and what is skipped',
+          'MyBB 1.8' in wizard and SKIPPED in wizard, why(wizard))
+    check('mybb completion text lists what was not imported',
+          SKIPPED in run5 and 'MyBB passwords' in run5, why(run5))
     after_my = rows()
     check('mybb preview count matches inserted categories + forums',
           preview is not None and int(preview.group(1)) == (after_my[1] - before_my[1]) + (after_my[2] - before_my[2]),
