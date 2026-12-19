@@ -6,11 +6,15 @@ keeps currently installed plugins on and preserves an explicit disable.
 
 Run against the disposable board: RETROBB_TEST_BASE / RETROBB_TEST_DB.
 """
+import html as htmllib
 import http.cookiejar
 import glob
 import http.server
 import json
 import threading
+import io
+import uuid
+import zipfile
 import os
 import re
 import shutil
@@ -163,6 +167,64 @@ def block(page, name):
 def listing(name):
     page, _ = get(super_s, '/admin/plugins')
     return page, block(page, name)
+
+
+# --- zip upload helpers (issue #213) ---------------------------------------
+def make_zip(entries, symlinks=()):
+    """entries: {archive name: text}; symlinks: names stored as unix symlinks."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for name, text in entries.items():
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = ((0o120777 if name in symlinks else 0o100644) << 16)
+            z.writestr(info, text)
+    return buf.getvalue()
+
+
+def plugin_zip(folder, ident=None, extra=None, symlinks=()):
+    entries = {folder + '/plugin.json': manifest(folder, ident),
+               folder + '/bootstrap.php': footer('zz213-mark-' + folder)}
+    entries.update(extra or {})
+    return make_zip(entries, symlinks)
+
+
+def upload(op, data, filename='plugin.zip', token=True):
+    """POST a multipart zip to the upload route; returns (page after redirect, status)."""
+    try:
+        html = op.open(base + '/admin/plugins').read().decode()
+    except urllib.error.HTTPError:  # a non-super admin cannot load the page; borrow a token
+        html = op.open(base + '/settings/profile').read().decode()
+    boundary = uuid.uuid4().hex
+    parts = []
+    if token:
+        parts.append(('--%s\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n%s\r\n'
+                      % (boundary, csrf(html))).encode())
+    if data is not None:
+        parts.append(('--%s\r\nContent-Disposition: form-data; name="plugin_zip"; filename="%s"\r\n'
+                      'Content-Type: application/zip\r\n\r\n' % (boundary, filename)).encode()
+                     + data + b'\r\n')
+    parts.append(('--%s--\r\n' % boundary).encode())
+    req = urllib.request.Request(base + '/admin/plugins/upload', data=b''.join(parts), headers={
+        'Content-Type': 'multipart/form-data; boundary=' + boundary})
+    try:
+        return op.open(req).read().decode(), 200
+    except urllib.error.HTTPError as e:
+        return '', e.code
+
+
+def modlog_count(action, detail_like):
+    return sql("SELECT COUNT(*) FROM modlog WHERE action='%s' AND detail LIKE '%s'" % (action, detail_like))
+
+
+def plugin_dirs():
+    return sorted(os.listdir(PLUGINS))
+
+
+def staging_empty():
+    d = os.path.join(ROOT, 'storage', 'plugin-staging')
+    return not os.path.isdir(d) or not os.listdir(d)
 
 
 try:
@@ -356,7 +418,7 @@ try:
           sql("SELECT COUNT(*) FROM settings WHERE `key` LIKE '%s.%%'" % migr) == '0')
     check('uninstall removes migration records',
           sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % migr) == '0')
-    # === plugin catalogs (issue #214) ======================================
+    # === plugin catalogs (issue #214) ===============================
     # A local fixture server stands in for a catalog host; no real network.
     # The test board's config lets catalogs use plain http to a private
     # address (catalog_allow_http_private) so the fixtures can be reached.
@@ -431,7 +493,7 @@ try:
     def stored_catalogs():
         return setting('plugin_catalogs')
 
-    def modlog_count(action):
+    def cat_modlog_count(action):
         return int(sql("SELECT COUNT(*) FROM modlog WHERE action='%s'" % action))
 
     def entry_block(page, pid_):
@@ -458,12 +520,12 @@ try:
         body = add_catalog(bad)
         check('catalog URL %r is rejected' % bad,
               stored_catalogs() == '' and 'flash-error' in body, stored_catalogs())
-    check('rejected URLs never wrote a mod-log row', modlog_count('plugin_catalog_add') == 0)
+    check('rejected URLs never wrote a mod-log row', cat_modlog_count('plugin_catalog_add') == 0)
     check('rejected URLs never contacted anything', hits == [], hits)
 
     body = add_catalog(fbase + '/good.json')
     check('a valid catalog URL is stored', stored_catalogs() == fbase + '/good.json', stored_catalogs())
-    check('adding a catalog is mod-logged', modlog_count('plugin_catalog_add') == 1)
+    check('adding a catalog is mod-logged', cat_modlog_count('plugin_catalog_add') == 1)
     add_catalog(fbase + '/good.json')
     check('adding the same catalog twice stores it once', stored_catalogs() == fbase + '/good.json')
 
@@ -532,10 +594,10 @@ try:
     post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/redir-ok.json'})
 
     # Remove.
-    before = modlog_count('plugin_catalog_remove')
+    before = cat_modlog_count('plugin_catalog_remove')
     post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/good.json'})
     check('removing a catalog drops it from the setting', stored_catalogs() == '', stored_catalogs())
-    check('removing a catalog is mod-logged', modlog_count('plugin_catalog_remove') == before + 1)
+    check('removing a catalog is mod-logged', cat_modlog_count('plugin_catalog_remove') == before + 1)
     n = len(hits)
     page, _ = get(super_s, '/admin/plugins')
     check('a removed catalog is no longer listed or contacted',
@@ -557,14 +619,111 @@ try:
         with open(CFG, 'w') as f:
             f.write(cfg_text)
     post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': fbase + '/good.json'})
+
+    # --- zip upload (issue #213) ---------------------------------------------
+    zup = 'zz213-up-%d' % PID
+    zmark = 'zz213-mark-' + zup
+    fixtures.append(zup)
+    page, _ = get(super_s, '/admin/plugins')
+    check('plugins page offers the zip upload form',
+          'name="plugin_zip"' in page and '/admin/plugins/upload' in page)
+    dirs_before = plugin_dirs()
+
+    # Non-super and token-less requests never reach the extractor.
+    admin_s = session()
+    orig = sql("SELECT user_group, is_super FROM users WHERE username='PixelMod'").split('\t')
+    sql("UPDATE users SET user_group='admin', is_super=0 WHERE username='PixelMod'")
+    html = admin_s.open(base + '/login').read().decode()
+    admin_s.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
+        {'csrf': csrf(html), 'login': 'PixelMod', 'password': 'password123'}).encode()))
+    try:
+        _, code = upload(admin_s, plugin_zip(zup))
+        check('non-super admin cannot upload a plugin zip', code == 403 and plugin_dirs() == dirs_before, code)
+    finally:
+        sql("UPDATE users SET user_group='%s', is_super=%s WHERE username='PixelMod'" % tuple(orig))
+    body, _ = upload(super_s, plugin_zip(zup), token=False)
+    check('upload without a CSRF token is refused', plugin_dirs() == dirs_before and 'session expired' in body.lower())
+
+    body, _ = upload(super_s, plugin_zip(zup))
+    home, code = get(super_s, '/')
+    page, row = listing(zup)
+    check('valid zip installs into plugins/', os.path.isfile(os.path.join(PLUGINS, zup, 'bootstrap.php')))
+    check('uploaded plugin lists as off', '[off]' in row, row)
+    check('uploaded plugin has no state row', row_state(zup) == '0\t-1', row_state(zup))
+    check('uploaded plugin is not loaded and home is 200', code == 200 and zmark not in home, code)
+    check('upload leaves no staging leftovers', staging_empty())
+    check('install is recorded with its source',
+          modlog_count('plugin_install', '%' + zup + '%upload%') == '1')
+    post(super_s, '/admin/plugins', '/admin/plugin/' + zup)
+    check('enabling the uploaded plugin then loads it', zmark in get(super_s, '/')[0])
+
+    def refused(label, data, reason, filename='plugin.zip'):
+        before = plugin_dirs()
+        body, code = upload(super_s, data, filename)
+        check(label + ': refused with a reason', code == 200 and reason.lower() in htmllib.unescape(body).lower(),
+              re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))[300:700] if reason not in body else reason)
+        check(label + ': nothing left on disk', plugin_dirs() == before and staging_empty())
+        check(label + ': refusal is logged',
+              sql("SELECT COUNT(*) FROM modlog WHERE action='plugin_install_refused' "
+                  "AND detail LIKE '%%%s%%' AND id > %s" % (reason[:20].replace("'", ''), mark)) != '0')
+
+    mark = sql('SELECT COALESCE(MAX(id),0) FROM modlog')
+    refused('existing target folder', plugin_zip(zup), 'already exists')
+    refused('not a zip', b'this is not a zip at all', 'not a valid zip')
+    refused('a zip named like text still must be a zip', b'PK\x03\x04junk', 'not a valid zip', 'x.txt')
+    wl = 'zz213-lay-%d' % PID
+    refused('two top-level folders',
+            make_zip({wl + '/plugin.json': manifest(wl), wl + '/bootstrap.php': '<?php',
+                      'other/readme.txt': 'x'}), 'exactly one top-level folder')
+    refused('files at the zip root', make_zip({'plugin.json': manifest(wl), 'bootstrap.php': '<?php'}),
+            'exactly one top-level folder')
+    refused('folder without manifest', make_zip({wl + '/bootstrap.php': '<?php'}), 'plugin.json is missing')
+    wid = 'zz213-id-%d' % PID
+    refused('manifest id not matching folder', plugin_zip(wid, ident='zz213-other'),
+            'manifest id "zz213-other" does not match folder name "%s"' % wid)
+    refused('path traversal', plugin_zip(wl, extra={wl + '/../../evil.php': '<?php'}), 'unsafe path')
+    refused('absolute path', plugin_zip(wl, extra={'/etc/evil.php': 'x'}), 'unsafe path')
+    refused('drive prefix', plugin_zip(wl, extra={'C:/evil.php': 'x'}), 'unsafe path')
+    refused('backslash path', plugin_zip(wl, extra={wl + '\\..\\evil.php': 'x'}), 'unsafe path')
+    refused('symlink entry', plugin_zip(wl, extra={wl + '/link': '/etc/passwd'}, symlinks=(wl + '/link',)),
+            'symbolic link')
+    refused('oversized file', plugin_zip(wl, extra={wl + '/big.bin': '0' * (6 * 1024 * 1024)}), 'too large')
+    refused('too many entries', plugin_zip(wl, extra={wl + '/f%d.txt' % i: 'x' for i in range(600)}),
+            'too many files')
+    check('traversal never wrote outside plugins/',
+          not os.path.exists(os.path.join(ROOT, 'evil.php')) and not os.path.exists(os.path.join(PLUGINS, 'evil.php')))
+    refused('no file chosen', None, 'choose a zip')
+
+    # Hosts without ZipArchive get an explanation, not a broken form.
+    cfg_text = open(CFG).read()
+    try:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text.replace('];', "    'plugin_zip_unavailable' => true,\n];"))
+        page, _ = get(super_s, '/admin/plugins')
+        check('missing zip extension is explained on the page',
+              'zip extension' in page.lower() and 'name="plugin_zip"' not in page)
+        body, _ = upload(super_s, plugin_zip('zz213-nozip-%d' % PID))
+        check('upload is refused when the zip extension is missing',
+              not os.path.isdir(os.path.join(PLUGINS, 'zz213-nozip-%d' % PID)))
+    finally:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text)
+    check('upload form returns once the extension is back',
+          'name="plugin_zip"' in get(super_s, '/admin/plugins')[0])
 finally:
     for name in fixtures + catalog_fixtures + ['zz28-baduninstall-%d' % PID]:
         sql("DELETE FROM plugins WHERE name='%s'" % name)
         sql("DELETE FROM settings WHERE `key` LIKE '%s.%%'" % name)
         sql("DELETE FROM plugin_migrations WHERE `plugin`='%s'" % name)
         shutil.rmtree(os.path.join(PLUGINS, name), ignore_errors=True)
+        if os.path.isdir(os.path.join(PLUGINS, name)):  # created by the web user
+            try:
+                post(super_s, '/admin/plugins', '/admin/plugin/%s/uninstall' % name)
+            except Exception:
+                pass
     for marker in glob.glob(os.path.join(ROOT, 'storage', 'zz28-baduninstall-%d.txt' % PID)):
         os.remove(marker)
+    shutil.rmtree(os.path.join(ROOT, 'storage', 'plugin-staging'), ignore_errors=True)
     sql('DROP TABLE IF EXISTS `%s`' % probe_table)
     sql('DROP TABLE IF EXISTS `%s`' % bad_table)
     sql("DELETE FROM settings WHERE `key`='homepage_url'")

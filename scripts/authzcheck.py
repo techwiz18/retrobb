@@ -854,6 +854,8 @@ try:
           lambda who: {'url': 'https://example.invalid/zz214.json'}, loc='/admin/plugins')
     drive('plugin catalog refresh', 'super', '/admin/plugins/catalog/refresh',
           lambda who: {}, loc='/admin/plugins')
+    drive('plugin zip upload', 'super', '/admin/plugins/upload',
+          lambda who: {}, loc='/admin/plugins')
     drive('import test', 'super', '/admin/import/test',
           lambda who: {'source': ''}, status=(200,), body_has='Pick phpBB, SMF or MyBB')
     drive('import run', 'super', '/admin/import/run',
