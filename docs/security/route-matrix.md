@@ -124,6 +124,7 @@ page (or flashes and returns) and the action never runs.
 | 71c | POST | `/admin/plugins/catalog/remove` | Admin\PluginCatalogsAdminController::remove | super | session | yes |
 | 71d | POST | `/admin/plugins/catalog/refresh` | Admin\PluginCatalogsAdminController::refresh | super | session | yes |
 | 71e | POST | `/admin/plugins/catalog/install` | Admin\PluginCatalogsAdminController::install | super | session | yes |
+| 71f | POST | `/admin/plugins/catalog/update` | Admin\PluginCatalogsAdminController::update | super | session | yes |
 | 72 | POST | `/admin/import/test` | ImportController::test | super | session | yes |
 | 73 | POST | `/admin/import/run` | ImportController::run | super | session | yes |
 | 74 | GET | `/admin/spam` | Admin\SettingsAdminController::spamPage | super | — | — |

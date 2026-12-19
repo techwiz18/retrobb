@@ -754,6 +754,217 @@ try:
           and sql("SELECT COUNT(*) FROM settings WHERE `key` LIKE '%s.%%'" % ci_ok) == '0')
     post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': inst_url})
 
+    # --- update from a catalog with an atomic swap (issue #216) --------------
+    u_en = 'zz216-en-%d' % PID      # enabled plugin that gets updated
+    u_dis = 'zz216-dis-%d' % PID    # disabled plugin that gets updated
+    u_none = 'zz216-none-%d' % PID  # in a catalog, never installed
+    catalog_fixtures.extend([u_en, u_dis, u_none])
+    u_table = 'zz216_probe_%d' % PID
+    u_table2 = 'zz216_new_%d' % PID
+    mk_en, mk_dis = 'zz216-v1en-%d' % PID, 'zz216-v1dis-%d' % PID
+    v2_en, v2_dis = 'zz216-v2en-%d' % PID, 'zz216-v2dis-%d' % PID
+
+    def ujson(pid_, v):
+        return ('{"id":"%s","name":"%s","version":"%s","description":"probe","author":"test"}'
+                % (pid_, pid_, v))
+
+    def uzip(pid_, version, marker, extra=None, folder=None, ident=None):
+        folder = folder or pid_
+        entries = {folder + '/plugin.json': ujson(ident or pid_, version),
+                   folder + '/bootstrap.php': footer(marker)}
+        entries.update(extra or {})
+        return make_zip(entries)
+
+    for pid_, mk_ in ((u_en, mk_en), (u_dis, mk_dis)):
+        write_plugin(pid_, ujson(pid_, '1.0.0'), footer(mk_),
+                     {'001_probe.sql': 'CREATE TABLE IF NOT EXISTS `%s` (id INT PRIMARY KEY);\n' % u_table})
+        sql("INSERT INTO settings (`key`,`value`) VALUES ('%s.keep','mine') "
+            "ON DUPLICATE KEY UPDATE `value`='mine'" % pid_)
+    check('update fixtures migrate', migrate())
+    post(super_s, '/admin/plugins', '/admin/plugin/' + u_en)    # enable
+    post(super_s, '/admin/plugins', '/admin/plugin/' + u_dis)   # enable ...
+    post(super_s, '/admin/plugins', '/admin/plugin/' + u_dis)   # ... then explicit off
+    check('update fixtures start enabled / disabled',
+          row_state(u_en) == '1\t1' and row_state(u_dis) == '1\t0', row_state(u_en) + ' ' + row_state(u_dis))
+
+    upd_seq = [0]
+    new_mig = {u_en + '/migrations/002_new.sql':
+               'CREATE TABLE IF NOT EXISTS `%s` (id INT PRIMARY KEY);\n' % u_table2}
+
+    def updpost(op, url, pid_, token=True):
+        fields = {'url': url, 'id': pid_}
+        if op is super_s and token:
+            return post(op, '/admin/plugins', '/admin/plugins/catalog/update', fields)
+        if token:  # a non-super admin cannot load the plugins page; borrow a token
+            fields['csrf'] = csrf(op.open(base + '/settings/profile').read().decode())
+        try:
+            return op.open(urllib.request.Request(base + '/admin/plugins/catalog/update',
+                           data=urllib.parse.urlencode(fields).encode())).read().decode(), 200
+        except urllib.error.HTTPError as e:
+            return '', e.code
+
+    def serve_update(pid_, version, zipdata, status=200, sha_of=None):
+        """Publish a one-entry catalog for pid_, add it, return its URL."""
+        upd_seq[0] += 1
+        n = upd_seq[0]
+        zpath = '/z/u%d-%s.zip' % (n, pid_)
+        served[zpath] = (status, zipdata, {'Content-Type': 'application/zip'})
+        served['/u%d.json' % n] = (200, doc([entry(pid_, version, zip_url=fbase + zpath,
+                                   sha256=zsha(zipdata if sha_of is None else sha_of))]), ok_headers)
+        url = fbase + '/u%d.json' % n
+        add_catalog(url)
+        return url
+
+    def snapshot(pid_):
+        return (plugin_dirs(), row_state(pid_),
+                sql("SELECT COUNT(*), COALESCE(GROUP_CONCAT(`value`),'') FROM settings "
+                    "WHERE `key` LIKE '%s.%%'" % pid_),
+                sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % pid_),
+                open(os.path.join(PLUGINS, pid_, 'plugin.json')).read(),
+                open(os.path.join(PLUGINS, pid_, 'bootstrap.php')).read())
+
+    def upd_refused(label, pid_, url, reason, marker, conf=None, downloads=None):
+        before = snapshot(pid_)
+        m = sql('SELECT COALESCE(MAX(id),0) FROM modlog')
+        n_hits_ = len(hits)
+        cfg0 = open(CFG).read()
+        try:
+            if conf:
+                with open(CFG, 'w') as f:
+                    f.write(cfg0.replace('];', "    %s\n];" % conf))
+            body, code = updpost(super_s, url, pid_)
+        finally:
+            with open(CFG, 'w') as f:
+                f.write(cfg0)
+        home, hcode = get(super_s, '/')
+        check(label + ': refused with a reason', code == 200 and reason.lower() in flat(body), flat(body)[:400])
+        check(label + ': old version intact (files, state, settings, migrations)', snapshot(pid_) == before)
+        check(label + ': no staging or aside folder left', staging_empty() and plugin_dirs() == before[0])
+        check(label + ': old version still loads', hcode == 200 and marker in home)
+        check(label + ': refusal is logged',
+              sql("SELECT COUNT(*) FROM modlog WHERE action='plugin_update_refused' "
+                  "AND detail LIKE '%%%s%%' AND id > %s" % (pid_, m)) == '1')
+        if downloads is not None:
+            got = [h for h in hits[n_hits_:] if h.startswith('/z/')]
+            check(label + ': download count', len(got) == downloads, got)
+        post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': url})
+
+    # Offered only when the catalog version is greater.
+    good2 = uzip(u_en, '2.0.0', v2_en, new_mig)
+    u_url = serve_update(u_en, '2.0.0', good2)
+    page, _ = get(super_s, '/admin/plugins')
+    check('an update-available entry offers an Update button',
+          '/admin/plugins/catalog/update' in entry_block(page, u_en) and 'Update' in entry_block(page, u_en),
+          entry_block(page, u_en)[:300])
+    check('an update-available entry offers no Install button',
+          '/admin/plugins/catalog/install' not in entry_block(page, u_en))
+    same_url = serve_update(u_dis, '1.0.0', uzip(u_dis, '1.0.0', 'x'))
+    page, _ = get(super_s, '/admin/plugins')
+    check('an equal-version entry offers no Update button',
+          '/admin/plugins/catalog/update' not in entry_block(page, u_dis), entry_block(page, u_dis)[:300])
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': same_url})
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': u_url})
+
+    # Authorization and CSRF: nothing is downloaded.
+    u_url = serve_update(u_en, '2.0.0', good2)
+    before = snapshot(u_en)
+    n_hits = len(hits)
+    adm = session()
+    orig = sql("SELECT user_group, is_super FROM users WHERE username='PixelMod'").split('\t')
+    sql("UPDATE users SET user_group='admin', is_super=0 WHERE username='PixelMod'")
+    html = adm.open(base + '/login').read().decode()
+    adm.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode(
+        {'csrf': csrf(html), 'login': 'PixelMod', 'password': 'password123'}).encode()))
+    try:
+        _, code = updpost(adm, u_url, u_en)
+        check('non-super admin cannot update from a catalog', code == 403 and snapshot(u_en) == before, code)
+    finally:
+        sql("UPDATE users SET user_group='%s', is_super=%s WHERE username='PixelMod'" % tuple(orig))
+    updpost(super_s, u_url, u_en, token=False)
+    check('catalog update without a CSRF token is refused',
+          snapshot(u_en) == before and not any(h.startswith('/z/') for h in hits[n_hits:]), hits[n_hits:])
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': u_url})
+
+    # Failure at each stage leaves the old version intact and loading.
+    upd_refused('update download failure', u_en,
+                serve_update(u_en, '2.0.0', b'gone', status=404, sha_of=good2), 'HTTP 404', mk_en)
+    upd_refused('update digest mismatch', u_en,
+                serve_update(u_en, '2.0.0', good2 + b'tamper', sha_of=good2), 'sha-256', mk_en)
+    upd_refused('update extraction refused (path traversal)', u_en,
+                serve_update(u_en, '2.0.0', uzip(u_en, '2.0.0', v2_en, {u_en + '/../../evil216.php': '<?php'})),
+                'unsafe path', mk_en)
+    upd_refused('update validation refused (manifest id differs from folder)', u_en,
+                serve_update(u_en, '2.0.0', uzip(u_en, '2.0.0', v2_en, ident='zz216-other')),
+                'does not match folder name', mk_en)
+    upd_refused('update validation refused (zip folder differs from entry id)', u_en,
+                serve_update(u_en, '2.0.0', uzip(u_en, '2.0.0', v2_en, folder='zz216-else-%d' % PID, ident='zz216-else-%d' % PID)),
+                'does not match the catalog entry', mk_en)
+    upd_refused('update swap failure', u_en, serve_update(u_en, '2.0.0', good2),
+                'old version was restored', mk_en, conf="'plugin_update_fail_swap' => true,")
+    upd_refused('update not newer', u_en, serve_update(u_en, '1.0.0', uzip(u_en, '1.0.0', v2_en)),
+                'not newer', mk_en, downloads=0)
+    none_url = serve_update(u_none, '2.0.0', uzip(u_none, '2.0.0', v2_en))
+    body, _ = updpost(super_s, none_url, u_none)
+    check('update of a plugin that is not installed is refused and creates nothing',
+          'not installed' in flat(body) and not os.path.exists(os.path.join(PLUGINS, u_none)) and staging_empty(),
+          flat(body)[:300])
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': none_url})
+    check('the traversal path was never written', not os.path.exists(os.path.join(ROOT, 'evil216.php'))
+          and not os.path.exists(os.path.join(PLUGINS, 'evil216.php')))
+
+    cfg_text = open(CFG).read()
+    zu_url = serve_update(u_en, '2.0.0', good2)
+    try:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text.replace('];', "    'plugin_zip_unavailable' => true,\n];"))
+        page, _ = get(super_s, '/admin/plugins')
+        check('without a zip extension the Update button is replaced by an explanation',
+              '/admin/plugins/catalog/update' not in page and 'zip extension' in page.lower())
+    finally:
+        with open(CFG, 'w') as f:
+            f.write(cfg_text)
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': zu_url})
+    upd_refused('update without a zip extension', u_en, serve_update(u_en, '2.0.0', good2),
+                'zip extension', mk_en, conf="'plugin_zip_unavailable' => true,", downloads=0)
+
+    # Success: enabled stays enabled, settings and records untouched, nothing runs.
+    pre = snapshot(u_en)
+    m = sql('SELECT COALESCE(MAX(id),0) FROM modlog')
+    u_url = serve_update(u_en, '2.0.0', good2)
+    body, code = updpost(super_s, u_url, u_en)
+    home, hcode = get(super_s, '/')
+    after = snapshot(u_en)
+    check('update replaces the files', ujson(u_en, '2.0.0') in after[4] and v2_en in after[5], after[4])
+    check('update keeps an enabled plugin enabled and loading',
+          hcode == 200 and row_state(u_en) == '1\t1' and v2_en in home and mk_en not in home)
+    check('update leaves settings and migration records unchanged', pre[2:4] == after[2:4], (pre[2:4], after[2:4]))
+    check('update does not run the new migration', not table_exists(u_table2))
+    check('update leaves no staging or aside folder', staging_empty() and plugin_dirs() == pre[0])
+    check('update is logged with old version, new version and source',
+          sql("SELECT COUNT(*) FROM modlog WHERE action='plugin_update' AND detail LIKE '%%%s%%' "
+              "AND detail LIKE '%%1.0.0%%' AND detail LIKE '%%2.0.0%%' AND detail LIKE '%%%s%%' AND id > %s"
+              % (u_en, u_url, m)) == '1')
+    page, _ = get(super_s, '/admin/plugins')
+    check('after the update the entry shows installed and offers no Update',
+          '/admin/plugins/catalog/update' not in entry_block(page, u_en)
+          and '(installed 2.0.0)' in entry_block(page, u_en), entry_block(page, u_en)[:300])
+    check('the core migrator applies the new version\'s migration',
+          migrate() and table_exists(u_table2)
+          and sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % u_en) == '2')
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': u_url})
+
+    # A disabled plugin stays disabled.
+    pre = snapshot(u_dis)
+    u_url = serve_update(u_dis, '2.0.0', uzip(u_dis, '2.0.0', v2_dis))
+    updpost(super_s, u_url, u_dis)
+    home, hcode = get(super_s, '/')
+    after = snapshot(u_dis)
+    check('update replaces a disabled plugin\'s files', ujson(u_dis, '2.0.0') in after[4], after[4])
+    check('update keeps a disabled plugin disabled and unloaded',
+          row_state(u_dis) == '1\t0' and hcode == 200 and v2_dis not in home and mk_dis not in home)
+    check('a disabled plugin\'s settings and migration records are unchanged', pre[2:4] == after[2:4])
+    post(super_s, '/admin/plugins', '/admin/plugins/catalog/remove', {'url': u_url})
+
     # --- zip upload (issue #213) ---------------------------------------------
     zup = 'zz213-up-%d' % PID
     zmark = 'zz213-mark-' + zup
@@ -860,6 +1071,8 @@ finally:
     shutil.rmtree(os.path.join(ROOT, 'storage', 'plugin-staging'), ignore_errors=True)
     sql('DROP TABLE IF EXISTS `%s`' % probe_table)
     sql('DROP TABLE IF EXISTS `%s`' % bad_table)
+    sql('DROP TABLE IF EXISTS `zz216_probe_%d`' % PID)
+    sql('DROP TABLE IF EXISTS `zz216_new_%d`' % PID)
     sql("DELETE FROM settings WHERE `key`='homepage_url'")
     sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
     sql("DELETE FROM modlog WHERE action LIKE 'plugin_catalog%'")
