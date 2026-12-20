@@ -329,6 +329,11 @@ def check_release_ready() -> None:
         fail("CHANGELOG has no [Unreleased] section at the top")
         return
     unreleased = text[sections[0].end():sections[1].start() if len(sections) > 1 else len(text)]
+    left = [f for f in os.listdir(ROOT / "changelog.d") if f != "README.md"] if (ROOT / "changelog.d").is_dir() else []
+    if left:
+        fail(f"changelog.d still holds {len(left)} fragment(s): run python3 scripts/changelog.py assemble first")
+    else:
+        ok("no changelog fragments left to assemble")
     if unreleased.strip():
         fail("CHANGELOG [Unreleased] is not empty: move it under the release being cut")
     else:

@@ -37,6 +37,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+import _suites
 from _php import mask_comments
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -149,10 +150,7 @@ EXEMPT_HANDROLLED_LIST = {'models/Topic.php': 'hygiene-exempt(viewer-counters)'}
 # and storage holds throwaway boards, not modules.
 SKIP_DIRS = {'plugins', 'storage', '.git', 'node_modules', 'vendor'}
 
-# Library + tooling live beside the suites; the skip list is the suites that
-# need their own board/zips and are invoked explicitly (see runtests.py).
-NOT_SUITES = {'_harness', '_webtest', 'runtests', 'doccheck', 'capture-site-shots'}
-SKIP = {'avatartest', 'v2test', 'viewcount-mysql'}
+# Which scripts are suites, and the by-hand exceptions: scripts/_suites.py.
 
 # These predate the discover-your-ids rule and still read the canonical seed
 # users/forums. The check guards new code; convert a file when it is next edited.
@@ -160,23 +158,8 @@ LEGACY_IDS = {'modflow'}
 
 
 def suite_names():
-    names = set()
-    for name in os.listdir(SCRIPTS):
-        if not name.endswith('.py'):
-            continue
-        stem = name[:-3]
-        if stem in NOT_SUITES:
-            continue
-        text = open(os.path.join(SCRIPTS, name), encoding='utf-8').read()
-        if '_harness' in text or 'RETROBB_TEST_BASE' in text:
-            names.add(stem)
-    return names
-
-
-def registered():
-    text = open(os.path.join(SCRIPTS, 'runtests.py'), encoding='utf-8').read()
-    body = text.split('SUITES = [', 1)[1].split(']', 1)[0]
-    return set(re.findall(r"'([a-z0-9_]+)'", body))
+    """Every script matching the suite rule, by-hand ones included."""
+    return set(_suites.discover(include_excluded=True))
 
 
 def ours_tables():
@@ -831,18 +814,18 @@ def design_guard_fixtures(tokens, skins):
 
 def main():
     suites = suite_names()
-    listed = registered()
+    listed = set(_suites.discover())
 
-    unregistered = sorted(s for s in suites if s not in listed and s not in SKIP)
-    check('every test suite is registered in runtests.py SUITES',
-          not unregistered,
-          'unregistered: ' + ', '.join(unregistered) if unregistered else
-          '%d suites' % len(suites))
-
-    missing = sorted(listed - suites)
-    check('every SUITES entry has a script',
-          not missing,
-          'no script: ' + ', '.join(missing) if missing else '%d entries' % len(listed))
+    # Suites are discovered, not listed (no shared list to collide on); what can
+    # go wrong is an exclusion that no longer names a script, or an empty gate.
+    stale = sorted(s for s in _suites.EXCLUDED | _suites.NOT_SUITES
+                   if not os.path.isfile(os.path.join(SCRIPTS, s + '.py')))
+    check('every _suites.py exclusion names a script',
+          not stale, 'no script: ' + ', '.join(stale) if stale else
+          '%d exclusions' % len(_suites.EXCLUDED | _suites.NOT_SUITES))
+    check('discovery finds the gate suites',
+          {'smoke', 'hygienecheck', 'vulntest'} <= listed and not (listed & _suites.EXCLUDED),
+          '%d suites' % len(listed))
 
     # Only known suites can be used to build script and log paths.
     for name in ('../hygienecheck', '-unknown-suite'):
@@ -1056,7 +1039,12 @@ def main():
     check('CHANGELOG release sections hold no duplicated bullet or repeated ### heading',
           not cl_problems, '; '.join(cl_problems[:4]) if cl_problems else 'Unreleased and newest release')
 
-    note('checked %d suites against runtests.py' % len(suites))
+    import changelog as _cl
+    frag_problems = _cl.problems(_cl.list_fragments())
+    check('changelog.d fragments are well formed', not frag_problems,
+          '; '.join(frag_problems[:4]) if frag_problems else '%d fragments' % len(_cl.list_fragments()))
+
+    note('checked %d suites (discovered)' % len(suites))
     finish()
 
 
