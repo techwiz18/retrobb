@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- The board's default tagline is now "the old-school forum, reborn", matching the README and project website. New installs get it; existing boards keep their stored tagline (#234).
 - Project website: board-style home page (category bands, stats strip, every section linked, channel label from `{{channel}}`), unique nav orders, a 760px mobile pass for all skins, and `sitecheck` rules that fail on duplicate nav orders and on pages not reachable from the home page. `scripts/sitemobile.py` is an optional headless-browser overflow check (skips without Playwright) (#230, spec #218).
 - Project website: Midnight and Silver skins with a Light/Dark/Auto switcher, remembered in `localStorage` only (no cookies); JS off falls back to Classic Auto. `sitecheck` now fails on cookie access, non-`localStorage` storage, inline scripts, or a page that is not Classic + Auto in markup (#225, spec #218).
 - MyBB 1.8 importer (spec #71): AdminCP → Import accepts a MyBB board (default prefix `mybb_`) alongside phpBB and SMF, bringing over users (MyBB passwords keep working and are upgraded on first login), categories, forums with nesting, topics and posts, with the same re-run guard. Like the other sources it skips polls, attachments, PMs, bans, avatars and permissions; the wizard and its completion page now say so, and the README importer notes and FAQ no longer say MyBB is unsupported (#211).

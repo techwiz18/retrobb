@@ -150,7 +150,7 @@ try:
     # registry is only correct if it seeds exactly this.
     EXPECTED = {
         'avatar_max_height': '200', 'avatar_max_kb': '100', 'avatar_max_width': '200',
-        'board_name': 'RetroBB', 'board_tagline': 'An old-school forum for the modern web',
+        'board_name': 'RetroBB', 'board_tagline': 'the old-school forum, reborn',
         'board_url': '', 'board_closed': '0',
         'board_closed_message': 'The board is closed for maintenance. Please check back soon.',
         'captcha_provider': 'honeypot', 'captcha_secret': '',
