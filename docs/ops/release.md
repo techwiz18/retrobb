@@ -25,10 +25,11 @@ See `docs/adr/0006-versioning.md` and issue #32.
 
 ## README and CHANGELOG gate
 
-`python3 scripts/doccheck.py --release` must pass before anything ships. It runs
+Run `python3 scripts/changelog.py assemble` first: it folds the `changelog.d/`
+fragments into `[Unreleased]`. Then `python3 scripts/doccheck.py --release` must pass before anything ships. It runs
 automatically in `package-release.sh` and on a push to `live` (pre-push hook).
 It fails when:
-- `[Unreleased]` in CHANGELOG is not empty, or its newest section is not
+- `changelog.d/` still holds fragments, or `[Unreleased]` in CHANGELOG is not empty, or its newest section is not
   `RETROBB_VERSION`;
 - the README "Current pre-release" version differs from `RETROBB_VERSION`;
 - the README Status section describes an earlier stage (still "beta software",

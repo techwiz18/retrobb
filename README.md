@@ -271,6 +271,11 @@ enables them in AdminCP, and a valid plugin's migrations still run while it is
 disabled, so enabling takes effect immediately. Existing plugins stay enabled
 after the one-time database backfill.
 
+A super administrator can also upload a plugin zip, or install and update from
+a catalog they add under AdminCP, Plugins; either way the plugin arrives
+disabled. Authors: see [docs/plugin-catalogs.md](docs/plugin-catalogs.md) for
+the zip layout, catalog format and how to compute the digest.
+
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.
 Run them all against a fresh, seeded board (needs Docker — the dev stack in
@@ -333,8 +338,9 @@ from AdminCP after uploading.
 
 - **1.0.0** — the final tag, once the candidate has soaked and the UI pass
   is clean 🎉
-- **After 1.0** — platform: plugin directory, API, translations, post
-  signatures; appearance customization beyond the shipped skins
+- **After 1.0** — platform: plugin directory (zip upload and catalog install,
+  update and removal from AdminCP are built; an official hosted catalog is
+  not), API, translations, post signatures; appearance customization beyond the shipped skins
 
 Vote on features in [issues](https://github.com/techwiz18/retrobb/issues).
 
