@@ -14,7 +14,8 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 NOT_SUITES = {'_harness', '_webtest', '_suites', 'runtests', 'doccheck', 'capture-site-shots'}
 
 # Match the rule but need their own board or zips, so they are run by hand.
-EXCLUDED = {'v2test', 'viewcount-mysql'}
+# cpanelcheck runs from scripts/cpanel-bench.sh against the Apache bench.
+EXCLUDED = {'v2test', 'viewcount-mysql', 'cpanelcheck'}
 
 
 # The order the gate ran in before suites were discovered. The suites are NOT
