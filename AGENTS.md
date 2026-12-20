@@ -75,6 +75,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   (survives reboots/recreates). Databases: `retrobb_live` (USER DATA, never
   drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
   staging for installer tests).
+- **cPanel parity:** `sh scripts/cpanel-bench.sh auto` runs Apache + the real `.htaccess` + the `deploy/cpanel.yml` copy (`docs/ops/cpanel-bench.md`). Run it after touching `.htaccess`, `deploy/`, the runtime set or `bin/migrate.php`.
 - **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
