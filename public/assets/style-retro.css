@@ -21,6 +21,7 @@ a { color:var(--link); }
 .linkbtn { background:none; border:0; color:var(--link); cursor:pointer; text-decoration:underline; font-size:12px; }
 /* Staff links are navigation, not status: a neutral outlined button on the masthead. */
 .topbar a.smallbtn { background:transparent; color:var(--header-text); border-color:currentColor; }
+.topbar .guestauth .smallbtn.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); font-weight:bold; }
 .topbar .linkbtn { color:var(--header-text); }
 .navrow { padding:6px 12px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12px; }
 .skinswitch { float:right; }
@@ -206,6 +207,11 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .skinswitch .switchbtn { min-height:44px; min-width:44px; }
   .skinswitch .switchgroup { display:inline-flex; align-items:center; gap:2px; }
   .topbar { padding:10px 12px; } .logo a { font-size:16px; }
+  /* Guests: Log in / Register become thumb-sized buttons, full-width row
+     under the logo so they are the first thing found on a phone. */
+  .topbar .userbox:has(.guestauth) { flex:1 1 100%; }
+  .guestauth { display:flex; gap:8px; }
+  .guestauth .smallbtn { flex:1 1 0; display:flex; align-items:center; justify-content:center; min-height:44px; font-size:15px; }
   .page-wrap { margin:0; border:0; }
 }
 /* Small phones (~360-480px, mobile issue #1): let packed flex rows wrap
