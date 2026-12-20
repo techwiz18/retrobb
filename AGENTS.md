@@ -121,11 +121,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 
 Pointers, not snapshots — these change every release:
 
-- **Release:** `CHANGELOG.md` (Unreleased) and `git tag --sort=-v:refname | head -1`;
+- **Release:** `CHANGELOG.md` plus unassembled `changelog.d/` fragments and `git tag --sort=-v:refname | head -1`;
   the running version is `RETROBB_VERSION` in `core/helpers.php`.
 - **Open work:** `gh issue list --state open` — the v1.0 milestone is the gate.
-- **Suites:** the authoritative list is `SUITES` in `scripts/runtests.py`, which
-  `gate.sh` runs. Deliberately not default: `avatartest`, `v2test`.
+- **Suites:** discovered, not listed: `scripts/_suites.py` picks every
+  `scripts/*.py` that imports `_harness` (exceptions named there); `runtests.py`
+  runs them and `gate.sh` runs that. Deliberately not default: `avatartest`, `v2test`.
 - **Roadmap:** README (v0.4→v0.7); changelog Ideas is the raw backlog.
 
 Durable facts:
