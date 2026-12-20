@@ -45,9 +45,7 @@ main { padding:12px; }
 .shothead { font-size:14px; margin:12px 0 0; }
 .shotnav { font-size:13px; }
 
-.skinbar { float:right; font-size:12px; }
-.skinbar label { margin-left:10px; }
-.skinbar select { font:inherit; background:var(--input-bg); color:var(--input-text); border:1px solid var(--border); }
+.skinswitch { font-size:12px; }
 
 /* Mobile pass (760px and narrower): no horizontal page scroll in any skin. */
 @media (max-width:760px) {
@@ -57,8 +55,7 @@ main { padding:12px; }
   .tagline { display:block; margin:2px 0 0; }
   .navrow { display:flex; flex-wrap:wrap; gap:4px 14px; padding:6px 10px; font-size:13px; }
   .navrow a { margin-right:0; padding:4px 0; }
-  .skinbar { float:none; display:flex; flex-wrap:wrap; gap:6px 4px; }
-  .skinbar label { margin-left:0; margin-right:10px; }
+  .navrow .skinswitch { flex-basis:100%; }
   .statstrip { gap:4px 14px; }
   .sectionlist span { display:block; }
   .doc pre, .doc table, pre { max-width:100%; overflow-x:auto; }
