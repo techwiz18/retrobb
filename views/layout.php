@@ -48,7 +48,7 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
         <?php if (\RetroBB\Core\Auth::isMod()): ?> <a class="smallbtn" href="<?= e(url('/mod')) ?>">ModCP</a><?php endif; ?>
         <form method="post" action="<?= e(url('/logout')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="linkbtn" type="submit">Log out</button></form>
       <?php else: ?>
-        <a href="<?= e(url('/login')) ?>">Log in</a> · <a href="<?= e(url('/register')) ?>"><b>Register</b></a>
+        <span class="guestauth"><a class="smallbtn" href="<?= e(url('/login')) ?>">Log in</a> <a class="smallbtn primary" href="<?= e(url('/register')) ?>">Register</a></span>
       <?php endif; ?>
       <?php \RetroBB\Core\Hooks::render_template_hook('userbox', ['user' => $user]); ?>
     </div>
