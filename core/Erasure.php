@@ -174,7 +174,7 @@ final class Erasure
     /** Active (not lifted, not expired) bans keep the email's fingerprint, never the email. */
     private static function fingerprintActiveBans(\PDO $pdo, int $userId, string $email, string $now): void
     {
-        $active = $pdo->prepare('SELECT COUNT(*) FROM bans WHERE user_id=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?)');
+        $active = $pdo->prepare('SELECT COUNT(*) FROM bans WHERE user_id=? AND ' . \RetroBB\Models\Moderation::IN_FORCE);
         $active->execute([$userId, $now]);
         if ((int) $active->fetchColumn() === 0) {
             return;
@@ -184,7 +184,7 @@ final class Erasure
             // Erasing without it would let the member walk straight back in.
             throw new \DomainException(ErasureResult::NO_APP_KEY);
         }
-        $pdo->prepare('UPDATE bans SET email_fingerprint=? WHERE user_id=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?)')
+        $pdo->prepare('UPDATE bans SET email_fingerprint=? WHERE user_id=? AND ' . \RetroBB\Models\Moderation::IN_FORCE)
             ->execute([$fp, $userId, $now]);
     }
 

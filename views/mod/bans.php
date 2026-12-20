@@ -6,9 +6,10 @@
 <?php $nowTs = time(); ?>
 <?php foreach ($bans as $b): ?>
 <?php
-$lifted = !empty($b['lifted_at']);
-$expired = !$lifted && !empty($b['expires_at']) && strtotime($b['expires_at']) <= $nowTs;
-$active = !$lifted && !$expired;
+$state = \RetroBB\Models\Moderation::banState($b, $nowTs);
+$lifted = $state === 'lifted';
+$expired = $state === 'expired';
+$active = $state === 'active';
 $span = '';
 if (!empty($b['expires_at']) && !empty($b['created_at'])) {
     $days = (int) floor((strtotime($b['expires_at']) - strtotime($b['created_at'])) / 86400);
