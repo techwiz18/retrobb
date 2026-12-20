@@ -16,22 +16,26 @@ plus a link here; do not restate them there.
    often holds the operator's uncommitted work.
 3. **Read the ticket** (`gh issue view <n>`) and the rules in `AGENTS.md`
    and `CODING_STANDARDS.md`.
-4. **Implement test-first**, committing to the ticket branch. Run
+4. **Changelog:** add `changelog.d/<issue>-<slug>.<category>.md` (see
+   `changelog.d/README.md`); never edit `CHANGELOG.md`, so open PRs cannot
+   conflict on it. A new suite is just a new `scripts/<name>.py` that imports
+   `_harness`: suites are discovered, there is no list to edit.
+5. **Implement test-first**, committing to the ticket branch. Run
    `git branch --show-current` immediately before each commit. End each commit
    message with the attribution trailer your session gives you
    (`Co-Authored-By: ...`).
-5. **Run one gate at a time:** `sh scripts/mysql-up.sh`, then
+6. **Run one gate at a time:** `sh scripts/mysql-up.sh`, then
    `sh scripts/gate.sh auto [suite...]`. Use `auto`; never hand-pick a
    namespace, other worktrees share the pool. While iterating, run only the
    suites you touch; run the full gate once, after your final edit.
-6. **Merge the base** into the ticket branch before finishing
+7. **Merge the base** into the ticket branch before finishing
    (`git fetch origin && git merge <base>`) and resolve conflicts. Re-run the
    full gate only if that merge changed anything (a merge that reports
    "Already up to date" needs no second run). The integrator runs the full
    gate once on the integration branch, not after each clean ticket merge.
-7. **Do not push** and do not open a PR unless the brief says to. The
+8. **Do not push** and do not open a PR unless the brief says to. The
    integrator merges the branch with `scripts/merge-ticket.sh`.
-8. **Tear down the test board** when finished: `sh scripts/testenv.sh --down`.
+9. **Tear down the test board** when finished: `sh scripts/testenv.sh --down`.
    Leave the worktree in place for the integrator and leave `git status`
    clean.
 
