@@ -221,10 +221,30 @@ class Moderation
     }
 
     /** Active (non-lifted, non-expired) ban for a user, or null. */
+
+    /** SQL: this bans row still binds. One `?` = now. Only a real stamp lifts or
+     *  expires a ban, so stray text (a literal 'NULL' from a hand edit or an
+     *  import) can never switch a ban off. */
+    public const IN_FORCE = "NOT COALESCE(lifted_at REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$', 0) "
+        . "AND NOT COALESCE(expires_at REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' AND expires_at <= ?, 0)";
+
+    /** Same rule for a fetched row (ban list pages). */
+    public static function banState(array $b, ?int $now = null): string
+    {
+        $stamp = static fn ($v): bool => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $v) === 1;
+        if ($stamp($b['lifted_at'] ?? null)) {
+            return 'lifted';
+        }
+        if ($stamp($b['expires_at'] ?? null) && strtotime($b['expires_at']) <= ($now ?? time())) {
+            return 'expired';
+        }
+        return 'active';
+    }
+
     public static function activeBan(int $userId): ?array
     {
         $st = Db::pdo()->prepare(
-            "SELECT * FROM bans WHERE user_id=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 1"
+            "SELECT * FROM bans WHERE user_id=? AND " . self::IN_FORCE . " ORDER BY id DESC LIMIT 1"
         );
         $st->execute([$userId, date('Y-m-d H:i:s')]);
         $r = $st->fetch();
@@ -239,7 +259,7 @@ class Moderation
             return false;
         }
         try {
-            $st = Db::pdo()->prepare('SELECT 1 FROM bans WHERE email_fingerprint=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?) LIMIT 1');
+            $st = Db::pdo()->prepare('SELECT 1 FROM bans WHERE email_fingerprint=? AND ' . self::IN_FORCE . ' LIMIT 1');
             $st->execute([$fp, date('Y-m-d H:i:s')]);
             return (bool) $st->fetchColumn();
         } catch (\Throwable $t) {
@@ -258,7 +278,7 @@ class Moderation
     public static function activeBanCount(): int
     {
         return Db::countQuery(
-            'SELECT COUNT(*) c FROM bans WHERE lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+            'SELECT COUNT(*) c FROM bans WHERE ' . self::IN_FORCE,
             [date('Y-m-d H:i:s')]
         );
     }

@@ -86,6 +86,24 @@ login(victim, 'dialup_dan', 'password123')
 _, _, html = get(victim, '/')
 check('login works once the ban lookup recovers', 'dialup_dan' in html)
 
+# 2c. stray text in lifted_at (a literal 'NULL' from a hand edit or an import)
+#     must not switch a ban off: only a real timestamp lifts one.
+_, _, html = get(admin, '/members/dialup-dan.u3')
+post(admin, '/members/3/ban', {'csrf': csrf(html), 'reason': 'stray text test', 'days': ''})
+sql("UPDATE bans SET lifted_at='NULL' WHERE reason='stray text test'")
+_, _, html = get(victim, '/')
+check('ban with text in lifted_at still boots the session', 'dialup_dan' not in html and 'Log in' in html)
+fresh = session()
+login(fresh, 'dialup_dan', 'password123')
+_, _, html = get(fresh, '/')
+check('ban with text in lifted_at still refuses login', 'dialup_dan' not in html)
+_, _, html = get(admin, '/admin/bans')
+check('ban list shows it ACTIVE', '[ACTIVE]' in html)
+sql("UPDATE bans SET lifted_at=NOW() WHERE reason='stray text test'")
+login(victim, 'dialup_dan', 'password123')
+_, _, html = get(victim, '/')
+check('login works once the stray-text ban is really lifted', 'dialup_dan' in html)
+
 def key_row(login):
     return "SUBSTRING_INDEX(ip,'|',-1)='%s'" % login
 

@@ -128,7 +128,7 @@ final class PendingErasure
                 return 'The last administrator cannot be erased. Promote another administrator first.';
             }
         }
-        $ban = $pdo->prepare('SELECT COUNT(*) FROM bans WHERE user_id=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?)');
+        $ban = $pdo->prepare('SELECT COUNT(*) FROM bans WHERE user_id=? AND ' . Moderation::IN_FORCE);
         $ban->execute([(int) $user['id'], date('Y-m-d H:i:s')]);
         if ((int) $ban->fetchColumn() > 0 && Erasure::banFingerprint((string) $user['email']) === null) {
             return 'This board cannot erase an account under a ban yet. Ask an admin.';
