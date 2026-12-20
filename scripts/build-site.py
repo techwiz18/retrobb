@@ -73,6 +73,17 @@ def classic_tokens(root=ROOT):
     return '\n'.join(out)
 
 
+def skinswitch_rules(root=ROOT):
+    """The board's .skinswitch rules: the top-level ones as they are, and the
+    indented ones from its 760px query re-wrapped in a query of their own."""
+    css = read_text(os.path.join(root, 'public', 'assets', 'style-retro.css'))
+    flat = [ln for ln in css.splitlines() if ln.startswith('.skinswitch')]
+    narrow = [ln for ln in css.splitlines() if ln.startswith('  .skinswitch')]
+    if not flat or not narrow:
+        sys.exit('build-site: no .skinswitch rules in public/assets/style-retro.css')
+    return '\n'.join(flat + ['@media (max-width:760px) {'] + narrow + ['}'])
+
+
 def parse_page(path, rel):
     text = read_text(path)
     head, sep, body = text.partition('\n---\n')
@@ -134,7 +145,9 @@ def build(site, out, root=ROOT):
     css_path = os.path.join(out, 'assets', 'site.css')
     write_text(css_path,
                '/* Skin and mode tokens, copied from public/assets/style-retro.css at build time. */\n'
-               + classic_tokens(root) + '\n' + read_text(css_path))
+               + classic_tokens(root) + '\n'
+               '/* Skin switcher strip, copied from the same file. */\n'
+               + skinswitch_rules(root) + '\n' + read_text(css_path))
     for p in pages:
         dest = os.path.join(out, p.url)
         os.makedirs(os.path.dirname(dest), exist_ok=True)

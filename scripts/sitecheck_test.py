@@ -93,6 +93,30 @@ class SiteTest(unittest.TestCase):
         js = read_text(os.path.join(self.out, 'assets', 'skin.js'))
         self.assertIn('localStorage', js)
 
+    def test_switcher_is_the_boards_strip_of_buttons_not_dropdowns(self):
+        js = read_text(os.path.join(self.out, 'assets', 'skin.js'))
+        self.assertNotIn("createElement('select')", js)
+        self.assertNotIn('Mode', js)
+        for needle in ("'skinswitch'", "group('Skin'", "group('Theme'", "'button'", "'on'", 'aria-pressed'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, js)
+
+    def test_built_css_carries_the_boards_skinswitch_rules(self):
+        board = read_text(os.path.join(ROOT, 'public', 'assets', 'style-retro.css'))
+        css = read_text(os.path.join(self.out, 'assets', 'site.css'))
+        rules = [ln.strip() for ln in board.splitlines() if '.skinswitch' in ln]
+        self.assertGreaterEqual(len(rules), 6)
+        for rule in rules:
+            with self.subTest(rule=rule):
+                self.assertIn(rule, css)
+        self.assertNotIn('.skinbar', css)
+
+    def test_skinswitch_mobile_rules_sit_inside_the_760px_query(self):
+        css = read_text(os.path.join(self.out, 'assets', 'site.css'))
+        m = re.search(r'@media \(max-width:760px\) \{\n(  \.skinswitch[^\n]*\n)+\}', css)
+        self.assertIsNotNone(m)
+        self.assertIn('min-height:44px', m.group(0))
+
     def test_cookie_write_in_script_fails(self):
         append_text(os.path.join(self.out, 'assets', 'skin.js'), '\ndocument.cookie = "a=b";\n')
         result = self.check()
