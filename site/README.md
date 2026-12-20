@@ -17,8 +17,10 @@ release zip or the `live` branch.
   `order:` (nav position, unique across the site: sitecheck fails on ties), then a line `---`, then the body HTML. Use
   `{{root}}` for links between pages (`<a href="{{root}}download.html">`) and
   `{{version}}` for the version. Pages need no edit to any shared file.
-- Skins: Classic, Midnight, Silver, each Light, Dark or Auto, picked in the nav
-  row by `assets/skin.js` and kept in `localStorage` only. Markup is always
+- Skins: Classic, Midnight, Silver, each Light, Dark or Auto, picked from the
+  board's own strip ("Skin: Classic Midnight Silver · Theme: Light Dark Auto",
+  current choice bold, the rest link-styled buttons; the `.skinswitch` rules are
+  copied from `style-retro.css` at build time) built by `assets/skin.js` and kept in `localStorage` only. Markup is always
   Classic + Auto, so JS off falls back to that; sitecheck enforces it, plus no
   cookies and no inline scripts.
 - Shared chrome: `site/layout.html`. Styles: `site/assets/site.css` (the Classic

@@ -1,4 +1,4 @@
-/* Skin and mode switcher for the project site (spec #218, ticket #225).
+/* Skin and theme switcher for the project site (spec #218, ticket #225).
    Dependency-free. The choice lives in localStorage only (no cookies). With
    JS off the markup stays on Classic + Auto, which is the fallback. */
 (function () {
@@ -23,29 +23,48 @@
     keep.push('skin-' + c.skin, 'theme-' + c.mode);
     document.body.className = keep.join(' ');
   }
-  function select(name, values, current, onchange) {
-    var label = document.createElement('label');
-    var sel = document.createElement('select');
-    values.forEach(function (v) {
-      var o = document.createElement('option');
-      o.value = v; o.textContent = LABELS[v]; o.selected = v === current;
-      sel.appendChild(o);
+  /* One "Name: A B C" group; the current choice is <b class="on">, the rest
+     are link-styled buttons, the same markup as the board's strip. */
+  function group(name, values, key, choice) {
+    var span = document.createElement('span');
+    span.className = 'switchgroup';
+    span.appendChild(document.createTextNode(name + ': '));
+    values.forEach(function (v, i) {
+      var el;
+      if (v === choice[key]) {
+        el = document.createElement('b');
+        el.className = 'on';
+        el.textContent = LABELS[v];
+        el.setAttribute('aria-current', 'true');
+      } else {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'switchbtn';
+        el.textContent = LABELS[v];
+        el.setAttribute('aria-pressed', 'false');
+        el.addEventListener('click', function () { choice[key] = v; apply(choice); save(choice); render(); });
+      }
+      if (i > 0) { span.appendChild(document.createTextNode(' ')); }
+      span.appendChild(el);
     });
-    sel.addEventListener('change', function () { onchange(sel.value); });
-    label.appendChild(document.createTextNode(name + ' '));
-    label.appendChild(sel);
-    return label;
+    return span;
+  }
+  function render() {
+    strip.textContent = '';
+    strip.appendChild(group('Skin', SKINS, 'skin', choice));
+    strip.appendChild(document.createTextNode(' \u00b7 '));
+    strip.appendChild(group('Theme', MODES, 'mode', choice));
   }
 
+  var strip;
   var choice = load();
   apply(choice);
   document.addEventListener('DOMContentLoaded', function () {
     var nav = document.querySelector('.navrow');
     if (!nav) { return; }
-    var bar = document.createElement('span');
-    bar.className = 'skinbar';
-    bar.appendChild(select('Skin', SKINS, choice.skin, function (v) { choice.skin = v; apply(choice); save(choice); }));
-    bar.appendChild(select('Mode', MODES, choice.mode, function (v) { choice.mode = v; apply(choice); save(choice); }));
-    nav.insertBefore(bar, nav.firstChild);
+    strip = document.createElement('div');
+    strip.className = 'skinswitch';
+    render();
+    nav.insertBefore(strip, nav.firstChild);
   });
 })();
