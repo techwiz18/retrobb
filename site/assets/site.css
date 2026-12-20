@@ -1,0 +1,68 @@
+/* Project site styles. Tokens (:root, body.skin-*) are prepended by
+   scripts/build-site.py from public/assets/style-retro.css; reuse them
+   (var(--panel), var(--border), ...) rather than hard-coding colours. */
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); font:15px/1.55 Tahoma, Verdana, Arial, sans-serif; color:var(--text); }
+a { color:var(--link); }
+.page-wrap { max-width:880px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px var(--panel) inset, 3px 3px 0 rgba(0,0,0,.35); }
+.topbar { display:flex; align-items:center; gap:12px; padding:14px 16px; background:var(--header-bg); color:var(--header-text); flex-wrap:wrap; box-shadow:inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35); }
+.topbar a { color:var(--header-text); text-decoration:none; }
+.logo { flex:1 1 auto; }
+.logo a { font-size:18px; font-weight:bold; letter-spacing:.5px; }
+.floppy { width:22px; height:22px; vertical-align:-4px; }
+.tagline { font-size:12px; margin-left:8px; }
+.navrow { padding:6px 12px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12px; }
+.navrow a { margin-right:12px; }
+.navrow a[aria-current="page"] { font-weight:bold; text-decoration:none; color:var(--text); }
+main { padding:12px; }
+.maintitle { font-weight:bold; font-size:18px; line-height:1.3; padding:4px 0 6px; border-bottom:2px solid var(--border); margin:8px 0; }
+.cat-row { background:var(--cat); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); color:var(--strong-text); font-weight:bold; font-size:13px; padding:6px 10px; margin:14px 0 0; border:1px solid var(--border); }
+.panel { border:1px solid var(--border); border-top:0; padding:10px; background:var(--row); }
+.statstrip { display:flex; flex-wrap:wrap; gap:16px; padding:6px 10px; background:var(--sub-bg); color:var(--sub-text); border:1px solid var(--border); border-top:0; font-size:12px; }
+.sectionlist { list-style:none; margin:0; padding:0; }
+.sectionlist li { padding:5px 0; border-bottom:1px dotted var(--border); }
+.sectionlist li:last-child { border-bottom:0; }
+.sectionlist a { font-weight:bold; }
+.sectionlist span { color:var(--muted); font-size:13px; }
+.sitefoot { padding:8px 12px; border-top:1px solid var(--border); background:var(--bar-bg); color:var(--muted); font-size:12px; }
+:focus-visible { outline:2px solid var(--link); outline-offset:2px; }
+.doc h2 { font-size:16px; border-bottom:1px solid var(--border); margin:18px 0 6px; }
+.doc h3 { font-size:14px; margin:14px 0 4px; }
+.doc h4, .doc h5, .doc h6 { font-size:13px; margin:10px 0 4px; }
+.doc pre { overflow-x:auto; padding:8px 10px; background:var(--bg); border:1px solid var(--border); font-size:13px; }
+.doc code { font-family:Consolas, "Courier New", monospace; font-size:13px; }
+.doc table { border-collapse:collapse; display:block; overflow-x:auto; }
+.doc th, .doc td { border:1px solid var(--border); padding:3px 8px; text-align:left; vertical-align:top; }
+.doc th { background:var(--bar-bg); }
+.doc blockquote { margin:8px 0; padding:2px 12px; border-left:3px solid var(--border); color:var(--muted); }
+.doc section { margin-bottom:18px; }
+.deadlink { text-decoration:underline dotted; }
+/* Gallery */
+.shotgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; margin:8px 0 16px; }
+.shot { margin:0; border:1px solid var(--border); background:var(--row2); }
+.shot img { display:block; width:100%; height:auto; }
+.shot figcaption { padding:4px 8px; font-size:12px; background:var(--sub-bg); color:var(--sub-text); border-top:1px solid var(--border); }
+.shothead { font-size:14px; margin:12px 0 0; }
+.shotnav { font-size:13px; }
+
+.skinswitch { font-size:12px; }
+
+/* Mobile pass (760px and narrower): no horizontal page scroll in any skin. */
+@media (max-width:760px) {
+  .page-wrap { margin:0; border-left:0; border-right:0; box-shadow:none; max-width:100%; }
+  main { padding:8px; overflow-wrap:anywhere; }
+  .topbar { padding:10px 12px; }
+  .tagline { display:block; margin:2px 0 0; }
+  .navrow { display:flex; flex-wrap:wrap; gap:4px 14px; padding:6px 10px; font-size:13px; }
+  .navrow a { margin-right:0; padding:4px 0; }
+  .navrow .skinswitch { flex-basis:100%; }
+  .statstrip { gap:4px 14px; }
+  .sectionlist span { display:block; }
+  .doc pre, .doc table, pre { max-width:100%; overflow-x:auto; }
+  .doc pre { white-space:pre; }
+  .doc code { overflow-wrap:anywhere; }
+  .doc pre code { overflow-wrap:normal; }
+  img, svg, video { max-width:100%; height:auto; }
+  .shotgrid { grid-template-columns:1fr; }
+  .sitefoot { overflow-wrap:anywhere; }
+}

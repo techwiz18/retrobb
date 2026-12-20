@@ -16,6 +16,7 @@
 <?php endif; ?>
 <?php if ($verified): ?>
 <p>Your email address is verified. <a href="<?= e(url('/')) ?>">Back to the board</a>.</p>
+<?php elseif ($valid): ?>
 <?php elseif (\RetroBB\Core\Auth::check()): ?>
 <p>Posts need a verified address. Ask for a fresh link and open it from your inbox.</p>
 <form method="post" action="<?= e(url('/verify-email/resend')) ?>" class="form narrow">
