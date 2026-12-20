@@ -19,7 +19,7 @@ final class Settings
 {
     public const DEFS = [
         'board_name' => ['page' => 'settings', 'default' => 'RetroBB', 'text' => 80],
-        'board_tagline' => ['page' => 'theme', 'default' => 'An old-school forum for the modern web', 'text' => 200],
+        'board_tagline' => ['page' => 'theme', 'default' => 'the old-school forum, reborn', 'text' => 200],
         'board_url' => ['page' => 'settings', 'default' => '', 'url' => true],
         'board_closed' => ['page' => 'settings', 'default' => '0', 'bool' => true],
         'board_closed_message' => ['page' => 'settings', 'default' => 'The board is closed for maintenance. Please check back soon.', 'text' => 500],
