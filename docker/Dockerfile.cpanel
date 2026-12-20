@@ -1,0 +1,16 @@
+# cPanel-like test bench image (scripts/cpanel-bench.sh, issue #241).
+# Apache + mod_rewrite + the project's real .htaccess files, PHP with the same
+# extensions as the dev image, and a php.ini that mimics shared-hosting limits.
+# Not a faithful cPanel (no CloudLinux, LiteSpeed or PHP-FPM); it exists to
+# exercise what `php -S` + public/router.php cannot: .htaccess and the deploy copy.
+FROM php:8.3-apache
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git msmtp libpng-dev libjpeg62-turbo-dev libwebp-dev \
+  && rm -rf /var/lib/apt/lists \
+  && docker-php-ext-configure gd --with-jpeg --with-webp \
+  && docker-php-ext-install gd pdo_mysql \
+  && a2enmod rewrite headers \
+  && a2dissite 000-default
+COPY cpanel-vhost.conf /etc/apache2/sites-available/retrobb.conf
+COPY cpanel-php.ini /usr/local/etc/php/conf.d/zz-cpanel.ini
+RUN a2ensite retrobb && mkdir -p /srv/docroot

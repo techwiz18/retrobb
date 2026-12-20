@@ -150,9 +150,10 @@ EXEMPT_HANDROLLED_LIST = {'models/Topic.php': 'hygiene-exempt(viewer-counters)'}
 SKIP_DIRS = {'plugins', 'storage', '.git', 'node_modules', 'vendor'}
 
 # Library + tooling live beside the suites; the skip list is the suites that
-# need their own board/zips and are invoked explicitly (see runtests.py).
+# need their own board/zips and are invoked explicitly (see runtests.py;
+# cpanelcheck runs from scripts/cpanel-bench.sh against the Apache bench).
 NOT_SUITES = {'_harness', '_webtest', 'runtests', 'doccheck', 'capture-site-shots'}
-SKIP = {'avatartest', 'v2test', 'viewcount-mysql'}
+SKIP = {'avatartest', 'v2test', 'viewcount-mysql', 'cpanelcheck'}
 
 # These predate the discover-your-ids rule and still read the canonical seed
 # users/forums. The check guards new code; convert a file when it is next edited.
