@@ -340,6 +340,61 @@ def check_release_ready() -> None:
         ok(f"newest CHANGELOG section is [{version}]")
 
 
+def php_int(src: str, const: str) -> int | None:
+    """Value of `const NAME = 5;` or `= 5 * 1024 * 1024;` in PHP source."""
+    m = re.search(rf"const {const} = (\d+(?: \* \d+)*);", src)
+    if not m:
+        return None
+    n = 1
+    for part in m.group(1).split("*"):
+        n *= int(part)
+    return n
+
+
+def check_plugin_catalog_doc() -> None:
+    """docs/plugin-catalogs.md must quote the shipped limits, and the route
+    matrix must list every /admin/plugins/* route."""
+    doc_path = ROOT / "docs" / "plugin-catalogs.md"
+    if not doc_path.exists():
+        fail("docs/plugin-catalogs.md is missing")
+        return
+    doc = read(doc_path)
+    cat = read(ROOT / "core" / "PluginCatalog.php")
+    inst = read(ROOT / "core" / "PluginInstaller.php")
+    # (label, source value, divisor, regex whose one group is the number as the
+    # doc words it). Anchoring each number to its own label means a stray
+    # matching number elsewhere on the page cannot satisfy the check.
+    want = [
+        ("PluginCatalog::FORMAT", php_int(cat, "FORMAT"), 1, r"`format` must be the number `(\d+)`"),
+        ("PluginCatalog::MAX_ENTRIES", php_int(cat, "MAX_ENTRIES"), 1, r"`plugins` is a list of at most (\d+) entries"),
+        ("PluginCatalog::MAX_CATALOGS", php_int(cat, "MAX_CATALOGS"), 1, r"`plugin_catalogs` setting,\s+at most (\d+)\)"),
+        ("PluginCatalog::CACHE_SECONDS (minutes)", php_int(cat, "CACHE_SECONDS"), 60, r"cached under\s+`storage/cache/` for (\d+) minutes"),
+        ("PluginCatalog::MAX_BODY (KiB)", php_int(cat, "MAX_BODY"), 1024, r"document is at most\s+(\d+) KiB"),
+        ("PluginInstaller::MAX_ENTRIES", php_int(inst, "MAX_ENTRIES"), 1, r"At most (\d+) entries,"),
+        ("PluginInstaller::MAX_FILE_BYTES (MiB)", php_int(inst, "MAX_FILE_BYTES"), 1048576, r"(\d+) MB per file"),
+        ("PluginInstaller::MAX_TOTAL_BYTES (MiB)", php_int(inst, "MAX_TOTAL_BYTES"), 1048576, r"(\d+) MB unpacked"),
+        ("PluginInstaller::MAX_ZIP_BYTES (MiB)", php_int(inst, "MAX_ZIP_BYTES"), 1048576, r"zip file itself is at most (\d+) MB"),
+    ]
+    for label, raw, div, pattern in want:
+        if raw is None:
+            fail(f"{label}: constant not found in source")
+            continue
+        shown = str(raw // div)
+        m = re.search(pattern, doc)
+        if m is None:
+            fail(f"docs/plugin-catalogs.md has no sentence stating {label} (expected /{pattern}/)")
+        elif m.group(1) == shown:
+            ok(f"{label} = {shown} stated")
+        else:
+            fail(f"docs/plugin-catalogs.md says {m.group(1)} for {label}, source says {shown}")
+    matrix = read(ROOT / "docs" / "security" / "route-matrix.md")
+    for path in re.findall(r"#\^(/admin/plugins/[a-z/]+)\$#", read(ROOT / "public" / "index.php")):
+        if f"`{path}`" in matrix:
+            ok(f"route-matrix lists {path}")
+        else:
+            fail(f"route-matrix.md has no row for {path}")
+
+
 def main() -> int:
     if not README.exists():
         print("SETUP: README.md not found")
@@ -366,6 +421,8 @@ def main() -> int:
     print("- release stage (Status, roadmap)")
     check_status_claims(readme)
     check_roadmap_planned(readme)
+    print("- plugin catalog doc vs code")
+    check_plugin_catalog_doc()
     if "--release" in sys.argv:
         print("- release gate (CHANGELOG cut for this version)")
         check_release_ready()
