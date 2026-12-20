@@ -845,6 +845,27 @@ try:
           lambda who: {}, loc='/admin/plugins')
     drive('plugin uninstall', 'super', '/admin/plugin/zz13-no-such-plugin/uninstall',
           lambda who: {}, loc='/admin/plugins')
+    drive('plugin catalog add', 'super', '/admin/plugins/catalog',
+          lambda who: {'url': 'http://example.invalid/zz214.json'}, loc='/admin/plugins',
+          truth=lambda who, _got: check(
+              'plugin catalog add: %s stored nothing for a non-HTTPS URL' % who,
+              sql("SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs' AND `value` LIKE '%zz214%'") == '0'))
+    drive('plugin catalog remove', 'super', '/admin/plugins/catalog/remove',
+          lambda who: {'url': 'https://example.invalid/zz214.json'}, loc='/admin/plugins')
+    drive('plugin catalog refresh', 'super', '/admin/plugins/catalog/refresh',
+          lambda who: {}, loc='/admin/plugins')
+    drive('plugin catalog install', 'super', '/admin/plugins/catalog/install',
+          lambda who: {'url': 'https://example.invalid/zz215.json', 'id': 'zz215-none'}, loc='/admin/plugins',
+          truth=lambda who, _got: check(
+              'plugin catalog install: %s installed nothing from an unconfigured catalog' % who,
+              not os.path.isdir(os.path.join(ROOT, 'plugins', 'zz215-none'))))
+    drive('plugin catalog update', 'super', '/admin/plugins/catalog/update',
+          lambda who: {'url': 'https://example.invalid/zz216.json', 'id': 'zz216-none'}, loc='/admin/plugins',
+          truth=lambda who, _got: check(
+              'plugin catalog update: %s changed nothing for an unconfigured catalog' % who,
+              not os.path.isdir(os.path.join(ROOT, 'plugins', 'zz216-none'))))
+    drive('plugin zip upload', 'super', '/admin/plugins/upload',
+          lambda who: {}, loc='/admin/plugins')
     drive('import test', 'super', '/admin/import/test',
           lambda who: {'source': ''}, status=(200,), body_has='Pick phpBB, SMF or MyBB')
     drive('import run', 'super', '/admin/import/run',
