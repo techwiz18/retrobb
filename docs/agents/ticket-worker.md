@@ -26,16 +26,19 @@ plus a link here; do not restate them there.
    (`Co-Authored-By: ...`).
 6. **Run one gate at a time:** `sh scripts/mysql-up.sh`, then
    `sh scripts/gate.sh auto [suite...]`. Use `auto`; never hand-pick a
-   namespace, other worktrees share the pool.
+   namespace, other worktrees share the pool. While iterating, run only the
+   suites you touch; run the full gate once, after your final edit.
 7. **Merge the base** into the ticket branch before finishing
-   (`git fetch origin && git merge <base>`), resolve conflicts, and re-run
-   the gate.
+   (`git fetch origin && git merge <base>`) and resolve conflicts. Re-run the
+   full gate only if that merge changed anything (a merge that reports
+   "Already up to date" needs no second run). The integrator runs the full
+   gate once on the integration branch, not after each clean ticket merge.
 8. **Do not push** and do not open a PR unless the brief says to. The
    integrator merges the branch with `scripts/merge-ticket.sh`.
 9. **Tear down the test board** when finished: `sh scripts/testenv.sh --down`.
    Leave the worktree in place for the integrator and leave `git status`
    clean.
 
-**Done when:** the base is merged in, the gate is green, the test board is
+**Done when:** the base is merged in, the full gate is green after your last edit, the test board is
 down, work is committed, and nothing is pushed. Report the branch name and tip
 SHA (`git rev-parse HEAD`).
