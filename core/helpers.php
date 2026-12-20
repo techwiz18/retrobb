@@ -494,6 +494,18 @@ function php_shorthand_bytes(string $v): int
     });
 }
 
+/** A board upload cap clamped by what PHP allows (upload_max_filesize, post_max_size). */
+function php_upload_clamp(int $bytes): int
+{
+    foreach ([ini_get('upload_max_filesize'), ini_get('post_max_size')] as $h) {
+        $cap = is_string($h) ? php_shorthand_bytes($h) : 0;
+        if ($cap > 0) {
+            $bytes = min($bytes, $cap);
+        }
+    }
+    return $bytes;
+}
+
 /**
  * Effective avatar limits: admin caps clamped by what the host allows
  * (upload_max_filesize / post_max_size win — the admin UI says so).
@@ -501,15 +513,8 @@ function php_shorthand_bytes(string $v): int
  */
 function avatar_limits(): array
 {
-    $bytes = \RetroBB\Core\Settings::int('avatar_max_kb') * 1024;
-    foreach ([ini_get('upload_max_filesize'), ini_get('post_max_size')] as $h) {
-        $cap = is_string($h) ? php_shorthand_bytes($h) : 0;
-        if ($cap > 0) {
-            $bytes = min($bytes, $cap);
-        }
-    }
     return [
-        'bytes' => $bytes,
+        'bytes' => php_upload_clamp(\RetroBB\Core\Settings::int('avatar_max_kb') * 1024),
         'width' => \RetroBB\Core\Settings::int('avatar_max_width'),
         'height' => \RetroBB\Core\Settings::int('avatar_max_height'),
     ];
