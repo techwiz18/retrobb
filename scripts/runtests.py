@@ -87,6 +87,7 @@ SUITES = [
     'erasuretest',
     'exporttest',
     'selferasuretest',
+    'usedatdefaulttest',
 ]
 
 

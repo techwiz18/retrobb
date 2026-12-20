@@ -715,9 +715,15 @@ try:
               'verify your email address before posting'
               in get(vf, '/verify-email')[2].lower())
 
+        # --- a live link shows the confirm button and no resend prompt ----
+        page = get(vf, '/verify-email?token=' + tok)[2]
+        check('a live link offers the confirm button', 'name="token"' in page)
+        check('a live link does not also offer a new link', 'Send a new link' not in page)
+
         # --- a dead token is refused with a neutral message ---------------
         sql("UPDATE email_verifications SET expires_at='2000-01-01 00:00:00' WHERE user_id=%d" % uid)
         page = get(vf, '/verify-email?token=' + tok)[2]
+        check('a dead link still offers a new link', 'Send a new link' in page)
         check('an expired link offers no confirm button', 'name="token"' not in page)
         check('an expired link is refused neutrally', 'invalid or has expired' in page.lower())
         _, html = post(vf, '/verify-email', {'csrf': csrf(page), 'token': tok})
