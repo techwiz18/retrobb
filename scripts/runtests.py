@@ -31,9 +31,10 @@ BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 
 # Discovered, not listed (scripts/_suites.py): a new suite is just a new file,
-# so parallel tickets never collide on a shared list. Order is incidental:
-# suites are self-contained (they seed/discover ids and clean up shared state)
-# so they pass in any order.
+# so parallel tickets never collide on a shared list. Existing suites keep their
+# old order (they are not fully order-independent, see _suites.LEGACY_ORDER);
+# new suites run after them and should be self-contained (discover ids, clean
+# up shared state).
 #
 # Deliberately NOT here: v2test (superseded by v22test/v23test). The web
 # installer's own path is covered by installcheck.

@@ -17,8 +17,70 @@ NOT_SUITES = {'_harness', '_webtest', '_suites', 'runtests', 'doccheck', 'captur
 EXCLUDED = {'v2test', 'viewcount-mysql'}
 
 
+# The order the gate ran in before suites were discovered. The suites are NOT
+# truly order-independent (run alphabetically, deltest, smoke, supertest,
+# v22test, vulntest and others fail on data earlier suites leave behind), so
+# this stays as the frozen head of the run. Never append here: a new suite is
+# found by discovery and runs after these, in name order. Fixing the coupling
+# is what would let this list go.
+LEGACY_ORDER = [
+    'smoke',
+    'avatartest',
+    'maintenancetest',
+    'updateclosuretest',
+    'schemagaptest',
+    'enginetest',
+    'hygienecheck',
+    'doccheck_selftest',
+    'vulntest',
+    'supertest',
+    'authzcheck',
+    'plugincheck',
+    'hookcheck',
+    'backlogcheck',
+    'queuecheck',
+    'uipolishtest',
+    'modflow',
+    'sessiontest',
+    'themecheck',
+    'lazytest',
+    'v22test',
+    'v23test',
+    'bugtest',
+    'deltest',
+    'readonly',
+    'admincheck',
+    'adminerasetest',
+    'concurrency',
+    'viewcount',
+    'viewstrict',
+    'rebuildcheck',
+    'importcheck',
+    'postbodycheck',
+    'emojicheck',
+    'hostcheck',
+    'installcheck',
+    'bincheck',
+    'subpathcheck',
+    'guardcheck',
+    'cryptocheck',
+    'proxycheck',
+    'mfatest',
+    'qrcodcheck',
+    'upgradetest',
+    'prunetest',
+    'livebuildtest',
+    'pluginpendingtest',
+    'deletedusertest',
+    'erasuretest',
+    'exporttest',
+    'selferasuretest',
+    'usedatdefaulttest',
+]
+
+
 def discover(include_excluded=False):
-    """Sorted suite names (script stems) for the gate to run; with
+    """Suite names (script stems) in gate order: LEGACY_ORDER, then new ones by name; with
     include_excluded, also the by-hand suites (for static scans of every suite)."""
     names = []
     for fname in os.listdir(SCRIPTS):
@@ -31,4 +93,6 @@ def discover(include_excluded=False):
             text = fh.read()
         if '_harness' in text or 'RETROBB_TEST_BASE' in text:
             names.append(stem)
-    return sorted(names)
+    found = set(names)
+    head = [n for n in LEGACY_ORDER if n in found]
+    return head + sorted(found - set(head))
