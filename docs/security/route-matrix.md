@@ -119,6 +119,12 @@ page (or flashes and returns) and the action never runs.
 | 69 | GET | `/admin/plugins` | Admin\PluginsAdminController::pluginsPage | super | — | — |
 | 70 | POST | `/admin/plugin/([A-Za-z0-9_-]+)` | Admin\PluginsAdminController::pluginToggle | super | session | yes |
 | 71 | POST | `/admin/plugin/([A-Za-z0-9_-]+)/uninstall` | Admin\PluginsAdminController::pluginUninstall | super | session | yes |
+| 71a | POST | `/admin/plugins/upload` | Admin\PluginsAdminController::pluginUpload | super | session | yes |
+| 71b | POST | `/admin/plugins/catalog` | Admin\PluginCatalogsAdminController::add | super | session | yes |
+| 71c | POST | `/admin/plugins/catalog/remove` | Admin\PluginCatalogsAdminController::remove | super | session | yes |
+| 71d | POST | `/admin/plugins/catalog/refresh` | Admin\PluginCatalogsAdminController::refresh | super | session | yes |
+| 71e | POST | `/admin/plugins/catalog/install` | Admin\PluginCatalogsAdminController::install | super | session | yes |
+| 71f | POST | `/admin/plugins/catalog/update` | Admin\PluginCatalogsAdminController::update | super | session | yes |
 | 72 | POST | `/admin/import/test` | ImportController::test | super | session | yes |
 | 73 | POST | `/admin/import/run` | ImportController::run | super | session | yes |
 | 74 | GET | `/admin/spam` | Admin\SettingsAdminController::spamPage | super | — | — |

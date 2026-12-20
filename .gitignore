@@ -40,3 +40,5 @@ __pycache__/
 
 # Agent tooling state (OpenCode browser/JS deps).
 .opencode/
+storage/cache/
+storage/plugin-staging/

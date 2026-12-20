@@ -23,73 +23,25 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _suites import discover
+
 ROOT = Path(__file__).resolve().parent.parent
 BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 
-# Order is incidental — suites are self-contained (they seed/discover ids and
-# clean up shared state) so they pass in any order.
+# Discovered, not listed (scripts/_suites.py): a new suite is just a new file,
+# so parallel tickets never collide on a shared list. Existing suites keep their
+# old order (they are not fully order-independent, see _suites.LEGACY_ORDER);
+# new suites run after them and should be self-contained (discover ids, clean
+# up shared state).
 #
 # Deliberately NOT here: v2test (superseded by v22test/v23test). The web
 # installer's own path is covered by installcheck.
-# upgradetest is here because it is cheap with cached zips and it was silently
-# broken by settings added after #12: run it in every gate. With no zips and no
-# network it prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
-SUITES = [
-    'smoke',
-    'avatartest',
-    'maintenancetest',
-    'updateclosuretest',
-    'schemagaptest',
-    'enginetest',
-    'hygienecheck',
-    'doccheck_selftest',
-    'vulntest',
-    'supertest',
-    'authzcheck',
-    'plugincheck',
-    'hookcheck',
-    'backlogcheck',
-    'queuecheck',
-    'uipolishtest',
-    'modflow',
-    'sessiontest',
-    'themecheck',
-    'lazytest',
-    'v22test',
-    'v23test',
-    'bugtest',
-    'deltest',
-    'readonly',
-    'admincheck',
-    'adminerasetest',
-    'concurrency',
-    'viewcount',
-    'viewstrict',
-    'rebuildcheck',
-    'importcheck',
-    'postbodycheck',
-    'emojicheck',
-    'hostcheck',
-    'installcheck',
-    'bincheck',
-    'subpathcheck',
-    'guardcheck',
-    'cryptocheck',
-    'proxycheck',
-    'mfatest',
-    'qrcodcheck',
-    'upgradetest',
-    'prunetest',
-    'livebuildtest',
-    'pluginpendingtest',
-    'deletedusertest',
-    'erasuretest',
-    'exporttest',
-    'selferasuretest',
-    'usedatdefaulttest',
-    'bansdefaulttest',
-]
+# upgradetest runs in every gate because it is cheap with cached zips and it was
+# silently broken by settings added after #12. With no zips and no network it
+# prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
+SUITES = discover()
 
 
 def run_suite(name):
