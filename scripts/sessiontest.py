@@ -73,6 +73,19 @@ def sql(q):
                        env=dict(os.environ, RETROBB_TEST_DB=DB))
     return r.stdout.strip()
 
+# 2b. fail closed: if the ban lookup itself breaks, a live session ends
+#     instead of being waved through as "not banned".
+login(victim, 'dialup_dan', 'password123')
+sql('RENAME TABLE bans TO bans_hidden')
+try:
+    _, _, html = get(victim, '/')
+    check('ban lookup fault signs the session out', 'dialup_dan' not in html and 'Log in' in html)
+finally:
+    sql('RENAME TABLE bans_hidden TO bans')
+login(victim, 'dialup_dan', 'password123')
+_, _, html = get(victim, '/')
+check('login works once the ban lookup recovers', 'dialup_dan' in html)
+
 def key_row(login):
     return "SUBSTRING_INDEX(ip,'|',-1)='%s'" % login
 

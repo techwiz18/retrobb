@@ -335,7 +335,12 @@ class Auth
         try {
             $ban = \RetroBB\Models\Moderation::activeBan($id);
         } catch (\Throwable) {
-            $ban = null;
+            // Cannot tell whether this member is banned: refuse, never skip.
+            // The users row just read fine, so this is a real fault, not a
+            // pre-install board.
+            self::logout();
+            $_SESSION['flash_error'] = 'Sign-in is temporarily unavailable. Try again shortly.';
+            return;
         }
         if ($ban) {
             \RetroBB\Models\RememberToken::revokeAll($id);
