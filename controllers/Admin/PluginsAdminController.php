@@ -15,7 +15,13 @@ class PluginsAdminController
     public function pluginsPage(): void
     {
         Guard::requireSuper();
-        View::render('admin/plugins', ['plugins' => $this->pluginList(), 'pageTitle' => 'Plugins — AdminCP']);
+        View::render('admin/plugins', [
+            'plugins' => $this->pluginList(),
+            'catalogs' => \RetroBB\Core\PluginCatalog::overview(),
+            'zipAvailable' => \RetroBB\Core\PluginInstaller::zipAvailable(),
+            'zipLimitMb' => (int) floor(\RetroBB\Core\PluginInstaller::uploadLimit() / 1048576),
+            'pageTitle' => 'Plugins — AdminCP',
+        ]);
     }
 
     /** @return array{name:string,version:string,description:string,author:string,valid:bool,legacy:bool,reason:string,enabled:int}[] */
@@ -37,6 +43,40 @@ class PluginsAdminController
             ];
         }
         return $out;
+    }
+
+    /** Install a plugin from an uploaded zip (issue #213). Super-only. The
+     *  plugin lands staged and disabled; nothing is loaded or enabled. */
+    public function pluginUpload(): void
+    {
+        Guard::requireSuper();
+        Guard::csrf('/admin/plugins');
+        $actor = (int) Auth::user()['id'];
+        $refuse = static function (string $reason) use ($actor): never {
+            \RetroBB\Core\Modlog::log($actor, 'plugin_install_refused', 'plugin', 0, 'upload: ' . $reason);
+            $_SESSION['flash_error'] = 'Plugin not installed. ' . $reason;
+            redirect('/admin/plugins');
+        };
+        $f = $_FILES['plugin_zip'] ?? null;
+        if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            $refuse('Choose a zip file to upload.');
+        }
+        if ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE) {
+            $refuse('The zip is larger than the upload limit.');
+        }
+        if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'])) {
+            $refuse('The upload did not complete; try again.');
+        }
+        if ((int) $f['size'] > \RetroBB\Core\PluginInstaller::uploadLimit()) {
+            $refuse('The zip is larger than the upload limit.');
+        }
+        $r = \RetroBB\Core\PluginInstaller::install((string) $f['tmp_name']);
+        if (!$r['ok']) {
+            $refuse($r['error']);
+        }
+        \RetroBB\Core\Modlog::log($actor, 'plugin_install', 'plugin', 0, $r['name'] . ' (source: upload)');
+        $_SESSION['flash_ok'] = 'Plugin "' . $r['name'] . '" installed. It is disabled until you enable it.';
+        redirect('/admin/plugins');
     }
 
     public function pluginToggle(string $name): void
