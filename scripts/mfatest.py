@@ -666,6 +666,29 @@ def clear_passkeyless_attempts():
     sql("DELETE FROM login_attempts WHERE ip LIKE '%|passkey-signin'")
 
 
+# --- passkey sign-in failure handling (ticket #253) -----------------------
+# Kept apart from the other helpers and probes so parallel tickets merge cleanly.
+
+def body_shape(html, op=None):
+    """A failure page with the per-request CSRF token and challenge removed."""
+    return re.sub(r'(name="[a-z_]*csrf" value=")[^"]*', r'\1', html)
+
+
+def age_signin_challenge(op, seconds=3600):
+    """Rewrite the stored challenge's timestamp in the board's session file."""
+    sid = [c.value for c in jar_of(op) if 'sess' in c.name.lower()]
+    name = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
+    for value in sid:
+        old = int(time.time()) - seconds
+        r = docker('docker', 'exec', name, 'sh', '-c',
+                   "f=$(find / -name 'sess_%s' -path '*storage/sessions*' 2>/dev/null | head -1);"
+                   " [ -n \"$f\" ] && sed -i 's/s:2:\"at\";i:[0-9]*;/s:2:\"at\";i:%d;/' \"$f\""
+                   " && echo done" % (re.sub('[^A-Za-z0-9,-]', '', value), old))
+        if 'done' in r.stdout:
+            return True
+    return False
+
+
 def passkey_rows(username):
     out = sql("SELECT id, credential_id, sign_count, public_key FROM mfa_credentials"
               " WHERE user_id=%s AND factor_type='passkey' ORDER BY id" % uid(username))
@@ -2004,7 +2027,7 @@ try:
     clear_passkeyless_attempts()
     logout(gate_pl)
 
-    # === Passkey lifecycle (ticket #254, spec #250) ========================
+    # === Passkey lifecycle (ticket #254, spec #250) =================
     # Kept apart from the sign-in section above so parallel tickets merge cleanly.
     set_policy('off')
     set_board_url(base)
@@ -2118,6 +2141,97 @@ try:
     _, _, home = get(rop, '/')
     check('a passkey removed by the MFA reset can no longer sign in',
           status == 200 and 'Invalid login' in body and 'Log out' not in home, status)
+=======
+    # --- passkey sign-in failure handling and throttle (ticket #253) ---------
+    set_policy('off')
+    clear_passkeyless_attempts()
+
+    # Replayed assertion and a missing challenge each count once.
+    auth_pl.count += 1
+    op = session()
+    _, _, page = get(op, '/login')
+    _, opts = passkeyless_options(op)
+    fields = {'csrf': csrf(page), 'next': '/alerts',
+              'passkey': json.dumps(auth_pl.assertion(opts['publicKey']['challenge']))}
+    status, loc, _ = post_noredirect(op, '/login/passkey', fields)
+    check('the first use of an assertion signs in (throttle probe)',
+          status == 302 and loc.endswith('/alerts'), loc)
+    logout(op)
+    check('a successful passkey sign-in leaves no throttle row', passkeyless_attempts() == '0')
+    op2 = session()
+    _, _, page2 = get(op2, '/login')
+    passkeyless_options(op2)
+    post_noredirect(op2, '/login/passkey', dict(fields, csrf=csrf(page2)))
+    check('a replayed assertion counts against the throttle', passkeyless_attempts() == '1',
+          passkeyless_attempts())
+    op3 = session()
+    _, _, page3 = get(op3, '/login')
+    post_noredirect(op3, '/login/passkey', dict(fields, csrf=csrf(page3)))
+    check('an assertion with no challenge counts against the throttle',
+          passkeyless_attempts() == '2', passkeyless_attempts())
+    clear_passkeyless_attempts()
+
+    # A stale challenge (past its lifetime) is refused and counted.
+    auth_pl.count += 1
+    op = session()
+    _, _, page = get(op, '/login')
+    _, opts = passkeyless_options(op)
+    payload = auth_pl.assertion(opts['publicKey']['challenge'])
+    if age_signin_challenge(op):
+        status, _, body = post_noredirect(op, '/login/passkey',
+                                          {'csrf': csrf(page), 'passkey': json.dumps(payload)})
+        _, _, home = get(op, '/')
+        check('a stale challenge is refused with the generic failure',
+              status == 200 and 'Invalid login' in body and 'Log out' not in home, status)
+        check('a stale challenge counts against the throttle',
+              passkeyless_attempts() == '1', passkeyless_attempts())
+    else:
+        check('the stale-challenge probe could age the session file', False)
+    clear_passkeyless_attempts()
+
+    # No account-existence leak: a real member's failure looks like a stranger's.
+    def failure_page(mutate=None, build=None, user_auth=None):
+        op = session()
+        return body_shape(passkeyless_signin(op, user_auth or auth_pl, build,
+                                             mutate=mutate)[2])
+    known = failure_page(build=lambda c: auth_pl.assertion(c, sign_count=0))
+    unknown = failure_page(mutate=lambda p: dict(p, userHandle=b64u(b'retrobb-user-99999999')))
+    nohandle = failure_page(mutate=lambda p: {k: v for k, v in p.items() if k != 'userHandle'})
+    check('a failure for a real member is identical to one for an unknown handle',
+          known == unknown and known == nohandle and 'Invalid login.' in known,
+          len(known))
+    clear_passkeyless_attempts()
+
+    # The limit: ten failures block the eleventh attempt, even a valid one.
+    for _ in range(10):
+        op = session()
+        passkeyless_signin(op, auth_pl, lambda c: auth_pl.assertion(b64u(os.urandom(32))))
+    check('ten failed passkey attempts fill the throttle', passkeyless_attempts() == '10',
+          passkeyless_attempts())
+    auth_pl.count += 1
+    op = session()
+    status, loc, body = passkeyless_signin(op, auth_pl)
+    _, _, home = get(op, '/')
+    check('a valid passkey is refused while the IP is throttled',
+          status == 200 and 'Invalid login' in body and 'Log out' not in home, (status, loc))
+    check('a blocked passkey attempt reads like a password failure (same message)',
+          'Too many' not in body and 'locked' not in body.lower())
+    check('a blocked passkey attempt does not extend the count', passkeyless_attempts() == '10',
+          passkeyless_attempts())
+    # Password sign-in has its own per-account key and is unaffected.
+    gate_t = gate_session()
+    _, loc, _ = login_gate(gate_t, PWLESS, PASS, '/alerts')
+    check('the passkey throttle does not block the password form', loc.endswith('/login/mfa'), loc)
+    # The block lifts after the window, like the password throttle.
+    sql("UPDATE login_attempts SET last_at = NOW() - INTERVAL 20 MINUTE"
+        " WHERE ip LIKE '%|passkey-signin'")
+    auth_pl.count += 1
+    op = session()
+    status, loc, _ = passkeyless_signin(op, auth_pl)
+    check('the passkey throttle lifts after the window',
+          status == 302 and loc.endswith('/alerts'), (status, loc))
+    check('a successful sign-in clears the passkey throttle', passkeyless_attempts() == '0')
+    logout(op)
     clear_passkeyless_attempts()
 
     # --- AdminCP enrollment overview (ticket #80) --------------------------
