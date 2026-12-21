@@ -66,6 +66,10 @@ PASSKEY_ONLY = 'mfa_passkey_only'
 # member whose only passkey is second-factor only.
 PWLESS = 'mfa_pwless_probe'
 PWLESS_OLD = 'mfa_pwless_old'
+# Passkey lifecycle probes (ticket #254): remember-me parity, step-up, resets.
+LIFE = 'mfa_life_probe'
+LIFE_PW = 'mfa_life_pw'
+LIFE_RESET = 'mfa_life_reset'
 # Review-fix probes: a reset target holding a live session, a password-reset
 # target, and an account whose session leaks into the next sign-in.
 EPOCH_PROBE = 'mfa_epoch_probe'
@@ -78,7 +82,7 @@ OVERVIEW_ADMIN = 'mfa_overview_admin'
 OVERVIEW_PREFIX = 'mfa_overview_%d' % os.getpid()
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
-               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD]
+               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD, LIFE, LIFE_PW, LIFE_RESET]
 BANNER = 'Two-step verification is required for staff'
 BANNER_EVERYONE = 'Two-step verification is required for every account'
 PASSKEY_ERROR = 'could not be added'
@@ -1999,6 +2003,122 @@ try:
     set_board_url(base)
     clear_passkeyless_attempts()
     logout(gate_pl)
+
+    # === Passkey lifecycle (ticket #254, spec #250) ========================
+    # Kept apart from the sign-in section above so parallel tickets merge cleanly.
+    set_policy('off')
+    set_board_url(base)
+
+    def remember_cookie_facts(op):
+        c = next((c for c in jar_of(op) if c.name == 'retrobb_remember'), None)
+        sess = next((c for c in jar_of(op) if c.name == 'PHPSESSID'), None)
+        if c is None:
+            return None
+        return {'format': bool(re.match(r'^[0-9a-f]{32}:[0-9a-f]{64}$', c.value)),
+                'httponly': 'HttpOnly' in c._rest, 'samesite': c._rest.get('SameSite'),
+                'path': c.path, 'secure': bool(c.secure),
+                'days': round((c.expires - time.time()) / 86400) if c.expires else None,
+                'session_persistent': bool(sess is not None and sess.expires is not None)}
+
+    # Password path baseline: a plain member ticking remember-me.
+    base_op = make_user(LIFE_PW)
+    logout(base_op)
+    base_op = session()
+    _, _, page = get(base_op, '/login')
+    post(base_op, '/login', {'csrf': csrf(page), 'login': LIFE_PW, 'password': PASS,
+                             'remember': '1'})
+    want = remember_cookie_facts(base_op)
+    logout(base_op)
+
+    life = make_user(LIFE)
+    auth_life = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_life)
+    register_passkey(life, auth_life, 'Lifecycle passkey')
+    logout(life)
+
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life, remember=True)
+    got = remember_cookie_facts(op)
+    check('remember-me via passkey sets the same cookie as the password path',
+          got is not None and got == want, (got, want))
+    check('remember-me via passkey cookie lasts 30 days', bool(got) and got['days'] == 30, got)
+    logout(op)
+    check('logout revokes the passkey remember token',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '0')
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life)
+    names = [c.name for c in jar_of(op)]
+    check('passkey sign-in without remember-me sets no remember cookie, as on the password path',
+          'retrobb_remember' not in names)
+    sess = next((c for c in jar_of(op) if c.name == 'PHPSESSID'), None)
+    check('passkey sign-in without remember-me keeps a browser-session cookie',
+          sess is not None and sess.expires is None)
+    check('passkey sign-in without remember-me writes no token row',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '0')
+
+    # Step-up: a protected change right after passkey sign-in needs no challenge.
+    logout(op)
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life)
+    _, _, prof = get(op, '/settings/profile')
+    status, loc, body = post_noredirect(op, '/settings/profile',
+                                        {'csrf': csrf(prof), 'form': 'password',
+                                         'current': PASS, 'new': NEW_PASS, 'new2': NEW_PASS})
+    check('a password change right after passkey sign-in needs no challenge',
+          '/stepup' not in (loc or ''), (status, loc))
+    status, loc, _ = post_noredirect(op, '/settings/security/enroll',
+                                     {'csrf': csrf(get(op, '/settings/security')[2]),
+                                      'label': 'Right after passkey'})
+    check('adding a credential right after passkey sign-in needs no challenge',
+          '/stepup' not in (loc or ''), (status, loc))
+    logout(op)
+
+    # Password reset leaves passkeys; the passkey still signs in (ADR 0001).
+    before = passkey_rows(LIFE)
+    token = os.urandom(32).hex()
+    sql("INSERT INTO password_resets (user_id, token_hash, expires_at, created_at)"
+        " VALUES (%s, SHA2('%s',256), DATE_ADD(NOW(), INTERVAL 1 HOUR), NOW())"
+        % (uid(LIFE), token))
+    rop = session()
+    _, _, page = get(rop, '/reset-password?token=' + token)
+    _, page = post(rop, '/reset-password', {'csrf': csrf(page), 'token': token,
+                                            'password': PASS, 'password2': PASS})
+    check('the passkey holder password reset completes', 'Password set' in page, page[:120])
+    check('a password reset leaves the passkey rows alone',
+          passkey_rows(LIFE) == before and len(before) == 1, passkey_rows(LIFE))
+    auth_life.count += 1
+    op = session()
+    status, loc, _ = passkeyless_signin(op, auth_life)
+    _, _, home = get(op, '/')
+    check('after a password reset the passkey still signs in',
+          status == 302 and 'Log out' in home, (status, loc))
+    logout(op)
+
+    # AdminCP MFA reset removes passkeys with everything else.
+    reset_user = make_user(LIFE_RESET)
+    auth_rst = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_rst)
+    register_passkey(reset_user, auth_rst, 'Doomed by reset')
+    logout(reset_user)
+    check('the reset target holds a discoverable passkey',
+          passkey_flags(LIFE_RESET) == ['1'], passkey_flags(LIFE_RESET))
+    reset_step_for(ADMIN_PROBE)
+    step_up(probe_admin, {'code': totp(secret)}, '/admin/users')
+    status, loc, _ = mfa_reset(probe_admin, uid(LIFE_RESET))
+    check('the AdminCP MFA reset lands', status == 302 and loc.endswith('/admin/users'), loc)
+    check('after an MFA reset the member\'s passkeys are gone',
+          count_for(LIFE_RESET, 'mfa_credentials') == '0' and passkey_rows(LIFE_RESET) == [])
+    auth_rst.count += 1
+    clear_passkeyless_attempts()
+    rop = session()
+    status, _, body = passkeyless_signin(rop, auth_rst)
+    _, _, home = get(rop, '/')
+    check('a passkey removed by the MFA reset can no longer sign in',
+          status == 200 and 'Invalid login' in body and 'Log out' not in home, status)
+    clear_passkeyless_attempts()
 
     # --- AdminCP enrollment overview (ticket #80) --------------------------
     # Policy off keeps the staff guard out of mfa_credentials, so the
