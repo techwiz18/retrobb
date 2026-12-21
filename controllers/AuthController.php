@@ -212,8 +212,7 @@ class AuthController
         $user = User::findByLogin($login);
         // No scheduler: a due Pending erasure runs on the first sign-in attempt
         // for that account (#189). The account is then simply not found.
-        if ($user && \RetroBB\Models\PendingErasure::isDue($user)
-            && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id'])) {
+        if ($user && self::erasedOnSignIn($user)) {
             $user = null;
         }
         if (!$user || !\RetroBB\Core\Passwords::verify($pass, $user)) {
@@ -235,8 +234,7 @@ class AuthController
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
-            $msg = 'This account is banned' . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently') . '. Reason: ' . $ban['reason'];
-            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => $msg]);
+            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => self::banMessage($ban)]);
             return;
         }
         // The password is only the first factor. Hold the intent in the
@@ -250,8 +248,7 @@ class AuthController
         }
         $next = Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/'));
         if ($mfaState === true) {
-            $_SESSION[$key] = 0;
-            self::loginCleared($tkey);
+            self::signInSucceeded($tkey);
             $_SESSION['mfa_pending'] = [
                 'uid' => (int) $user['id'],
                 'at' => time(),
@@ -259,30 +256,65 @@ class AuthController
             ];
             redirect('/login/mfa');
         }
-        $_SESSION[$key] = 0;
-        self::loginCleared($tkey);
-        self::completeSignIn($user, $next, !empty($_POST['remember']), false);
+        self::signInSucceeded($tkey);
+        self::completeSignIn($user, $next, !empty($_POST['remember']), self::PROOF_PASSWORD);
     }
+
+    /**
+     * No scheduler: a due Pending erasure runs on the first sign-in attempt
+     * for that account (#189). True means the account is now gone and the
+     * caller must treat it as not found.
+     */
+    public static function erasedOnSignIn(array $user): bool
+    {
+        return \RetroBB\Models\PendingErasure::isDue($user)
+            && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id']);
+    }
+
+    /** The login-page message for a banned member (ban row from Moderation::activeBan). */
+    public static function banMessage(array $ban): string
+    {
+        return 'This account is banned'
+            . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently')
+            . '. Reason: ' . $ban['reason'];
+    }
+
+    /** A sign-in step passed: reset the session counter and the IP throttle row. */
+    public static function signInSucceeded(string $tkey): void
+    {
+        $_SESSION['login_attempts'] = 0;
+        self::loginCleared($tkey);
+    }
+
+    /**
+     * What the member proved before completeSignIn(). Password alone is not a
+     * complete proof when an account owes a second factor; a second factor
+     * after the password, or a passkey (ADR 0009), is.
+     */
+    public const PROOF_PASSWORD = 'password';
+    public const PROOF_SECOND_FACTOR = 'second-factor';
+    public const PROOF_PASSKEY = 'passkey';
 
     /**
      * Start the session for a member whose proof is complete: the single path
      * behind password sign-in, the second-factor challenge and passkey
-     * sign-in (#252), so erasure hold, session start, factor-proof stamping,
+     * sign-in (#252), so erasure hold, session start, proof stamping,
      * remember-me and the mfa_policy check cannot drift apart.
      *
-     * $factorProven is true when a second factor (or a passkey, which is a
-     * complete login on its own) was just verified: the session is stamped as
-     * a recent proof and the policy is satisfied, since the account holds a
-     * credential by definition. Never returns.
+     * $proof is one of the PROOF_* constants. Anything but PROOF_PASSWORD is
+     * a complete proof: the session is stamped as a recent proof and the
+     * policy is satisfied, since the account holds a credential by
+     * definition. Never returns.
      */
-    public static function completeSignIn(array $user, string $next, bool $remember, bool $factorProven): never
+    public static function completeSignIn(array $user, string $next, bool $remember, string $proof): never
     {
+        $proofComplete = $proof !== self::PROOF_PASSWORD;
         // A Pending erasure signs in to one page only (cancel), after the factor too.
         if (\RetroBB\Models\PendingErasure::isPending($user)) {
-            ErasureController::holdForCancel($user, $factorProven);
+            ErasureController::holdForCancel($user, $proofComplete);
         }
         Auth::login($user);
-        if ($factorProven) {
+        if ($proofComplete) {
             // Protected changes are open for the step-up window.
             Auth::markMfaRecent();
         }
@@ -293,7 +325,7 @@ class AuthController
         }
         // A policy subject who has not enrolled lands on enrollment, not the
         // board: the surfaces themselves enforce it on every request.
-        if (!$factorProven && Mfa::enrollmentRequired($user)) {
+        if (!$proofComplete && Mfa::enrollmentRequired($user)) {
             Guard::flashThenReturn('/settings/security',
                 Mfa::policy() === 'everyone'
                     ? 'Two-step verification is required for every account. Add an authenticator app to continue.'

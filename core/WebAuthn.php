@@ -101,6 +101,26 @@ final class WebAuthn
         return $challenge['value'];
     }
 
+    /** Prefix of the user handle this board issues at registration. */
+    private const USER_HANDLE_PREFIX = 'retrobb-user-';
+
+    /** The base64url user handle issued for a member at registration. */
+    public static function userHandle(int $userId): string
+    {
+        return B64::encode(self::USER_HANDLE_PREFIX . $userId);
+    }
+
+    /** The member id inside a user handle this board issued, or null. */
+    public static function userIdFromHandle(?string $handle): ?int
+    {
+        $raw = $handle !== null ? B64::decode($handle) : null;
+        if ($raw === null || !preg_match('/^' . preg_quote(self::USER_HANDLE_PREFIX, '/')
+                . '([1-9][0-9]{0,17})$/', $raw, $m)) {
+            return null;
+        }
+        return (int) $m[1];
+    }
+
     /** Options for navigator.credentials.create(), with a new challenge. */
     public static function registrationOptions(int $userId, string $username, array $excludeCredentialIds): array
     {
@@ -112,7 +132,7 @@ final class WebAuthn
             'challenge' => self::newChallenge(self::TYPE_CREATE),
             'rp' => ['name' => \board_name(), 'id' => self::rpId()],
             'user' => [
-                'id' => B64::encode('retrobb-user-' . $userId),
+                'id' => self::userHandle($userId),
                 'name' => $username,
                 'displayName' => $username,
             ],
@@ -127,7 +147,10 @@ final class WebAuthn
                 'residentKey' => 'required',
                 'requireResidentKey' => true,
             ],
-            // The browser reports whether the key is discoverable (rk).
+            // The browser reports whether the key is discoverable (rk). The
+            // JS (views/partials/webauthn_js.php) forwards credProps.rk as
+            // `discoverable`, and MfaController::addPasskey stores it as the
+            // flag passkey sign-in requires: change the three together.
             'extensions' => ['credProps' => true],
             'excludeCredentials' => $exclude,
         ]];
