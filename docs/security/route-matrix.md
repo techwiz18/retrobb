@@ -195,6 +195,8 @@ page (or flashes and returns) and the action never runs.
 | 139 | POST | `/settings/erase` | ErasureController::settingsSubmit | member | session | yes |
 | 140 | GET | `/admin/erasures` | Admin\UsersAdminController::erasuresPage | admin | — | — |
 | 141 | POST | `/admin/erasures/(\d+)/run` | Admin\UsersAdminController::runErasure | admin | session | yes |
+| 142 | GET | `/login/passkey` | MfaController::passkeySignInOptions | public | — | — |
+| 143 | POST | `/login/passkey` | MfaController::passkeySignIn | public | session | yes |
 
 ## Notes
 
@@ -211,12 +213,17 @@ page (or flashes and returns) and the action never runs.
 - **Step-up and credential routes.** `/settings/security/*` POSTs,
   `/admin/security*`, `/admin/user/N/mfa-reset` and the profile email/password
   POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
-  `/login/mfa` is public but needs an `mfa_pending` session; `/verify-email`
+  `/login/mfa` is public but needs an `mfa_pending` session;
+  `POST /login/passkey` is public and the single-use challenge plus a
+  user-verified assertion from a stored discoverable credential is the
+  credential (every failure is one generic refusal, counted by the per-IP
+  sign-in throttle); `/verify-email`
   is public and the single-use token is the credential.
 - **Session-state GETs (re-audit 2026-12-14).** `GET /login/mfa`,
   `/settings/security/stepup`, `/settings/security/passkey/new` and
   `/settings/security/enroll` write a WebAuthn challenge or enrollment state
-  into the session; `GET /settings/security` consumes the one-time
+  into the session (`GET /login/passkey` does the same for the login page and
+  returns 404 on an insecure Board URL); `GET /settings/security` consumes the one-time
   `mfa_new_codes` display (Low, see audit R-5).
 - **No destructive GET.** Four GETs write a read marker or cache, not security
   state: `/topic/...` bumps `topics.views`, `/alerts` marks the viewer's alerts

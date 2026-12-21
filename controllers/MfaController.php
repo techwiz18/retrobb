@@ -173,13 +173,101 @@ class MfaController
         AuthController::loginCleared($tkey);
         $_SESSION['login_attempts'] = 0;
         unset($_SESSION['mfa_pending']);
-        if (\RetroBB\Models\PendingErasure::isPending($user)) {
-            ErasureController::holdForCancel($user, true);
+        // Shared with the password and passkey paths; the factor was proven,
+        // so protected changes are open for the step-up window.
+        AuthController::completeSignIn($user,
+            Guard::localPath((string) ($pending['next'] ?? '/')), false, true);
+    }
+
+    // --- passkey sign-in, no password (ticket #252, spec #250) -----------
+
+    /** GET /login/passkey: a fresh assertion challenge with an empty allow-list. */
+    public function passkeySignInOptions(): void
+    {
+        if (Auth::check() || !WebAuthn::available()) {
+            http_response_code(404);
+            header('Content-Type: application/json; charset=utf-8');
+            echo '{}';
+            return;
         }
-        Auth::login($user);
-        // The factor was proven: protected changes are open for the window.
-        Auth::markMfaRecent();
-        redirect(Guard::localPath((string) ($pending['next'] ?? '/')));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode(WebAuthn::assertionOptions([]), JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * POST /login/passkey: verify a discoverable assertion and start the
+     * session. The member comes from the authenticator's user handle plus a
+     * stored discoverable credential, never from a typed username. A passkey
+     * is a complete login for every account and every mfa_policy value.
+     * Every refusal is the same generic failure and counts against the
+     * per-IP sign-in throttle.
+     */
+    public function passkeySignIn(): void
+    {
+        Guard::csrf('/login');
+        if (Auth::check()) {
+            redirect('/');
+        }
+        $tkey = AuthController::throttleKey((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'passkey-signin');
+        if (AuthController::loginBlocked($tkey)) {
+            $this->passkeySignInFailed($tkey, false);
+            return;
+        }
+        $user = null;
+        $credential = null;
+        if (WebAuthn::available()) {
+            // Spend the challenge first: one assertion attempt per challenge.
+            $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_GET);
+            $data = self::decodeAssertion(trim((string) ($_POST['passkey'] ?? '')));
+            $userId = $data !== null ? self::userIdFromHandle($data['userHandle']) : null;
+            $credential = ($challenge !== null && $data !== null && $userId !== null)
+                ? Mfa::passkey($data['credentialId'], $userId) : null;
+            if ($credential !== null && (int) ($credential['discoverable'] ?? 0) === 1
+                && self::checkAssertion($data, $credential, $challenge)) {
+                $user = \RetroBB\Models\User::find($userId);
+            }
+        }
+        if ($user === null) {
+            $this->passkeySignInFailed($tkey, true);
+            return;
+        }
+        // The same due-erasure rule as the password path: the account is gone.
+        if (\RetroBB\Models\PendingErasure::isDue($user)
+            && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id'])) {
+            $this->passkeySignInFailed($tkey, true);
+            return;
+        }
+        $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
+        if ($ban) {
+            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'This account is banned'
+                . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently')
+                . '. Reason: ' . $ban['reason']]);
+            return;
+        }
+        AuthController::loginCleared($tkey);
+        $_SESSION['login_attempts'] = 0;
+        AuthController::completeSignIn($user,
+            Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
+            !empty($_POST['remember']), true);
+    }
+
+    private function passkeySignInFailed(string $tkey, bool $count): void
+    {
+        if ($count) {
+            AuthController::loginFailed($tkey);
+        }
+        View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Invalid login.']);
+    }
+
+    /** The member id inside a user handle this board issued, or null. */
+    private static function userIdFromHandle(?string $handle): ?int
+    {
+        $raw = $handle !== null ? B64::decode($handle) : null;
+        if ($raw === null || !preg_match('/^retrobb-user-([1-9][0-9]{0,17})$/', $raw, $m)) {
+            return null;
+        }
+        return (int) $m[1];
     }
 
     // --- step-up (ticket #54) -------------------------------------------
@@ -372,30 +460,51 @@ class MfaController
     private function verifyPasskeyProof(int $userId, string $payload): bool
     {
         $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_GET);
-        if ($challenge === null) {
+        $data = self::decodeAssertion($payload);
+        if ($challenge === null || $data === null) {
             return false;
         }
-        $data = json_decode($payload, true);
+        $credential = Mfa::passkey($data['credentialId'], $userId);
+        return $credential !== null && self::checkAssertion($data, $credential, $challenge);
+    }
+
+    /**
+     * Decode a posted assertion payload, or null when any part is missing.
+     *
+     * @return array{credentialId:string,clientData:string,authData:string,signature:string,userHandle:?string}|null
+     */
+    private static function decodeAssertion(string $payload): ?array
+    {
+        $data = $payload !== '' ? json_decode($payload, true) : null;
         if (!is_array($data)) {
-            return false;
+            return null;
         }
         $credentialId = (string) ($data['credentialId'] ?? '');
         $clientData = B64::decode((string) ($data['clientDataJSON'] ?? ''));
         $authData = B64::decode((string) ($data['authenticatorData'] ?? ''));
         $signature = B64::decode((string) ($data['signature'] ?? ''));
         if ($credentialId === '' || $clientData === null || $authData === null || $signature === null) {
-            return false;
+            return null;
         }
-        $credential = Mfa::passkey($credentialId, $userId);
-        if ($credential === null) {
-            return false;
-        }
-        $count = WebAuthn::verifyAssertion($clientData, $authData, $signature,
+        return [
+            'credentialId' => $credentialId,
+            'clientData' => $clientData,
+            'authData' => $authData,
+            'signature' => $signature,
+            'userHandle' => is_string($data['userHandle'] ?? null) ? $data['userHandle'] : null,
+        ];
+    }
+
+    /**
+     * Verify a decoded assertion against a stored credential and advance its
+     * counter: the one check behind step-up, the second-factor challenge and
+     * passkey sign-in, so the first-factor path is no weaker.
+     */
+    private static function checkAssertion(array $data, array $credential, string $challenge): bool
+    {
+        $count = WebAuthn::verifyAssertion($data['clientData'], $data['authData'], $data['signature'],
             (string) $credential['public_key'], (int) $credential['sign_count'], $challenge);
-        if ($count === null) {
-            return false;
-        }
-        return Mfa::recordPasskeyUse((int) $credential['id'], $count);
+        return $count !== null && Mfa::recordPasskeyUse((int) $credential['id'], $count);
     }
 
     /** @return array|null assertion options when this user has a usable passkey */

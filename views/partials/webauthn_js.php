@@ -6,23 +6,29 @@
  *
  * @var array|null $passkeyOptions  options.publicKey payload, or null
  * @var string $passkeyMode         'create' or 'get'
+ * @var string|null $passkeyOptionsUrl  login page (#252): fetch a fresh
+ *     challenge on click instead of embedding one, because no account is
+ *     known until the authenticator answers
  */
-if (empty($passkeyOptions)) {
+$passkeyOptionsUrl = $passkeyOptionsUrl ?? null;
+if (empty($passkeyOptions) && empty($passkeyOptionsUrl)) {
     return;
 }
-$passkeyJson = json_encode($passkeyOptions,
-    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
+if (!empty($passkeyOptions)) {
+    $passkeyJson = json_encode($passkeyOptions,
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
+    echo '<script type="application/json" id="passkey-options">', $passkeyJson, '</script>';
+}
 ?>
-<script type="application/json" id="passkey-options"><?= $passkeyJson ?></script>
 <script>
 (function () {
   var optsEl = document.getElementById('passkey-options');
+  var optionsUrl = <?= !empty($passkeyOptionsUrl) ? json_encode((string) $passkeyOptionsUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) : 'null' ?>;
   var field = document.getElementById('passkey-field');
   var btn = document.getElementById('passkey-btn');
   var status = document.getElementById('passkey-status');
   var mode = <?= $passkeyMode === 'create' ? "'create'" : "'get'" ?>;
-  if (!optsEl || !field || !btn) { return; }
-  var options = JSON.parse(optsEl.textContent).publicKey;
+  if ((!optsEl && !optionsUrl) || !field || !btn) { return; }
 
   function toBytes(value) {
     var text = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -40,10 +46,21 @@ $passkeyJson = json_encode($passkeyOptions,
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  options.challenge = toBytes(options.challenge);
-  if (options.user && options.user.id) { options.user.id = toBytes(options.user.id); }
-  (options.allowCredentials || []).forEach(function (c) { c.id = toBytes(c.id); });
-  (options.excludeCredentials || []).forEach(function (c) { c.id = toBytes(c.id); });
+  function decode(options) {
+    options.challenge = toBytes(options.challenge);
+    if (options.user && options.user.id) { options.user.id = toBytes(options.user.id); }
+    (options.allowCredentials || []).forEach(function (c) { c.id = toBytes(c.id); });
+    (options.excludeCredentials || []).forEach(function (c) { c.id = toBytes(c.id); });
+    return options;
+  }
+
+  function loadOptions() {
+    if (!optionsUrl) { return Promise.resolve(decode(JSON.parse(optsEl.textContent).publicKey)); }
+    return fetch(optionsUrl, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+      if (!r.ok) { throw new Error('options'); }
+      return r.json();
+    }).then(function (json) { return decode(json.publicKey); });
+  }
 
   btn.addEventListener('click', function () {
     if (!window.PublicKeyCredential || !navigator.credentials) {
@@ -51,9 +68,11 @@ $passkeyJson = json_encode($passkeyOptions,
       return;
     }
     btn.disabled = true;
-    var promise = mode === 'create'
-      ? navigator.credentials.create({ publicKey: options })
-      : navigator.credentials.get({ publicKey: options });
+    var promise = loadOptions().then(function (options) {
+      return mode === 'create'
+        ? navigator.credentials.create({ publicKey: options })
+        : navigator.credentials.get({ publicKey: options });
+    });
     promise.then(function (credential) {
       if (!credential) { throw new Error('no credential'); }
       var out;
@@ -72,6 +91,9 @@ $passkeyJson = json_encode($passkeyOptions,
           authenticatorData: fromBytes(credential.response.authenticatorData),
           signature: fromBytes(credential.response.signature)
         };
+        if (credential.response.userHandle) {
+          out.userHandle = fromBytes(credential.response.userHandle);
+        }
       }
       field.value = JSON.stringify(out);
       btn.form.submit();
@@ -80,7 +102,9 @@ $passkeyJson = json_encode($passkeyOptions,
       if (status) {
         status.textContent = mode === 'create'
           ? 'The passkey was not created. Try again or use an authenticator app.'
-          : 'The passkey was not used. Try again or use a code below.';
+          : (optionsUrl
+            ? 'That passkey sign-in did not work. Try again or use your password.'
+            : 'The passkey was not used. Try again or use a code below.');
       }
     });
   });

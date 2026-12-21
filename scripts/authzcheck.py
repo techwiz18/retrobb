@@ -507,6 +507,9 @@ try:
         st, _loc, body = send(who, '/login/mfa', {'code': '000000'}, csrf='stale')
         check('mfa challenge: %s stale token refused' % who,
               st == 200 and 'session expired' in body.lower(), st)
+        st, _loc, body = send(who, '/login/passkey', {'passkey': '{}'}, csrf='stale')
+        check('passkey sign-in: %s stale token refused' % who,
+              st == 200 and 'session expired' in body.lower(), st)
     for name, path in (
         ('mfa start enrollment', '/settings/security/enroll'),
         ('mfa confirm enrollment', '/settings/security/enroll/confirm'),
