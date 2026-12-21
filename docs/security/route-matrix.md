@@ -203,7 +203,8 @@ page (or flashes and returns) and the action never runs.
 - **Self-service erasure (#189).** `/settings/erase` is member-tier and also
   needs the password and, for an enrolled member, `MfaController::requireRecent`.
   `/login/erasure` is public but needs the `erasure_cancel` session state that
-  only a password- (and factor-) verified sign-in of a Pending erasure sets.
+  only a verified sign-in of a Pending erasure sets: password plus factor, or a
+  passkey sign-in (both end in `AuthController::completeSignIn()`).
   `/erase-account/cancel` is public and the single-use emailed token is the
   credential (a GET only shows the confirm button); wrong tokens are throttled
   per address. `GET /admin/erasures` is admin-tier and, as a side effect, erases

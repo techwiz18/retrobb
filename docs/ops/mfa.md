@@ -1,9 +1,11 @@
 # Two-step verification (MFA)
 
 RetroBB supports optional MFA: one or more authenticator-app (TOTP) credentials
-plus single-use recovery codes, and optionally passkeys. Sign-in is always
-password plus a factor; passkeys are a second factor, not a replacement for the
-password. The vocabulary (credential, recovery code, MFA reset, staff, super
+plus single-use recovery codes, and optionally passkeys. Password sign-in is
+password plus a factor. A passkey can also sign in on its own (**Passkey
+sign-in**, below and ADR 0009): it is a complete login with no password and no
+second-factor prompt. Every account keeps its password either way. The
+vocabulary (credential, recovery code, passkey sign-in, MFA reset, staff, super
 admin) is defined in `GLOSSARY.md`.
 
 ## Board setup: `app_key`
@@ -95,6 +97,24 @@ fifteen minutes; the counter is keyed per IP and account and is separate from
 the password-login throttle. Enrollment confirmation has its own five-attempt
 throttle.
 
+### Passkey sign-in
+
+When passkeys are available (secure Board URL, below) the login page also has a
+**Sign in with a passkey** button. It asks the device for a passkey with no
+username typed; the member is found from the user handle in the assertion. A
+verified, user-verified assertion from a stored discoverable passkey signs the
+member in completely, whatever `mfa_policy` says and for staff too: there is no
+password, no second-factor prompt and no enrollment redirect, and the
+ten-minute step-up window starts at sign-in. The remember-me checkbox beside
+the button sets the same cookie as the password form. Only passkeys registered
+as discoverable can sign in; passkeys registered before passkey sign-in existed keep working as a second
+factor and the Security page marks them second factor only until they are
+registered again. Every failure (unknown, removed or non-discoverable
+credential, wrong origin, stale or replayed challenge, counter regression, no
+user verification) shows the same "Invalid login." message and counts against
+the per-IP sign-in throttle. The password form, recovery codes and password
+reset are unchanged, so losing a device never locks a member out.
+
 ## Recovery
 
 - **Lost device, codes to hand:** enter a recovery code at the sign-in
@@ -165,11 +185,18 @@ authenticator apps keep working — security is not all-or-nothing.
 
 The relying party is the Board URL's host and the origin is its full
 scheme://host[:port]; neither is taken from the request `Host`. Registration
-and sign-in verify the single-use session challenge, client-data type and
+is requested with `residentKey: required`, and a credential is stored as
+discoverable only when the browser reports it so; a hardware key without
+resident-key support cannot be registered as a passkey (use it with an
+authenticator app). Registration, second-factor use and passkey sign-in
+verify the single-use session challenge, client-data type and
 origin, RP ID hash, user-present and user-verified flags, the ES256/RS256
 signature against the stored public key, and that the signature counter has not
-gone backwards. Attestation statements are accepted without evaluation, which
-is sufficient for a second factor. Adding or removing a passkey requires a
+gone backwards. Attestation statements are accepted without evaluation
+(`attestation: none`), for second-factor use and for passkey sign-in alike. That
+is enough because the board trusts the credential the member registered while
+signed in (behind a step-up once the account has a factor), not the make or
+model of the authenticator. There is no authenticator allow-list. Adding or removing a passkey requires a
 recent factor proof when the account already has one.
 
 ## Step-up (recent authentication)
@@ -193,8 +220,8 @@ stay as they were.
 AdminCP → **Users** → **Reset MFA** on the target account
 (`POST /admin/user/<id>/mfa-reset`). It is super-admin only, refused against
 the actor's own account (a hijacked super session must not strip its own second
-factor), and requires a recent factor proof. It clears every credential and
-recovery code in one transaction and bumps the account's `mfa_epoch`, so every
+factor), and requires a recent factor proof. It clears every credential (passkeys
+included) and recovery code in one transaction and bumps the account's `mfa_epoch`, so every
 session minted before the reset is signed out on its next request — a stolen
 cookie cannot survive the reset and enroll its own factor. The account returns
 to the unenrolled state, so any enforcement policy applies to it again
@@ -203,7 +230,8 @@ actor and the target username, and appears on AdminCP → Mod log.
 
 ## Routes
 
-All member routes require a signed-in account except the sign-in challenge.
+All member routes require a signed-in account except the sign-in challenge
+and the passkey sign-in pair.
 State-changing requests carry the board CSRF token.
 
 | Method | Path | Purpose |
@@ -217,6 +245,8 @@ State-changing requests carry the board CSRF token.
 | POST | `/settings/security/regenerate` | replace unused recovery codes |
 | GET, POST | `/settings/security/passkey/new` | register a passkey |
 | GET, POST | `/login/mfa` | sign-in challenge after the password |
+| GET | `/login/passkey` | fresh assertion challenge for the login page's passkey button (404 on an insecure Board URL) |
+| POST | `/login/passkey` | verify the assertion and start the session (passkey sign-in) |
 | GET | `/admin/security` | staff enforcement policy and app key (super admin) |
 | POST | `/admin/security/app-key` | generate a missing app key (super admin) |
 | POST | `/admin/settings` | save `mfa_policy` with `return=security` (super admin) |
