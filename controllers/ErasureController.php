@@ -118,12 +118,12 @@ class ErasureController
      * Pending erasure on the cancel page. They are not signed in: nothing else
      * on the board sees them.
      */
-    public static function holdForCancel(array $user, bool $factorProven): never
+    public static function holdForCancel(array $user, bool $proofComplete): never
     {
         $_SESSION['erasure_cancel'] = [
             'uid' => (int) $user['id'],
             'at' => time(),
-            'factor' => $factorProven,
+            'factor' => $proofComplete,
         ];
         redirect('/login/erasure');
     }

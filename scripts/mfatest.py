@@ -62,6 +62,14 @@ RESET_TARGET = 'mfa_reset_target'
 # Passkey probes (ticket #57): one with TOTP as a fallback, one passkey-only.
 PASSKEY_PROBE = 'mfa_passkey_probe'
 PASSKEY_ONLY = 'mfa_passkey_only'
+# Passkey sign-in probes (ticket #252): a discoverable passkey holder and a
+# member whose only passkey is second-factor only.
+PWLESS = 'mfa_pwless_probe'
+PWLESS_OLD = 'mfa_pwless_old'
+# Passkey lifecycle probes (ticket #254): remember-me parity, step-up, resets.
+LIFE = 'mfa_life_probe'
+LIFE_PW = 'mfa_life_pw'
+LIFE_RESET = 'mfa_life_reset'
 # Review-fix probes: a reset target holding a live session, a password-reset
 # target, and an account whose session leaks into the next sign-in.
 EPOCH_PROBE = 'mfa_epoch_probe'
@@ -74,7 +82,7 @@ OVERVIEW_ADMIN = 'mfa_overview_admin'
 OVERVIEW_PREFIX = 'mfa_overview_%d' % os.getpid()
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
-               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN]
+               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD, LIFE, LIFE_PW, LIFE_RESET]
 BANNER = 'Two-step verification is required for staff'
 BANNER_EVERYONE = 'Two-step verification is required for every account'
 PASSKEY_ERROR = 'could not be added'
@@ -230,6 +238,7 @@ AUTHENTICATORS = []
 
 
 def cleanup():
+    clear_passkeyless_attempts()
     restore_stepup()
     restore_policy()
     restore_board_url()
@@ -255,6 +264,8 @@ def cleanup():
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-enroll:%s'" % user)
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % user)
         sql("DELETE FROM login_attempts WHERE ip LIKE '%%|%s'" % user)
+        sql("DELETE FROM remember_tokens WHERE user_id IN"
+            " (SELECT id FROM users WHERE username='%s')" % user)
         # Credentials and recovery codes cascade with the user row.
         sql("DELETE FROM users WHERE username='%s'" % user)
 
@@ -491,9 +502,16 @@ def cbor_map(pairs):
 class SoftwareAuthenticator:
     """A real P-256 (ES256) authenticator: signs the actual challenge."""
 
-    def __init__(self, rp_id, origin):
+    def __init__(self, rp_id, origin, discoverable=True):
+        """discoverable=True models a resident-key credential: registration
+        reports credProps.rk (the payload's `discoverable`) and assertions
+        carry the user handle the board issued (`user_handle`, learned from
+        the registration options by register_passkey). False models a
+        hardware key without resident-key support."""
         self.rp_id = rp_id
         self.origin = origin
+        self.discoverable = discoverable
+        self.user_handle = None
         self.cred_id = os.urandom(16)
         self.count = 0
         self._tmp = None
@@ -549,21 +567,25 @@ class SoftwareAuthenticator:
                                 'authData': cbor_bytes(auth_data)})
         return {'credentialId': b64u(self.cred_id),
                 'clientDataJSON': b64u(client),
-                'attestationObject': b64u(attestation)}
+                'attestationObject': b64u(attestation),
+                'discoverable': self.discoverable}
 
     def assertion(self, challenge, sign_count=None, origin=None,
-                  typ='webauthn.get', rp_id=None, corrupt=False):
+                  typ='webauthn.get', rp_id=None, corrupt=False, flags=0x05):
         count = self.count if sign_count is None else sign_count
         client = self.client_data(typ, challenge, origin)
         auth_data = (hashlib.sha256((rp_id or self.rp_id).encode()).digest()
-                     + bytes([0x05]) + struct.pack('>I', count))
+                     + bytes([flags]) + struct.pack('>I', count))
         signature = self.sign(auth_data + hashlib.sha256(client).digest())
         if corrupt:
             signature = signature[:-1] + bytes([signature[-1] ^ 0xFF])
-        return {'credentialId': b64u(self.cred_id),
-                'clientDataJSON': b64u(client),
-                'authenticatorData': b64u(auth_data),
-                'signature': b64u(signature)}
+        out = {'credentialId': b64u(self.cred_id),
+               'clientDataJSON': b64u(client),
+               'authenticatorData': b64u(auth_data),
+               'signature': b64u(signature)}
+        if self.discoverable and self.user_handle:
+            out['userHandle'] = self.user_handle
+        return out
 
 
 def passkey_options(page):
@@ -583,6 +605,8 @@ def register_passkey(op, auth, label='Test passkey', build=None):
     _, _, page = get(op, '/settings/security/passkey/new')
     opts = passkey_options(page)
     challenge = opts['publicKey']['challenge'] if opts else ''
+    if opts:
+        auth.user_handle = opts['publicKey']['user']['id']
     payload = build(challenge) if build else auth.registration(challenge)
     return post_noredirect(op, '/settings/security/passkey/new',
                            {'csrf': csrf(page), 'label': label,
@@ -609,10 +633,73 @@ def step_up_passkey(op, auth, next_path='/settings/security', build=None):
                             'passkey': json.dumps(payload)})
 
 
+def passkeyless_options(op):
+    """GET the sign-in challenge route: (status, decoded JSON or None)."""
+    status, _, body = get(op, '/login/passkey')
+    try:
+        return status, json.loads(body)
+    except ValueError:
+        return status, None
+
+
+def passkeyless_signin(op, auth, build=None, remember=False, next_path='/alerts',
+                       mutate=None):
+    """Press 'Sign in with a passkey': fetch a challenge, post the assertion."""
+    _, _, page = get(op, '/login')
+    _, opts = passkeyless_options(op)
+    challenge = opts['publicKey']['challenge'] if opts else ''
+    payload = build(challenge) if build else auth.assertion(challenge)
+    if mutate:
+        payload = mutate(payload)
+    fields = {'csrf': csrf(page), 'next': next_path, 'passkey': json.dumps(payload)}
+    if remember:
+        fields['remember'] = '1'
+    return post_noredirect(op, '/login/passkey', fields)
+
+
+def passkeyless_attempts():
+    return sql("SELECT IFNULL(MAX(attempts),0) FROM login_attempts"
+               " WHERE ip LIKE '%|passkey-signin'")
+
+
+def clear_passkeyless_attempts():
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%|passkey-signin'")
+
+
+# --- passkey sign-in failure handling (ticket #253) -----------------------
+# Kept apart from the other helpers and probes so parallel tickets merge cleanly.
+
+def body_shape(html, op=None):
+    """A failure page with the per-request CSRF token and challenge removed."""
+    return re.sub(r'(name="[a-z_]*csrf" value=")[^"]*', r'\1', html)
+
+
+def age_signin_challenge(op, seconds=3600):
+    """Rewrite the stored challenge's timestamp in the board's session file."""
+    sid = [c.value for c in jar_of(op) if 'sess' in c.name.lower()]
+    name = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
+    for value in sid:
+        old = int(time.time()) - seconds
+        r = docker('docker', 'exec', name, 'sh', '-c',
+                   "f=$(find / -name 'sess_%s' -path '*storage/sessions*' 2>/dev/null | head -1);"
+                   " [ -n \"$f\" ] && sed -i 's/s:2:\"at\";i:[0-9]*;/s:2:\"at\";i:%d;/' \"$f\""
+                   " && echo done" % (re.sub('[^A-Za-z0-9,-]', '', value), old))
+        if 'done' in r.stdout:
+            return True
+    return False
+
+
 def passkey_rows(username):
     out = sql("SELECT id, credential_id, sign_count, public_key FROM mfa_credentials"
               " WHERE user_id=%s AND factor_type='passkey' ORDER BY id" % uid(username))
     return [line.split('\t') for line in out.splitlines() if line]
+
+
+def passkey_flags(username):
+    """The stored discoverable flag of each passkey, oldest first."""
+    out = sql("SELECT discoverable FROM mfa_credentials WHERE user_id=%s"
+              " AND factor_type='passkey' ORDER BY id" % uid(username))
+    return out.split()
 
 
 def clear_mfa_attempts(username):
@@ -669,6 +756,13 @@ def reset_step(label):
 
 
 GENERIC = 'could not be completed'
+
+
+def assert_signin_refused(label, status, body, home, detail=None):
+    """A passkey sign-in refusal: the generic failure page, and the follow-up
+    request to / shows no session (home has no Log out link)."""
+    check(label, status == 200 and 'Invalid login' in body and 'Log out' not in home,
+          detail if detail is not None else status)
 
 
 BOARD_URL_PREV = board_url()
@@ -1463,6 +1557,17 @@ try:
     check('a stale token does not echo the passkey payload',
           'PASSKEY_SECRET_SENTINEL' not in refused)
 
+    # Discoverable passkeys (ticket #251): the options demand a resident key.
+    _, _, addpage = get(pk_user, '/settings/security/passkey/new')
+    pk_opts = (passkey_options(addpage) or {}).get('publicKey', {})
+    sel = pk_opts.get('authenticatorSelection', {})
+    check('registration requires a resident key',
+          sel.get('residentKey') == 'required' and sel.get('requireResidentKey') is True
+          and sel.get('userVerification') == 'required', sel)
+    check('registration asks the browser to report credProps',
+          pk_opts.get('extensions', {}).get('credProps') is True, pk_opts.get('extensions'))
+    check('the add-passkey page explains the resident-key requirement',
+          'resident' in addpage.lower() and 'cannot be registered' in addpage, addpage[-400:])
     # Refused registrations first: with no credential yet, adding needs no
     # step-up, so each attempt can reach the verifier.
     def registration_refused(label, build):
@@ -1515,6 +1620,22 @@ try:
     check('the passkey recovery codes are not shown again',
           'recovery-codes' not in page)
     check('the passkey is listed on the security page', 'Test passkey' in page)
+
+    # Discoverable passkeys (ticket #251, spec #250).
+    check('a passkey reported discoverable is stored with the flag set',
+          passkey_flags(PASSKEY_PROBE) == ['1'], passkey_flags(PASSKEY_PROBE))
+    check('the security page says which passkeys can sign you in',
+          'Can sign you in' in page and 'Second factor only' not in page)
+    check('the migration leaves existing passkeys non-discoverable by default',
+          sql("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS"
+              " WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mfa_credentials'"
+              " AND COLUMN_NAME='discoverable'") == '0')
+    # Model a pre-migration row: the flag unset. It must keep working as a
+    # second factor (the sign-in probes below) and be labelled as such.
+    sql("UPDATE mfa_credentials SET discoverable=0 WHERE user_id=%s" % uid(PASSKEY_PROBE))
+    _, _, page = get(pk_user, '/settings/security')
+    check('a passkey without the flag is shown as second factor only',
+          'Second factor only' in page and 'Can sign you in' not in page)
 
     # A code minted by the passkey path must sign in, not just be stored.
     pk_gate = gate_session()
@@ -1682,12 +1803,14 @@ try:
     status, loc, _ = get_noredirect(only, '/admin')
     check('an unenrolled admin without a factor is sent to enrollment',
           status == 302 and loc.endswith('/settings/security'), loc)
-    auth_only = SoftwareAuthenticator(rp_id, origin)
+    auth_only = SoftwareAuthenticator(rp_id, origin, discoverable=False)
     AUTHENTICATORS.append(auth_only)
     status, loc, _ = register_passkey(only, auth_only, 'Admin passkey')
     check('a passkey can be added without a prior factor or step-up',
           status == 302 and loc.endswith('/settings/security')
           and len(passkey_rows(PASSKEY_ONLY)) == 1, loc)
+    check('a passkey reported non-discoverable is stored with the flag unset',
+          passkey_flags(PASSKEY_ONLY) == ['0'], passkey_flags(PASSKEY_ONLY))
     status, _, dash = get_noredirect(only, '/admin')
     check('a passkey counts as enrollment for the staff policy',
           status == 200 and 'Dashboard' in dash, status)
@@ -1709,6 +1832,418 @@ try:
                                      {'csrf': csrf(page), 'credential': only_id})
     check('the passkey-only credential is removed after step-up',
           status == 302 and passkey_rows(PASSKEY_ONLY) == [], loc)
+
+    # --- passkey sign-in, no password (ticket #252, spec #250) ---------------
+    set_policy('off')
+    set_board_url(base)
+    pl = make_user(PWLESS)
+    auth_pl = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_pl)
+    status, loc, _ = register_passkey(pl, auth_pl, 'Sign-in passkey')
+    check('the sign-in probe registers a discoverable passkey',
+          status == 302 and passkey_flags(PWLESS) == ['1'], passkey_flags(PWLESS))
+    logout(pl)
+
+    guest = session()
+    _, page = get(guest, '/login')[1:]
+    check('the login page offers a passkey button on a secure board URL',
+          # The id is the hook the page's JS binds to; without it the button
+          # renders but does nothing, so it is the property under test.
+          'Sign in with a passkey' in page and 'id="passkey-btn"' in page)
+    check('the password form is still on the login page',
+          'name="login"' in page and 'name="password"' in page)
+    status, opts = passkeyless_options(guest)
+    pk = (opts or {}).get('publicKey', {})
+    check('the challenge route returns options with an empty allow-list',
+          status == 200 and pk.get('allowCredentials') == [] and bool(pk.get('challenge'))
+          and pk.get('userVerification') == 'required' and pk.get('rpId') == rp_id, opts)
+
+    for pol, group in (('off', 'member'), ('admins', 'admin'),
+                       ('staff', 'mod'), ('everyone', 'member')):
+        set_policy(pol)
+        sql("UPDATE users SET user_group='%s' WHERE username='%s'" % (group, PWLESS))
+        auth_pl.count += 1
+        op = session()
+        status, loc, _ = passkeyless_signin(op, auth_pl, next_path='/alerts')
+        check('passkey-only sign-in succeeds under %s (%s) and follows next' % (pol, group),
+              status == 302 and loc.endswith('/alerts'), loc)
+        check('passkey-only sign-in under %s asks for no second factor or enrollment' % pol,
+              '/login/mfa' not in loc and '/settings/security' not in loc, loc)
+        status, loc2, home = get_noredirect(op, '/')
+        check('the passkey session under %s is a real session' % pol,
+              status == 200 and 'Log out' in home, loc2)
+        check('the passkey session under %s is not sent to enrollment' % pol,
+              'is required for' not in home, home[:80])
+        status, loc2, _ = get_noredirect(op, '/settings/security/passkey/new')
+        check('a passkey sign-in counts as a recent proof under %s' % pol,
+              status == 200 and '/stepup' not in loc2, loc2)
+        logout(op)
+    check('the passkey sign-ins advanced the stored counter',
+          passkey_rows(PWLESS)[0][2] == str(auth_pl.count), passkey_rows(PWLESS))
+    check('successful passkey sign-ins leave the throttle clear', passkeyless_attempts() == '0')
+    set_policy('off')
+    sql("UPDATE users SET user_group='member' WHERE username='%s'" % PWLESS)
+
+    # An administrator with only a passkey reaches the AdminCP under 'admins'.
+    set_policy('admins')
+    sql("UPDATE users SET user_group='admin' WHERE username='%s'" % PWLESS)
+    auth_pl.count += 1
+    op = session()
+    passkeyless_signin(op, auth_pl)
+    status, loc, dash = get_noredirect(op, '/admin')
+    check('a passkey-only administrator under the admins policy reaches the AdminCP',
+          status == 200 and 'Dashboard' in dash, loc)
+    logout(op)
+    set_policy('off')
+    sql("UPDATE users SET user_group='member' WHERE username='%s'" % PWLESS)
+
+    # Remember-me sets the same persistent cookie as the password path.
+    auth_pl.count += 1
+    op = session()
+    passkeyless_signin(op, auth_pl, remember=True)
+    names = [c.name for c in jar_of(op)]
+    check('remember-me with a passkey sets the remember cookie', 'retrobb_remember' in names,
+          names)
+    check('remember-me with a passkey stores one token',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(PWLESS)) == '1')
+    logout(op)
+    auth_pl.count += 1
+    op = session()
+    passkeyless_signin(op, auth_pl)
+    check('a passkey sign-in without the checkbox sets no remember cookie',
+          'retrobb_remember' not in [c.name for c in jar_of(op)])
+    logout(op)
+
+    # Refusals: one generic failure each, never a session, always counted.
+    def pl_refused(label, build=None, user_auth=None, mutate=None):
+        clear_passkeyless_attempts()
+        op = session()
+        status, loc, body = passkeyless_signin(op, user_auth or auth_pl, build, mutate=mutate)
+        _, _, home = get(op, '/')
+        assert_signin_refused(label, status, body, home, (status, loc, body[-120:]))
+        check(label + ' and counts against the throttle', passkeyless_attempts() == '1',
+              passkeyless_attempts())
+        clear_passkeyless_attempts()
+
+    auth_pl.count += 1
+    pl_refused('a wrong challenge is refused',
+               lambda c: auth_pl.assertion(b64u(os.urandom(32))))
+    pl_refused('a wrong origin is refused',
+               lambda c: auth_pl.assertion(c, origin='https://evil.example'))
+    pl_refused('a wrong RP ID is refused', lambda c: auth_pl.assertion(c, rp_id='evil.example'))
+    pl_refused('a bad signature is refused', lambda c: auth_pl.assertion(c, corrupt=True))
+    pl_refused('a wrong clientData type is refused',
+               lambda c: auth_pl.assertion(c, typ='webauthn.create'))
+    pl_refused('an assertion without user verification is refused',
+               lambda c: auth_pl.assertion(c, flags=0x01))
+    pl_refused('an assertion without user presence is refused',
+               lambda c: auth_pl.assertion(c, flags=0x04))
+    pl_refused('a counter regression is refused', lambda c: auth_pl.assertion(c, sign_count=0))
+    pl_refused('an assertion with no user handle is refused',
+               mutate=lambda p: {k: v for k, v in p.items() if k != 'userHandle'})
+    # Literal handle format ("retrobb-user-<id>"): see WebAuthn::userHandle().
+    pl_refused('an unknown user handle is refused',
+               mutate=lambda p: dict(p, userHandle=b64u(b'retrobb-user-99999999')))
+    pl_refused('a garbage user handle is refused',
+               mutate=lambda p: dict(p, userHandle=b64u(b'someone-else')))
+    pl_refused('an empty payload is refused', mutate=lambda p: {})
+
+    # A replayed assertion: the challenge was spent by the first sign-in.
+    clear_passkeyless_attempts()
+    auth_pl.count += 1
+    op = session()
+    _, _, page = get(op, '/login')
+    _, opts = passkeyless_options(op)
+    payload = auth_pl.assertion(opts['publicKey']['challenge'])
+    fields = {'csrf': csrf(page), 'next': '/alerts', 'passkey': json.dumps(payload)}
+    status, loc, _ = post_noredirect(op, '/login/passkey', fields)
+    check('the first use of an assertion signs in', status == 302 and loc.endswith('/alerts'), loc)
+    logout(op)
+    op2 = session()
+    _, _, page2 = get(op2, '/login')
+    passkeyless_options(op2)
+    status, _, body = post_noredirect(op2, '/login/passkey',
+                                      dict(fields, csrf=csrf(page2)))
+    check('a replayed assertion is refused', status == 200 and 'Invalid login' in body)
+    # No challenge at all (the options route was never called).
+    op3 = session()
+    _, _, page3 = get(op3, '/login')
+    status, _, body = post_noredirect(op3, '/login/passkey',
+                                      dict(fields, csrf=csrf(page3)))
+    check('an assertion with no challenge in the session is refused',
+          status == 200 and 'Invalid login' in body)
+    clear_passkeyless_attempts()
+
+    # A handle that names another member never signs in as them.
+    other = make_user(PWLESS_OLD)
+    auth_old = SoftwareAuthenticator(rp_id, origin, discoverable=False)
+    AUTHENTICATORS.append(auth_old)
+    register_passkey(other, auth_old, 'Old passkey')
+    check('a non-discoverable passkey is stored second-factor only',
+          passkey_flags(PWLESS_OLD) == ['0'])
+    logout(other)
+    # Literal on purpose: the handle format is a wire contract with every
+    # passkey already registered, so the test must not follow WebAuthn::userHandle().
+    auth_old.user_handle = b64u(('retrobb-user-%s' % uid(PWLESS_OLD)).encode())
+    pl_refused('a non-discoverable passkey cannot sign in',
+               user_auth=auth_old,
+               mutate=lambda p: dict(p, userHandle=auth_old.user_handle))
+    pl_refused('a non-discoverable passkey without a handle cannot sign in', user_auth=auth_old)
+    pl_refused('a discoverable passkey with another member\'s handle is refused',
+               mutate=lambda p: dict(p, userHandle=auth_old.user_handle))
+    # ...but the pre-existing passkey still works as a second factor.
+    gate_old = gate_session()
+    _, loc, _ = login_gate(gate_old, PWLESS_OLD, PASS, '/alerts')
+    auth_old.count += 1
+    status, loc, _ = signin_passkey(gate_old, auth_old)
+    check('a second-factor-only passkey still works after the password',
+          status == 302 and loc.endswith('/alerts'), loc)
+
+    # A removed credential no longer signs in.
+    auth_gone = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_gone)
+    gate_pl = gate_session()
+    login_gate(gate_pl, PWLESS, PASS, '/alerts')
+    auth_pl.count += 1
+    signin_passkey(gate_pl, auth_pl)
+    status, loc, _ = register_passkey(gate_pl, auth_gone, 'Doomed passkey')
+    check('a second discoverable passkey registers', status == 302, loc)
+    sql("DELETE FROM mfa_credentials WHERE user_id=%s AND label='Doomed passkey'"
+        % uid(PWLESS))
+    pl_refused('a removed passkey cannot sign in', user_auth=auth_gone)
+
+    # The password path is unchanged: a passkey holder still meets the challenge.
+    gate_pw = gate_session()
+    _, loc, _ = login_gate(gate_pw, PWLESS, PASS, '/alerts')
+    check('the password form still routes a passkey holder to the challenge',
+          loc.endswith('/login/mfa'), loc)
+
+    # Insecure board URL: no button, no options, no sign-in.
+    set_board_url('http://passkeys.invalid')
+    guest = session()
+    _, _, page = get(guest, '/login')
+    check('the passkey button is absent on an insecure Board URL',
+          'Sign in with a passkey' not in page and 'passkey-btn' not in page
+          and 'name="password"' in page)
+    status, _ = passkeyless_options(guest)
+    check('the challenge route is unavailable on an insecure Board URL', status == 404, status)
+    auth_pl.count += 1
+    status, _, body = post_noredirect(guest, '/login/passkey',
+                                      {'csrf': csrf(page), 'passkey': json.dumps(
+                                          auth_pl.assertion(b64u(os.urandom(32))))})
+    _, _, home = get(guest, '/')
+    check('a passkey sign-in post is refused on an insecure Board URL',
+          status == 200 and 'Log out' not in home, status)
+    set_board_url(base)
+    clear_passkeyless_attempts()
+    logout(gate_pl)
+
+    # === Passkey lifecycle (ticket #254, spec #250) ========================
+    # Kept apart from the sign-in section above so parallel tickets merge cleanly.
+    set_policy('off')
+    set_board_url(base)
+
+    def remember_cookie_facts(op):
+        c = next((c for c in jar_of(op) if c.name == 'retrobb_remember'), None)
+        sess = next((c for c in jar_of(op) if c.name == 'PHPSESSID'), None)
+        if c is None:
+            return None
+        return {'format': bool(re.match(r'^[0-9a-f]{32}:[0-9a-f]{64}$', c.value)),
+                'httponly': 'HttpOnly' in c._rest, 'samesite': c._rest.get('SameSite'),
+                'path': c.path, 'secure': bool(c.secure),
+                'days': round((c.expires - time.time()) / 86400) if c.expires else None,
+                'session_persistent': bool(sess is not None and sess.expires is not None)}
+
+    # Password path baseline: a plain member ticking remember-me.
+    base_op = make_user(LIFE_PW)
+    logout(base_op)
+    base_op = session()
+    _, _, page = get(base_op, '/login')
+    post(base_op, '/login', {'csrf': csrf(page), 'login': LIFE_PW, 'password': PASS,
+                             'remember': '1'})
+    want = remember_cookie_facts(base_op)
+    logout(base_op)
+
+    life = make_user(LIFE)
+    auth_life = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_life)
+    register_passkey(life, auth_life, 'Lifecycle passkey')
+    logout(life)
+
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life, remember=True)
+    got = remember_cookie_facts(op)
+    check('remember-me via passkey sets the same cookie as the password path',
+          got is not None and got == want, (got, want))
+    check('remember-me via passkey cookie lasts 30 days', bool(got) and got['days'] == 30, got)
+    logout(op)
+    check('logout revokes the passkey remember token',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '0')
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life)
+    names = [c.name for c in jar_of(op)]
+    check('passkey sign-in without remember-me sets no remember cookie, as on the password path',
+          'retrobb_remember' not in names)
+    sess = next((c for c in jar_of(op) if c.name == 'PHPSESSID'), None)
+    check('passkey sign-in without remember-me keeps a browser-session cookie',
+          sess is not None and sess.expires is None)
+    check('passkey sign-in without remember-me writes no token row',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '0')
+
+    # Step-up: a protected change right after passkey sign-in needs no challenge.
+    logout(op)
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life)
+    _, _, prof = get(op, '/settings/profile')
+    status, loc, body = post_noredirect(op, '/settings/profile',
+                                        {'csrf': csrf(prof), 'form': 'password',
+                                         'current': PASS, 'new': NEW_PASS, 'new2': NEW_PASS})
+    check('a password change right after passkey sign-in needs no challenge',
+          '/stepup' not in (loc or ''), (status, loc))
+    status, loc, _ = post_noredirect(op, '/settings/security/enroll',
+                                     {'csrf': csrf(get(op, '/settings/security')[2]),
+                                      'label': 'Right after passkey'})
+    check('adding a credential right after passkey sign-in needs no challenge',
+          '/stepup' not in (loc or ''), (status, loc))
+    logout(op)
+
+    # Password reset leaves passkeys; the passkey still signs in (ADR 0001).
+    before = passkey_rows(LIFE)
+    token = os.urandom(32).hex()
+    sql("INSERT INTO password_resets (user_id, token_hash, expires_at, created_at)"
+        " VALUES (%s, SHA2('%s',256), DATE_ADD(NOW(), INTERVAL 1 HOUR), NOW())"
+        % (uid(LIFE), token))
+    rop = session()
+    _, _, page = get(rop, '/reset-password?token=' + token)
+    _, page = post(rop, '/reset-password', {'csrf': csrf(page), 'token': token,
+                                            'password': PASS, 'password2': PASS})
+    check('the passkey holder password reset completes', 'Password set' in page, page[:120])
+    check('a password reset leaves the passkey rows alone',
+          passkey_rows(LIFE) == before and len(before) == 1, passkey_rows(LIFE))
+    auth_life.count += 1
+    op = session()
+    status, loc, _ = passkeyless_signin(op, auth_life)
+    _, _, home = get(op, '/')
+    check('after a password reset the passkey still signs in',
+          status == 302 and 'Log out' in home, (status, loc))
+    logout(op)
+
+    # AdminCP MFA reset removes passkeys with everything else.
+    reset_user = make_user(LIFE_RESET)
+    auth_rst = SoftwareAuthenticator(rp_id, origin)
+    AUTHENTICATORS.append(auth_rst)
+    register_passkey(reset_user, auth_rst, 'Doomed by reset')
+    logout(reset_user)
+    check('the reset target holds a discoverable passkey',
+          passkey_flags(LIFE_RESET) == ['1'], passkey_flags(LIFE_RESET))
+    reset_step_for(ADMIN_PROBE)
+    step_up(probe_admin, {'code': totp(secret)}, '/admin/users')
+    status, loc, _ = mfa_reset(probe_admin, uid(LIFE_RESET))
+    check('the AdminCP MFA reset lands', status == 302 and loc.endswith('/admin/users'), loc)
+    check('after an MFA reset the member\'s passkeys are gone',
+          count_for(LIFE_RESET, 'mfa_credentials') == '0' and passkey_rows(LIFE_RESET) == [])
+    auth_rst.count += 1
+    clear_passkeyless_attempts()
+    rop = session()
+    status, _, body = passkeyless_signin(rop, auth_rst)
+    _, _, home = get(rop, '/')
+    assert_signin_refused('a passkey removed by the MFA reset can no longer sign in',
+                          status, body, home)
+
+    # --- passkey sign-in failure handling and throttle (ticket #253) ---------
+    set_policy('off')
+    clear_passkeyless_attempts()
+
+    # Replayed assertion and a missing challenge each count once.
+    auth_pl.count += 1
+    op = session()
+    _, _, page = get(op, '/login')
+    _, opts = passkeyless_options(op)
+    fields = {'csrf': csrf(page), 'next': '/alerts',
+              'passkey': json.dumps(auth_pl.assertion(opts['publicKey']['challenge']))}
+    status, loc, _ = post_noredirect(op, '/login/passkey', fields)
+    check('the first use of an assertion signs in (throttle probe)',
+          status == 302 and loc.endswith('/alerts'), loc)
+    logout(op)
+    check('a successful passkey sign-in leaves no throttle row', passkeyless_attempts() == '0')
+    op2 = session()
+    _, _, page2 = get(op2, '/login')
+    passkeyless_options(op2)
+    post_noredirect(op2, '/login/passkey', dict(fields, csrf=csrf(page2)))
+    check('a replayed assertion counts against the throttle', passkeyless_attempts() == '1',
+          passkeyless_attempts())
+    op3 = session()
+    _, _, page3 = get(op3, '/login')
+    post_noredirect(op3, '/login/passkey', dict(fields, csrf=csrf(page3)))
+    check('an assertion with no challenge counts against the throttle',
+          passkeyless_attempts() == '2', passkeyless_attempts())
+    clear_passkeyless_attempts()
+
+    # A stale challenge (past its lifetime) is refused and counted.
+    auth_pl.count += 1
+    op = session()
+    _, _, page = get(op, '/login')
+    _, opts = passkeyless_options(op)
+    payload = auth_pl.assertion(opts['publicKey']['challenge'])
+    if age_signin_challenge(op):
+        status, _, body = post_noredirect(op, '/login/passkey',
+                                          {'csrf': csrf(page), 'passkey': json.dumps(payload)})
+        _, _, home = get(op, '/')
+        assert_signin_refused('a stale challenge is refused with the generic failure',
+                              status, body, home)
+        check('a stale challenge counts against the throttle',
+              passkeyless_attempts() == '1', passkeyless_attempts())
+    else:
+        check('the stale-challenge probe could age the session file', False)
+    clear_passkeyless_attempts()
+
+    # No account-existence leak: a real member's failure looks like a stranger's.
+    def failure_page(mutate=None, build=None, user_auth=None):
+        op = session()
+        return body_shape(passkeyless_signin(op, user_auth or auth_pl, build,
+                                             mutate=mutate)[2])
+    known = failure_page(build=lambda c: auth_pl.assertion(c, sign_count=0))
+    unknown = failure_page(mutate=lambda p: dict(p, userHandle=b64u(b'retrobb-user-99999999')))
+    nohandle = failure_page(mutate=lambda p: {k: v for k, v in p.items() if k != 'userHandle'})
+    check('a failure for a real member is identical to one for an unknown handle',
+          known == unknown and known == nohandle and 'Invalid login.' in known,
+          len(known))
+    clear_passkeyless_attempts()
+
+    # The limit: ten failures block the eleventh attempt, even a valid one.
+    for _ in range(10):
+        op = session()
+        passkeyless_signin(op, auth_pl, lambda c: auth_pl.assertion(b64u(os.urandom(32))))
+    check('ten failed passkey attempts fill the throttle', passkeyless_attempts() == '10',
+          passkeyless_attempts())
+    auth_pl.count += 1
+    op = session()
+    status, loc, body = passkeyless_signin(op, auth_pl)
+    _, _, home = get(op, '/')
+    assert_signin_refused('a valid passkey is refused while the IP is throttled',
+                          status, body, home, (status, loc))
+    check('a blocked passkey attempt reads like a password failure (same message)',
+          'Too many' not in body and 'locked' not in body.lower())
+    check('a blocked passkey attempt does not extend the count', passkeyless_attempts() == '10',
+          passkeyless_attempts())
+    # Password sign-in has its own per-account key and is unaffected.
+    gate_t = gate_session()
+    _, loc, _ = login_gate(gate_t, PWLESS, PASS, '/alerts')
+    check('the passkey throttle does not block the password form', loc.endswith('/login/mfa'), loc)
+    # The block lifts after the window, like the password throttle.
+    sql("UPDATE login_attempts SET last_at = NOW() - INTERVAL 20 MINUTE"
+        " WHERE ip LIKE '%|passkey-signin'")
+    auth_pl.count += 1
+    op = session()
+    status, loc, _ = passkeyless_signin(op, auth_pl)
+    check('the passkey throttle lifts after the window',
+          status == 302 and loc.endswith('/alerts'), (status, loc))
+    check('a successful sign-in clears the passkey throttle', passkeyless_attempts() == '0')
+    logout(op)
+    clear_passkeyless_attempts()
 
     # --- AdminCP enrollment overview (ticket #80) --------------------------
     # Policy off keeps the staff guard out of mfa_credentials, so the

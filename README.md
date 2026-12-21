@@ -137,14 +137,21 @@ the demo seeder, `bin/seed.php`, so run `php bin/migrate.php` there).
 
 MFA is optional per member and off board-wide until you change the policy. An
 account can enroll an authenticator-app (TOTP) credential, keep ten single-use
-recovery codes, and optionally add passkeys. Sign-in is still password plus a
-factor; passkeys are a second factor, not passwordless sign-in.
+recovery codes, and optionally add passkeys. Password sign-in is password plus
+a factor; a passkey can also sign you in on its own (see *Sign in with a
+passkey* below), and every account keeps its password.
 
 - **Enroll:** click your name → *Edit profile* → *Authenticator apps and
   recovery codes* → **Add authenticator app**. Scan the shown QR code with
   your app — or open *Can't scan? Enter this key* for the text key and
   `otpauth://` link — and confirm a live code. Ten recovery codes appear
   once — store them.
+- **Sign in with a passkey:** on a secure Board URL the login page has a
+  **Sign in with a passkey** button. Pick a passkey on your device; no
+  username, password or code follows, and it satisfies the two-step policy for
+  everyone, staff included. Only passkeys added after this feature can sign
+  in; older ones stay second-factor only until you add them again. Lost your
+  device? Your password plus a recovery code still works.
 - **Sign in:** enter your password, then a code from your app, a recovery code,
   or an enrolled passkey. Five bad proofs in fifteen minutes pause the
   challenge for fifteen minutes.

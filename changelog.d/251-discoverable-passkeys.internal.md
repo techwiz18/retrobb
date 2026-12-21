@@ -1,0 +1,1 @@
+- `Mfa::addPasskey()` takes an optional trailing `bool $discoverable` and `Mfa::passkeys()` rows carry a `discoverable` column. `mfatest`'s `SoftwareAuthenticator` takes `discoverable=True` (resident key: reports `discoverable` in the registration payload and sends `userHandle` on assertions).

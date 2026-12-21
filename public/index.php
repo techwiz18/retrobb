@@ -123,6 +123,8 @@ $r->get('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerF
 $r->post('#^/register$#', [\RetroBB\Controllers\AuthController::class, 'registerSubmit']);
 $r->get('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginForm']);
 $r->post('#^/login$#', [\RetroBB\Controllers\AuthController::class, 'loginSubmit']);
+$r->get('#^/login/passkey$#', [\RetroBB\Controllers\MfaController::class, 'passkeySignInOptions']);
+$r->post('#^/login/passkey$#', [\RetroBB\Controllers\MfaController::class, 'passkeySignIn']);
 $r->get('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeForm']);
 $r->post('#^/login/mfa$#', [\RetroBB\Controllers\MfaController::class, 'challengeSubmit']);
 $r->get('#^/login/erasure$#', [\RetroBB\Controllers\ErasureController::class, 'pendingPage']);

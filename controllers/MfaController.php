@@ -20,8 +20,10 @@ use RetroBB\Models\Mfa;
  *
  * The proposed secret and the labels live in the session between the two
  * enrollment steps, so a client can never name the secret it is confirming.
- * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54);
- * passkeys are a second factor only, and the password is always required.
+ * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54).
+ * A discoverable passkey is also a complete login on its own
+ * (passkeySignIn(), ADR 0009); any other credential is a second factor and
+ * the password is required first.
  */
 class MfaController
 {
@@ -170,16 +172,112 @@ class MfaController
                 'That sign-in could not be completed. Check your code and try again.', $user);
             return;
         }
-        AuthController::loginCleared($tkey);
-        $_SESSION['login_attempts'] = 0;
+        AuthController::signInSucceeded($tkey);
         unset($_SESSION['mfa_pending']);
-        if (\RetroBB\Models\PendingErasure::isPending($user)) {
-            ErasureController::holdForCancel($user, true);
+        // Shared with the password and passkey paths; the factor was proven,
+        // so protected changes are open for the step-up window.
+        AuthController::completeSignIn($user,
+            Guard::localPath((string) ($pending['next'] ?? '/')), false,
+            AuthController::PROOF_SECOND_FACTOR);
+    }
+
+    // --- passkey sign-in, no password (ticket #252, spec #250) -----------
+
+    /** GET /login/passkey: a fresh assertion challenge with an empty allow-list. */
+    public function passkeySignInOptions(): void
+    {
+        if (Auth::check() || !WebAuthn::available()) {
+            Guard::notFound('/login/passkey');
         }
-        Auth::login($user);
-        // The factor was proven: protected changes are open for the window.
-        Auth::markMfaRecent();
-        redirect(Guard::localPath((string) ($pending['next'] ?? '/')));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode(WebAuthn::assertionOptions([]), JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * POST /login/passkey: verify a discoverable assertion and start the
+     * session. The member comes from the authenticator's user handle plus a
+     * stored discoverable credential, never from a typed username. A passkey
+     * is a complete login for every account and every mfa_policy value.
+     * Every refusal shows the same generic failure and counts against the
+     * passkey sign-in's own per-IP bucket (`ip|passkey-signin`, ADR 0009).
+     * The reason of each refusal goes to the server log only.
+     */
+    public function passkeySignIn(): void
+    {
+        Guard::csrf('/login');
+        if (Auth::check()) {
+            redirect('/');
+        }
+        $tkey = AuthController::throttleKey((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'passkey-signin');
+        if (AuthController::loginBlocked($tkey)) {
+            // Already blocked: do not extend the window.
+            $this->passkeySignInRefused('throttled');
+            return;
+        }
+        $user = null;
+        $reason = 'unavailable';
+        if (WebAuthn::available()) {
+            // Spend the challenge first: one assertion attempt per challenge.
+            $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_GET);
+            $data = self::decodeAssertion(trim((string) ($_POST['passkey'] ?? '')));
+            $userId = $data !== null ? WebAuthn::userIdFromHandle($data['userHandle']) : null;
+            $credential = null;
+            if ($challenge === null) {
+                $reason = 'no-challenge';
+            } elseif ($data === null) {
+                $reason = 'bad-payload';
+            } elseif ($userId === null) {
+                $reason = 'bad-user-handle';
+            } else {
+                $credential = Mfa::passkey($data['credentialId'], $userId);
+                $reason = 'unknown-credential';
+            }
+            if ($credential !== null) {
+                if ((int) ($credential['discoverable'] ?? 0) !== 1) {
+                    $reason = 'not-discoverable';
+                } elseif (!self::checkAssertion($data, $credential, $challenge)) {
+                    $reason = 'assertion-rejected';
+                } else {
+                    $user = \RetroBB\Models\User::find($userId);
+                    $reason = 'user-missing';
+                }
+            }
+        }
+        if ($user === null) {
+            $this->passkeySignInRefused($reason, $tkey);
+            return;
+        }
+        // The same due-erasure rule as the password path: the account is gone.
+        if (AuthController::erasedOnSignIn($user)) {
+            $this->passkeySignInRefused('erased', $tkey);
+            return;
+        }
+        $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
+        if ($ban) {
+            View::render('auth/login', ['pageTitle' => 'Log in',
+                'error' => AuthController::banMessage($ban)]);
+            return;
+        }
+        AuthController::signInSucceeded($tkey);
+        AuthController::completeSignIn($user,
+            Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
+            !empty($_POST['remember']), AuthController::PROOF_PASSKEY);
+    }
+
+    /**
+     * The one generic refusal page for passkey sign-in. The reason code is
+     * for the operator's log only (never the page, never credential bytes).
+     * Pass the throttle key to count the attempt; omit it when the IP is
+     * already blocked.
+     */
+    private function passkeySignInRefused(string $reason, ?string $tkey = null): void
+    {
+        error_log('RetroBB passkey sign-in refused: ' . $reason);
+        if ($tkey !== null) {
+            AuthController::loginFailed($tkey);
+        }
+        View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Invalid login.']);
     }
 
     // --- step-up (ticket #54) -------------------------------------------
@@ -320,12 +418,17 @@ class MfaController
             ? B64::decode((string) ($data['clientDataJSON'] ?? '')) : null;
         $attestation = is_array($data)
             ? B64::decode((string) ($data['attestationObject'] ?? '')) : null;
+        // credProps.rk as reported by the browser (forwarded by
+        // views/partials/webauthn_js.php, requested in
+        // WebAuthn::registrationOptions); anything but true is unset. Only a
+        // discoverable key can sign in (passkeySignIn()).
+        $discoverable = is_array($data) && ($data['discoverable'] ?? null) === true;
         $result = ($challenge !== null && $clientData !== null && $attestation !== null)
             ? WebAuthn::verifyRegistration($clientData, $attestation, $challenge)
             : null;
         if ($result === null || !Mfa::addPasskey((int) $me['id'], $label,
                 (string) $result['credential_id'], (string) $result['public_key'],
-                (int) $result['sign_count'])) {
+                (int) $result['sign_count'], $discoverable)) {
             // One message for every failure: a stranger never learns which
             // check refused the credential.
             View::render('settings/passkey_new', $this->passkeyNewVars($me,
@@ -370,30 +473,51 @@ class MfaController
     private function verifyPasskeyProof(int $userId, string $payload): bool
     {
         $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_GET);
-        if ($challenge === null) {
+        $data = self::decodeAssertion($payload);
+        if ($challenge === null || $data === null) {
             return false;
         }
-        $data = json_decode($payload, true);
+        $credential = Mfa::passkey($data['credentialId'], $userId);
+        return $credential !== null && self::checkAssertion($data, $credential, $challenge);
+    }
+
+    /**
+     * Decode a posted assertion payload, or null when any part is missing.
+     *
+     * @return array{credentialId:string,clientData:string,authData:string,signature:string,userHandle:?string}|null
+     */
+    private static function decodeAssertion(string $payload): ?array
+    {
+        $data = $payload !== '' ? json_decode($payload, true) : null;
         if (!is_array($data)) {
-            return false;
+            return null;
         }
         $credentialId = (string) ($data['credentialId'] ?? '');
         $clientData = B64::decode((string) ($data['clientDataJSON'] ?? ''));
         $authData = B64::decode((string) ($data['authenticatorData'] ?? ''));
         $signature = B64::decode((string) ($data['signature'] ?? ''));
         if ($credentialId === '' || $clientData === null || $authData === null || $signature === null) {
-            return false;
+            return null;
         }
-        $credential = Mfa::passkey($credentialId, $userId);
-        if ($credential === null) {
-            return false;
-        }
-        $count = WebAuthn::verifyAssertion($clientData, $authData, $signature,
+        return [
+            'credentialId' => $credentialId,
+            'clientData' => $clientData,
+            'authData' => $authData,
+            'signature' => $signature,
+            'userHandle' => is_string($data['userHandle'] ?? null) ? $data['userHandle'] : null,
+        ];
+    }
+
+    /**
+     * Verify a decoded assertion against a stored credential and advance its
+     * counter: the one check behind step-up, the second-factor challenge and
+     * passkey sign-in, so the first-factor path is no weaker.
+     */
+    private static function checkAssertion(array $data, array $credential, string $challenge): bool
+    {
+        $count = WebAuthn::verifyAssertion($data['clientData'], $data['authData'], $data['signature'],
             (string) $credential['public_key'], (int) $credential['sign_count'], $challenge);
-        if ($count === null) {
-            return false;
-        }
-        return Mfa::recordPasskeyUse((int) $credential['id'], $count);
+        return $count !== null && Mfa::recordPasskeyUse((int) $credential['id'], $count);
     }
 
     /** @return array|null assertion options when this user has a usable passkey */

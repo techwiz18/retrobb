@@ -249,7 +249,7 @@ final class Mfa
     {
         try {
             $st = Db::pdo()->prepare(
-                "SELECT id, label, credential_id, created_at, last_used_at FROM mfa_credentials"
+                "SELECT id, label, credential_id, discoverable, created_at, last_used_at FROM mfa_credentials"
                 . " WHERE user_id=? AND factor_type='passkey' ORDER BY id"
             );
             $st->execute([$userId]);
@@ -267,7 +267,7 @@ final class Mfa
     {
         try {
             $st = Db::pdo()->prepare(
-                "SELECT id, user_id, public_key, sign_count FROM mfa_credentials"
+                "SELECT id, user_id, public_key, sign_count, discoverable FROM mfa_credentials"
                 . " WHERE credential_id=? AND user_id=? AND factor_type='passkey' LIMIT 1"
             );
             $st->execute([$credentialId, $userId]);
@@ -287,16 +287,17 @@ final class Mfa
         string $label,
         string $credentialId,
         string $publicKey,
-        int $signCount
+        int $signCount,
+        bool $discoverable = false
     ): bool {
         try {
             $st = Db::pdo()->prepare(
                 "INSERT INTO mfa_credentials"
-                . " (user_id, factor_type, label, credential_id, public_key, sign_count, created_at)"
-                . " VALUES (?,'passkey',?,?,?,?,?)"
+                . " (user_id, factor_type, label, credential_id, public_key, sign_count, discoverable, created_at)"
+                . " VALUES (?,'passkey',?,?,?,?,?,?)"
             );
             $st->execute([$userId, $label, $credentialId, $publicKey,
-                min(max($signCount, 0), 2147483647), date('Y-m-d H:i:s')]);
+                min(max($signCount, 0), 2147483647), $discoverable ? 1 : 0, date('Y-m-d H:i:s')]);
             RememberToken::revokeAll($userId);
             return true;
         } catch (\Throwable) {

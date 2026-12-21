@@ -158,7 +158,7 @@ final class Guard
         $path = $path !== '' ? $path : Router::currentPath();
         $bare = Router::stripBase($path) ?? $path;
         foreach ([$path, $bare] as $open) {
-            if (in_array($open, ['/login', '/login/mfa', '/logout'], true)) {
+            if (in_array($open, ['/login', '/login/mfa', '/login/passkey', '/logout'], true)) {
                 return;
             }
         }
