@@ -491,9 +491,16 @@ def cbor_map(pairs):
 class SoftwareAuthenticator:
     """A real P-256 (ES256) authenticator: signs the actual challenge."""
 
-    def __init__(self, rp_id, origin):
+    def __init__(self, rp_id, origin, discoverable=True):
+        """discoverable=True models a resident-key credential: registration
+        reports credProps.rk (the payload's `discoverable`) and assertions
+        carry the user handle the board issued (`user_handle`, learned from
+        the registration options by register_passkey). False models a
+        hardware key without resident-key support."""
         self.rp_id = rp_id
         self.origin = origin
+        self.discoverable = discoverable
+        self.user_handle = None
         self.cred_id = os.urandom(16)
         self.count = 0
         self._tmp = None
@@ -549,7 +556,8 @@ class SoftwareAuthenticator:
                                 'authData': cbor_bytes(auth_data)})
         return {'credentialId': b64u(self.cred_id),
                 'clientDataJSON': b64u(client),
-                'attestationObject': b64u(attestation)}
+                'attestationObject': b64u(attestation),
+                'discoverable': self.discoverable}
 
     def assertion(self, challenge, sign_count=None, origin=None,
                   typ='webauthn.get', rp_id=None, corrupt=False):
@@ -560,10 +568,13 @@ class SoftwareAuthenticator:
         signature = self.sign(auth_data + hashlib.sha256(client).digest())
         if corrupt:
             signature = signature[:-1] + bytes([signature[-1] ^ 0xFF])
-        return {'credentialId': b64u(self.cred_id),
-                'clientDataJSON': b64u(client),
-                'authenticatorData': b64u(auth_data),
-                'signature': b64u(signature)}
+        out = {'credentialId': b64u(self.cred_id),
+               'clientDataJSON': b64u(client),
+               'authenticatorData': b64u(auth_data),
+               'signature': b64u(signature)}
+        if self.discoverable and self.user_handle:
+            out['userHandle'] = self.user_handle
+        return out
 
 
 def passkey_options(page):
@@ -583,6 +594,8 @@ def register_passkey(op, auth, label='Test passkey', build=None):
     _, _, page = get(op, '/settings/security/passkey/new')
     opts = passkey_options(page)
     challenge = opts['publicKey']['challenge'] if opts else ''
+    if opts:
+        auth.user_handle = opts['publicKey']['user']['id']
     payload = build(challenge) if build else auth.registration(challenge)
     return post_noredirect(op, '/settings/security/passkey/new',
                            {'csrf': csrf(page), 'label': label,
@@ -613,6 +626,13 @@ def passkey_rows(username):
     out = sql("SELECT id, credential_id, sign_count, public_key FROM mfa_credentials"
               " WHERE user_id=%s AND factor_type='passkey' ORDER BY id" % uid(username))
     return [line.split('\t') for line in out.splitlines() if line]
+
+
+def passkey_flags(username):
+    """The stored discoverable flag of each passkey, oldest first."""
+    out = sql("SELECT discoverable FROM mfa_credentials WHERE user_id=%s"
+              " AND factor_type='passkey' ORDER BY id" % uid(username))
+    return out.split()
 
 
 def clear_mfa_attempts(username):
@@ -1463,6 +1483,17 @@ try:
     check('a stale token does not echo the passkey payload',
           'PASSKEY_SECRET_SENTINEL' not in refused)
 
+    # Discoverable passkeys (ticket #251): the options demand a resident key.
+    _, _, addpage = get(pk_user, '/settings/security/passkey/new')
+    pk_opts = (passkey_options(addpage) or {}).get('publicKey', {})
+    sel = pk_opts.get('authenticatorSelection', {})
+    check('registration requires a resident key',
+          sel.get('residentKey') == 'required' and sel.get('requireResidentKey') is True
+          and sel.get('userVerification') == 'required', sel)
+    check('registration asks the browser to report credProps',
+          pk_opts.get('extensions', {}).get('credProps') is True, pk_opts.get('extensions'))
+    check('the add-passkey page explains the resident-key requirement',
+          'resident' in addpage.lower() and 'cannot be registered' in addpage, addpage[-400:])
     # Refused registrations first: with no credential yet, adding needs no
     # step-up, so each attempt can reach the verifier.
     def registration_refused(label, build):
@@ -1515,6 +1546,22 @@ try:
     check('the passkey recovery codes are not shown again',
           'recovery-codes' not in page)
     check('the passkey is listed on the security page', 'Test passkey' in page)
+
+    # Discoverable passkeys (ticket #251, spec #250).
+    check('a passkey reported discoverable is stored with the flag set',
+          passkey_flags(PASSKEY_PROBE) == ['1'], passkey_flags(PASSKEY_PROBE))
+    check('the security page says which passkeys can sign you in',
+          'Can sign you in' in page and 'Second factor only' not in page)
+    check('the migration leaves existing passkeys non-discoverable by default',
+          sql("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS"
+              " WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mfa_credentials'"
+              " AND COLUMN_NAME='discoverable'") == '0')
+    # Model a pre-migration row: the flag unset. It must keep working as a
+    # second factor (the sign-in probes below) and be labelled as such.
+    sql("UPDATE mfa_credentials SET discoverable=0 WHERE user_id=%s" % uid(PASSKEY_PROBE))
+    _, _, page = get(pk_user, '/settings/security')
+    check('a passkey without the flag is shown as second factor only',
+          'Second factor only' in page and 'Can sign you in' not in page)
 
     # A code minted by the passkey path must sign in, not just be stored.
     pk_gate = gate_session()
@@ -1682,12 +1729,14 @@ try:
     status, loc, _ = get_noredirect(only, '/admin')
     check('an unenrolled admin without a factor is sent to enrollment',
           status == 302 and loc.endswith('/settings/security'), loc)
-    auth_only = SoftwareAuthenticator(rp_id, origin)
+    auth_only = SoftwareAuthenticator(rp_id, origin, discoverable=False)
     AUTHENTICATORS.append(auth_only)
     status, loc, _ = register_passkey(only, auth_only, 'Admin passkey')
     check('a passkey can be added without a prior factor or step-up',
           status == 302 and loc.endswith('/settings/security')
           and len(passkey_rows(PASSKEY_ONLY)) == 1, loc)
+    check('a passkey reported non-discoverable is stored with the flag unset',
+          passkey_flags(PASSKEY_ONLY) == ['0'], passkey_flags(PASSKEY_ONLY))
     status, _, dash = get_noredirect(only, '/admin')
     check('a passkey counts as enrollment for the staff policy',
           status == 200 and 'Dashboard' in dash, status)

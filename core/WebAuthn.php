@@ -122,9 +122,11 @@ final class WebAuthn
             'attestation' => 'none',
             'authenticatorSelection' => [
                 'userVerification' => 'required',
-                'residentKey' => 'preferred',
-                'requireResidentKey' => false,
+                'residentKey' => 'required',
+                'requireResidentKey' => true,
             ],
+            // The browser reports whether the key is discoverable (rk).
+            'extensions' => ['credProps' => true],
             'excludeCredentials' => $exclude,
         ]];
     }

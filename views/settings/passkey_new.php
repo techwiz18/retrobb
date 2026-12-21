@@ -3,6 +3,7 @@
 <h1 class="maintitle">Add passkey</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <p>Your browser will ask you to confirm with this device's screen lock, fingerprint or hardware authenticator. Nothing is stored until the device answers the challenge.</p>
+<p class="muted">Passkeys here are resident keys, so a device that can hold one can later sign you in without a typed username. A hardware key without resident-key support cannot be registered as a passkey; use an authenticator app with it instead.</p>
 <form method="post" action="<?= e(url('/settings/security/passkey/new')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
   <label>Label (so you can tell your devices apart)<br><input type="text" name="label" maxlength="64" value="<?= e($label) ?>" placeholder="This device"></label><br><br>

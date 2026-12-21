@@ -320,12 +320,14 @@ class MfaController
             ? B64::decode((string) ($data['clientDataJSON'] ?? '')) : null;
         $attestation = is_array($data)
             ? B64::decode((string) ($data['attestationObject'] ?? '')) : null;
+        // credProps.rk as reported by the browser; anything but true is unset.
+        $discoverable = is_array($data) && ($data['discoverable'] ?? null) === true;
         $result = ($challenge !== null && $clientData !== null && $attestation !== null)
             ? WebAuthn::verifyRegistration($clientData, $attestation, $challenge)
             : null;
         if ($result === null || !Mfa::addPasskey((int) $me['id'], $label,
                 (string) $result['credential_id'], (string) $result['public_key'],
-                (int) $result['sign_count'])) {
+                (int) $result['sign_count'], $discoverable)) {
             // One message for every failure: a stranger never learns which
             // check refused the credential.
             View::render('settings/passkey_new', $this->passkeyNewVars($me,

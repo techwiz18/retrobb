@@ -61,7 +61,9 @@ $passkeyJson = json_encode($passkeyOptions,
         out = {
           credentialId: fromBytes(credential.rawId),
           clientDataJSON: fromBytes(credential.response.clientDataJSON),
-          attestationObject: fromBytes(credential.response.attestationObject)
+          attestationObject: fromBytes(credential.response.attestationObject),
+          discoverable: !!(credential.getClientExtensionResults
+            && (credential.getClientExtensionResults().credProps || {}).rk === true)
         };
       } else {
         out = {
