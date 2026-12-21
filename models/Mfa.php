@@ -267,7 +267,7 @@ final class Mfa
     {
         try {
             $st = Db::pdo()->prepare(
-                "SELECT id, user_id, public_key, sign_count FROM mfa_credentials"
+                "SELECT id, user_id, public_key, sign_count, discoverable FROM mfa_credentials"
                 . " WHERE credential_id=? AND user_id=? AND factor_type='passkey' LIMIT 1"
             );
             $st->execute([$credentialId, $userId]);

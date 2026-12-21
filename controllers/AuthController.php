@@ -239,8 +239,6 @@ class AuthController
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => $msg]);
             return;
         }
-        // A Pending erasure signs in to one page only (cancel), after the factor too.
-        $pending = \RetroBB\Models\PendingErasure::isPending($user);
         // The password is only the first factor. Hold the intent in the
         // session and leave Auth::login() to the challenge; nothing else on
         // the board may see this visitor as signed in.
@@ -250,36 +248,58 @@ class AuthController
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Sign-in is temporarily unavailable. Try again shortly.']);
             return;
         }
+        $next = Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/'));
         if ($mfaState === true) {
             $_SESSION[$key] = 0;
             self::loginCleared($tkey);
             $_SESSION['mfa_pending'] = [
                 'uid' => (int) $user['id'],
                 'at' => time(),
-                'next' => Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
+                'next' => $next,
             ];
             redirect('/login/mfa');
         }
         $_SESSION[$key] = 0;
         self::loginCleared($tkey);
-        if ($pending) {
-            ErasureController::holdForCancel($user, false);
+        self::completeSignIn($user, $next, !empty($_POST['remember']), false);
+    }
+
+    /**
+     * Start the session for a member whose proof is complete: the single path
+     * behind password sign-in, the second-factor challenge and passkey
+     * sign-in (#252), so erasure hold, session start, factor-proof stamping,
+     * remember-me and the mfa_policy check cannot drift apart.
+     *
+     * $factorProven is true when a second factor (or a passkey, which is a
+     * complete login on its own) was just verified: the session is stamped as
+     * a recent proof and the policy is satisfied, since the account holds a
+     * credential by definition. Never returns.
+     */
+    public static function completeSignIn(array $user, string $next, bool $remember, bool $factorProven): never
+    {
+        // A Pending erasure signs in to one page only (cancel), after the factor too.
+        if (\RetroBB\Models\PendingErasure::isPending($user)) {
+            ErasureController::holdForCancel($user, $factorProven);
         }
         Auth::login($user);
+        if ($factorProven) {
+            // Protected changes are open for the step-up window.
+            Auth::markMfaRecent();
+        }
         // Opt-in, after the full sign-in: registration and a pending
         // second-factor challenge never reach this line with a token.
-        if (!empty($_POST['remember'])) {
+        if ($remember) {
             \RetroBB\Models\RememberToken::issue((int) $user['id']);
         }
         // A policy subject who has not enrolled lands on enrollment, not the
         // board: the surfaces themselves enforce it on every request.
-        if (Mfa::enrollmentRequired($user)) {
+        if (!$factorProven && Mfa::enrollmentRequired($user)) {
             Guard::flashThenReturn('/settings/security',
                 Mfa::policy() === 'everyone'
                     ? 'Two-step verification is required for every account. Add an authenticator app to continue.'
                     : 'Two-step verification is required for staff. Add an authenticator app to continue.');
         }
-        redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
+        redirect($next);
     }
 
     public function logout(): void
