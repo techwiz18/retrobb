@@ -2027,7 +2027,7 @@ try:
     clear_passkeyless_attempts()
     logout(gate_pl)
 
-    # === Passkey lifecycle (ticket #254, spec #250) =================
+    # === Passkey lifecycle (ticket #254, spec #250) ========================
     # Kept apart from the sign-in section above so parallel tickets merge cleanly.
     set_policy('off')
     set_board_url(base)
@@ -2141,7 +2141,7 @@ try:
     _, _, home = get(rop, '/')
     check('a passkey removed by the MFA reset can no longer sign in',
           status == 200 and 'Invalid login' in body and 'Log out' not in home, status)
-=======
+
     # --- passkey sign-in failure handling and throttle (ticket #253) ---------
     set_policy('off')
     clear_passkeyless_attempts()
