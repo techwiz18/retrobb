@@ -20,8 +20,10 @@ use RetroBB\Models\Mfa;
  *
  * The proposed secret and the labels live in the session between the two
  * enrollment steps, so a client can never name the secret it is confirming.
- * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54);
- * passkeys are a second factor only, and the password is always required.
+ * Sensitive changes re-use the sign-in challenge as a step-up (ticket #54).
+ * A discoverable passkey is also a complete login on its own
+ * (passkeySignIn(), ADR 0009); any other credential is a second factor and
+ * the password is required first.
  */
 class MfaController
 {
@@ -170,13 +172,13 @@ class MfaController
                 'That sign-in could not be completed. Check your code and try again.', $user);
             return;
         }
-        AuthController::loginCleared($tkey);
-        $_SESSION['login_attempts'] = 0;
+        AuthController::signInSucceeded($tkey);
         unset($_SESSION['mfa_pending']);
         // Shared with the password and passkey paths; the factor was proven,
         // so protected changes are open for the step-up window.
         AuthController::completeSignIn($user,
-            Guard::localPath((string) ($pending['next'] ?? '/')), false, true);
+            Guard::localPath((string) ($pending['next'] ?? '/')), false,
+            AuthController::PROOF_SECOND_FACTOR);
     }
 
     // --- passkey sign-in, no password (ticket #252, spec #250) -----------
@@ -197,8 +199,9 @@ class MfaController
      * session. The member comes from the authenticator's user handle plus a
      * stored discoverable credential, never from a typed username. A passkey
      * is a complete login for every account and every mfa_policy value.
-     * Every refusal is the same generic failure and counts against the
-     * per-IP sign-in throttle.
+     * Every refusal shows the same generic failure and counts against the
+     * passkey sign-in's own per-IP bucket (`ip|passkey-signin`, ADR 0009).
+     * The reason of each refusal goes to the server log only.
      */
     public function passkeySignIn(): void
     {
@@ -208,63 +211,73 @@ class MfaController
         }
         $tkey = AuthController::throttleKey((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'passkey-signin');
         if (AuthController::loginBlocked($tkey)) {
-            $this->passkeySignInFailed($tkey, false);
+            // Already blocked: do not extend the window.
+            $this->passkeySignInRefused('throttled');
             return;
         }
         $user = null;
-        $credential = null;
+        $reason = 'unavailable';
         if (WebAuthn::available()) {
             // Spend the challenge first: one assertion attempt per challenge.
             $challenge = WebAuthn::takeChallenge(WebAuthn::TYPE_GET);
             $data = self::decodeAssertion(trim((string) ($_POST['passkey'] ?? '')));
-            $userId = $data !== null ? self::userIdFromHandle($data['userHandle']) : null;
-            $credential = ($challenge !== null && $data !== null && $userId !== null)
-                ? Mfa::passkey($data['credentialId'], $userId) : null;
-            if ($credential !== null && (int) ($credential['discoverable'] ?? 0) === 1
-                && self::checkAssertion($data, $credential, $challenge)) {
-                $user = \RetroBB\Models\User::find($userId);
+            $userId = $data !== null ? WebAuthn::userIdFromHandle($data['userHandle']) : null;
+            $credential = null;
+            if ($challenge === null) {
+                $reason = 'no-challenge';
+            } elseif ($data === null) {
+                $reason = 'bad-payload';
+            } elseif ($userId === null) {
+                $reason = 'bad-user-handle';
+            } else {
+                $credential = Mfa::passkey($data['credentialId'], $userId);
+                $reason = 'unknown-credential';
+            }
+            if ($credential !== null) {
+                if ((int) ($credential['discoverable'] ?? 0) !== 1) {
+                    $reason = 'not-discoverable';
+                } elseif (!self::checkAssertion($data, $credential, $challenge)) {
+                    $reason = 'assertion-rejected';
+                } else {
+                    $user = \RetroBB\Models\User::find($userId);
+                    $reason = 'user-missing';
+                }
             }
         }
         if ($user === null) {
-            $this->passkeySignInFailed($tkey, true);
+            $this->passkeySignInRefused($reason, $tkey);
             return;
         }
         // The same due-erasure rule as the password path: the account is gone.
-        if (\RetroBB\Models\PendingErasure::isDue($user)
-            && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id'])) {
-            $this->passkeySignInFailed($tkey, true);
+        if (AuthController::erasedOnSignIn($user)) {
+            $this->passkeySignInRefused('erased', $tkey);
             return;
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
-            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'This account is banned'
-                . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently')
-                . '. Reason: ' . $ban['reason']]);
+            View::render('auth/login', ['pageTitle' => 'Log in',
+                'error' => AuthController::banMessage($ban)]);
             return;
         }
-        AuthController::loginCleared($tkey);
-        $_SESSION['login_attempts'] = 0;
+        AuthController::signInSucceeded($tkey);
         AuthController::completeSignIn($user,
             Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
-            !empty($_POST['remember']), true);
+            !empty($_POST['remember']), AuthController::PROOF_PASSKEY);
     }
 
-    private function passkeySignInFailed(string $tkey, bool $count): void
+    /**
+     * The one generic refusal page for passkey sign-in. The reason code is
+     * for the operator's log only (never the page, never credential bytes).
+     * Pass the throttle key to count the attempt; omit it when the IP is
+     * already blocked.
+     */
+    private function passkeySignInRefused(string $reason, ?string $tkey = null): void
     {
-        if ($count) {
+        error_log('RetroBB passkey sign-in refused: ' . $reason);
+        if ($tkey !== null) {
             AuthController::loginFailed($tkey);
         }
         View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Invalid login.']);
-    }
-
-    /** The member id inside a user handle this board issued, or null. */
-    private static function userIdFromHandle(?string $handle): ?int
-    {
-        $raw = $handle !== null ? B64::decode($handle) : null;
-        if ($raw === null || !preg_match('/^retrobb-user-([1-9][0-9]{0,17})$/', $raw, $m)) {
-            return null;
-        }
-        return (int) $m[1];
     }
 
     // --- step-up (ticket #54) -------------------------------------------
@@ -405,7 +418,10 @@ class MfaController
             ? B64::decode((string) ($data['clientDataJSON'] ?? '')) : null;
         $attestation = is_array($data)
             ? B64::decode((string) ($data['attestationObject'] ?? '')) : null;
-        // credProps.rk as reported by the browser; anything but true is unset.
+        // credProps.rk as reported by the browser (forwarded by
+        // views/partials/webauthn_js.php, requested in
+        // WebAuthn::registrationOptions); anything but true is unset. Only a
+        // discoverable key can sign in (passkeySignIn()).
         $discoverable = is_array($data) && ($data['discoverable'] ?? null) === true;
         $result = ($challenge !== null && $clientData !== null && $attestation !== null)
             ? WebAuthn::verifyRegistration($clientData, $attestation, $challenge)

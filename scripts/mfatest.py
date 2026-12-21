@@ -758,6 +758,13 @@ def reset_step(label):
 GENERIC = 'could not be completed'
 
 
+def assert_signin_refused(label, status, body, home, detail=None):
+    """A passkey sign-in refusal: the generic failure page, and the follow-up
+    request to / shows no session (home has no Log out link)."""
+    check(label, status == 200 and 'Invalid login' in body and 'Log out' not in home,
+          detail if detail is not None else status)
+
+
 BOARD_URL_PREV = board_url()
 cleanup()
 POLICY_PREV = policy()
@@ -1840,6 +1847,8 @@ try:
     guest = session()
     _, page = get(guest, '/login')[1:]
     check('the login page offers a passkey button on a secure board URL',
+          # The id is the hook the page's JS binds to; without it the button
+          # renders but does nothing, so it is the property under test.
           'Sign in with a passkey' in page and 'id="passkey-btn"' in page)
     check('the password form is still on the login page',
           'name="login"' in page and 'name="password"' in page)
@@ -1911,8 +1920,7 @@ try:
         op = session()
         status, loc, body = passkeyless_signin(op, user_auth or auth_pl, build, mutate=mutate)
         _, _, home = get(op, '/')
-        check(label, status == 200 and 'Invalid login' in body and 'Log out' not in home,
-              (status, loc, body[-120:]))
+        assert_signin_refused(label, status, body, home, (status, loc, body[-120:]))
         check(label + ' and counts against the throttle', passkeyless_attempts() == '1',
               passkeyless_attempts())
         clear_passkeyless_attempts()
@@ -1933,6 +1941,7 @@ try:
     pl_refused('a counter regression is refused', lambda c: auth_pl.assertion(c, sign_count=0))
     pl_refused('an assertion with no user handle is refused',
                mutate=lambda p: {k: v for k, v in p.items() if k != 'userHandle'})
+    # Literal handle format ("retrobb-user-<id>"): see WebAuthn::userHandle().
     pl_refused('an unknown user handle is refused',
                mutate=lambda p: dict(p, userHandle=b64u(b'retrobb-user-99999999')))
     pl_refused('a garbage user handle is refused',
@@ -1973,6 +1982,8 @@ try:
     check('a non-discoverable passkey is stored second-factor only',
           passkey_flags(PWLESS_OLD) == ['0'])
     logout(other)
+    # Literal on purpose: the handle format is a wire contract with every
+    # passkey already registered, so the test must not follow WebAuthn::userHandle().
     auth_old.user_handle = b64u(('retrobb-user-%s' % uid(PWLESS_OLD)).encode())
     pl_refused('a non-discoverable passkey cannot sign in',
                user_auth=auth_old,
@@ -2139,8 +2150,8 @@ try:
     rop = session()
     status, _, body = passkeyless_signin(rop, auth_rst)
     _, _, home = get(rop, '/')
-    check('a passkey removed by the MFA reset can no longer sign in',
-          status == 200 and 'Invalid login' in body and 'Log out' not in home, status)
+    assert_signin_refused('a passkey removed by the MFA reset can no longer sign in',
+                          status, body, home)
 
     # --- passkey sign-in failure handling and throttle (ticket #253) ---------
     set_policy('off')
@@ -2181,8 +2192,8 @@ try:
         status, _, body = post_noredirect(op, '/login/passkey',
                                           {'csrf': csrf(page), 'passkey': json.dumps(payload)})
         _, _, home = get(op, '/')
-        check('a stale challenge is refused with the generic failure',
-              status == 200 and 'Invalid login' in body and 'Log out' not in home, status)
+        assert_signin_refused('a stale challenge is refused with the generic failure',
+                              status, body, home)
         check('a stale challenge counts against the throttle',
               passkeyless_attempts() == '1', passkeyless_attempts())
     else:
@@ -2212,8 +2223,8 @@ try:
     op = session()
     status, loc, body = passkeyless_signin(op, auth_pl)
     _, _, home = get(op, '/')
-    check('a valid passkey is refused while the IP is throttled',
-          status == 200 and 'Invalid login' in body and 'Log out' not in home, (status, loc))
+    assert_signin_refused('a valid passkey is refused while the IP is throttled',
+                          status, body, home, (status, loc))
     check('a blocked passkey attempt reads like a password failure (same message)',
           'Too many' not in body and 'locked' not in body.lower())
     check('a blocked passkey attempt does not extend the count', passkeyless_attempts() == '10',
