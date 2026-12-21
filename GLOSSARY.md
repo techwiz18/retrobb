@@ -39,6 +39,12 @@ A credential held by a device's platform authenticator, proven without typing
 a code.
 _Avoid_: WebAuthn key, security key
 
+**Passkey sign-in**:
+Signing in from the login page with a passkey alone, no username, password or
+second-factor prompt. Only a passkey that can be found from the device (a
+discoverable one) can do it; an older passkey stays a second factor only.
+_Avoid_: Passwordless login, passkey login
+
 **Recovery code**:
 A single-use code that proves the second factor when no credential is
 available.

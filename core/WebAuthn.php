@@ -4,7 +4,8 @@ declare(strict_types=1);
 namespace RetroBB\Core;
 
 /**
- * WebAuthn second factor (spec #49, ticket #57).
+ * WebAuthn passkeys: second factor (spec #49, ticket #57) and passkey sign-in
+ * (spec #250, ADR 0009).
  *
  * The relying party is the host of the board URL and the origin is its full
  * scheme://host[:port]; both come from the configured `board_url`, never from
@@ -17,8 +18,9 @@ namespace RetroBB\Core;
  * authenticator data's RP ID hash, user-present and user-verified flags and
  * signature counter, then the signature against the stored public key. Only
  * ES256 (-7) and RS256 (-257) are accepted; attestation statements are not
- * evaluated (any attestation is accepted), which is enough for a second
- * factor. Stored public keys are base64url DER SubjectPublicKeyInfo.
+ * evaluated (any attestation is accepted): the board trusts the credential the
+ * member registered, not the authenticator's make, so this holds for second
+ * factor and passkey sign-in alike. Stored public keys are base64url DER SubjectPublicKeyInfo.
  *
  * The CBOR and COSE parsing lives in core/Cbor.php; TOTP does not depend on
  * either.
