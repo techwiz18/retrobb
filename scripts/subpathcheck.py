@@ -158,6 +158,20 @@ try:
         code, _, page = get(sub, want)
         check('subpath: canonical tag carries one prefix',
               code == 200 and ('href="%s"' % want) in page, want)
+
+        # 404 page (#200): its own title, and the path as the visitor typed it.
+        for typed in ('/topic/nope.t99999', '/members/nobody.u9999', '/nonexistent-page', '/deep/nonexistent/page'):
+            code, _, page = get(sub, PREFIX + typed)
+            title = page.split('<title>', 1)[-1].split('</title>', 1)[0]
+            check('subpath: 404 %s has its own title' % typed,
+                  code == 404 and title.startswith('404 — Not found'), '%s %r' % (code, title))
+            check('subpath: 404 %s echoes the typed path' % typed,
+                  ('<code>%s</code>' % (PREFIX + typed)) in page, typed)
+
+    # The same page on a board at the domain root carries no prefix.
+    code, _, page = get(BASE, '/nonexistent-page')
+    check('root board: 404 title and typed path',
+          code == 404 and '<title>404 — Not found' in page and '<code>/nonexistent-page</code>' in page, code)
 finally:
     subprocess.run(['docker', 'rm', '-f', sub_name], capture_output=True)
 
