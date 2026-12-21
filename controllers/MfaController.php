@@ -185,10 +185,7 @@ class MfaController
     public function passkeySignInOptions(): void
     {
         if (Auth::check() || !WebAuthn::available()) {
-            http_response_code(404);
-            header('Content-Type: application/json; charset=utf-8');
-            echo '{}';
-            return;
+            Guard::notFound('/login/passkey');
         }
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
