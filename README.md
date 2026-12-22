@@ -116,9 +116,10 @@ the demo seeder, `bin/seed.php`, so run `php bin/migrate.php` there).
 2. **Make your boards.** AdminCP → **Structure**: add categories and forums,
    then order them with the ↑ ↓ buttons.
    - **Staff-only posting** (an announcements forum everyone can read): in
-     Structure, edit the forum, choose **Permissions**, set Member “Start
-     topics” to Block, leave Mod and Admin on Inherit or Allow, then save. If theirs
-     reads “Inherit (block)” because a parent forum blocks them, choose Allow.
+     Structure, edit the forum, choose **Permissions**, then press
+     **Staff-only posting**. It sets Member “Start topics” to Block and, where a
+     parent forum blocks Mod or Admin, sets theirs to Allow. Nothing else
+     changes, so a Block already set on this forum for Mod or Admin stays.
      Members can still read and reply.
    - That is different from a staff-only (hidden) forum, which guests and
      members cannot see at all: for that, set View to Block for Guest and Member.

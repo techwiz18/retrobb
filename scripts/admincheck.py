@@ -498,6 +498,7 @@ EXPECTED = {
         ('get', r'/admin/forum/(\d+)/edit'): 'editForumForm',
         ('get', r'/admin/forum/(\d+)/permissions'): 'permissionsForm',
         ('post', r'/admin/forum/(\d+)/permissions'): 'savePermissions',
+        ('post', r'/admin/forum/(\d+)/permissions/staff-only'): 'staffOnlyPosting',
         ('post', r'/admin/forum/(\d+)/rename'): 'renameForum',
         ('post', r'/admin/forum/(\d+)/delete'): 'deleteForum',
     },

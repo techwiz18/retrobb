@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 74 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 76 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **141 routes:** 65 GET, 76 POST.
-- **Tiers:** public 26, public/guest 2, member 39, staff 28, admin 23, super 23.
-- **CSRF:** 76/76 POST routes; 74 session tokens, 2 anonymous.
+- **144 routes:** 66 GET, 78 POST.
+- **Tiers:** public 28, public/guest 2, member 39, staff 28, admin 24, super 23.
+- **CSRF:** 78/78 POST routes; 76 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -197,6 +197,7 @@ page (or flashes and returns) and the action never runs.
 | 141 | POST | `/admin/erasures/(\d+)/run` | Admin\UsersAdminController::runErasure | admin | session | yes |
 | 142 | GET | `/login/passkey` | MfaController::passkeySignInOptions | public | — | — |
 | 143 | POST | `/login/passkey` | MfaController::passkeySignIn | public | session | yes |
+| 144 | POST | `/admin/forum/(\d+)/permissions/staff-only` | Admin\StructureAdminController::staffOnlyPosting | admin | session | yes |
 
 ## Notes
 

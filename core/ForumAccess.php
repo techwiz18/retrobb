@@ -282,6 +282,30 @@ final class ForumAccess
     }
 
     /**
+     * "Staff-only posting" (issue #260): Member start = Block. Mod and Admin
+     * get an explicit Allow only where they inherit a block from a parent
+     * forum; every other cell keeps its stored setting. Returns what save() does.
+     */
+    public static function saveStaffOnlyPosting(int $forumId): array
+    {
+        $cells = self::overrides($forumId);
+        $effective = self::matrix($forumId);
+        $cells['member'][self::START] = false;
+        foreach (['mod', 'admin'] as $group) {
+            if (($cells[$group][self::START] ?? null) === null && !$effective[$group][self::START]) {
+                $cells[$group][self::START] = true;
+            }
+        }
+        $post = [];
+        foreach ($cells as $group => $actions) {
+            foreach ($actions as $action => $value) {
+                $post['perm_' . $group . '_' . $action] = $value === null ? '' : ($value ? '1' : '0');
+            }
+        }
+        return self::save($forumId, $post);
+    }
+
+    /**
      * One query for the whole board. A board that has not run the migration
      * has no overrides, so the defaults above stand.
      */
