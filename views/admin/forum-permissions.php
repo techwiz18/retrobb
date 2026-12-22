@@ -3,6 +3,11 @@
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'structure']); ?>
 <p class="muted">One row per group. “Inherit” follows the parent forum (or the built-in group setting at top level).</p>
 <p><b>Staff-only posting</b> (for announcements): set Member “Start topics” to Block and leave Mod and Admin on Inherit or Allow. If theirs reads “Inherit (block)” because a parent forum blocks them, choose Allow. Members can still read and reply.</p>
+<form method="post" action="<?= e(url('/admin/forum/' . (int) $forum['id'] . '/permissions/staff-only')) ?>">
+<?= \RetroBB\Core\Csrf::field() ?>
+<button class="btn" type="submit">Staff-only posting</button>
+<span class="muted">Sets and saves this for you; unsaved changes in the table below are not kept.</span>
+</form>
 <p>This is different from a staff-only (hidden) forum, which guests and members cannot see at all: for that, set View to Block for Guest and Member.</p>
 <form method="post" action="<?= e(url('/admin/forum/' . (int) $forum['id'] . '/permissions')) ?>" class="form">
 <?= \RetroBB\Core\Csrf::field() ?>

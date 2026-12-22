@@ -167,7 +167,22 @@ class StructureAdminController
         if (!\RetroBB\Models\Board::forum($id)) {
             Guard::flashThenReturn('/admin/structure', 'Forum not found.');
         }
-        $kept = ForumAccess::save($id, $_POST);
+        $this->permissionsSaved($id, ForumAccess::save($id, $_POST), 'Forum permissions saved.');
+    }
+
+    public function staffOnlyPosting(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/forum/' . $id . '/permissions');
+        if (!\RetroBB\Models\Board::forum($id)) {
+            Guard::flashThenReturn('/admin/structure', 'Forum not found.');
+        }
+        $this->permissionsSaved($id, ForumAccess::saveStaffOnlyPosting($id), 'Staff-only posting set.');
+    }
+
+    /** Log what the forum now stores and return to its permissions page. */
+    private function permissionsSaved(int $id, array $kept, string $flash): void
+    {
         \RetroBB\Core\Modlog::log(
             (int) Auth::user()['id'],
             'permissions',
@@ -175,7 +190,7 @@ class StructureAdminController
             $id,
             $kept ? implode(', ', $kept) : 'all groups inherit'
         );
-        $_SESSION['flash_ok'] = 'Forum permissions saved.';
+        $_SESSION['flash_ok'] = $flash;
         redirect('/admin/forum/' . $id . '/permissions');
     }
 

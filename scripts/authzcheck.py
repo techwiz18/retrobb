@@ -316,73 +316,115 @@ def submit(op, path, fields):
         return e.code, e.url, e.read().decode()
 
 
-def blocked_start_checks():
-    """Member "Start topics" = Block: what each group sees and may do."""
+def blocked_start_checks(label, slug, apply_block):
+    """Member "Start topics" = Block: what each group sees and may do.
+    `apply_block(admin, fid)` is how the admin sets it: the matrix form
+    (issue #258) or the Staff-only posting preset (issue #260). `slug` keys
+    this run's forum ('zz13 <slug>') and users."""
     closed = 'New topics are closed in this forum.'
-    fid = mkforum('zz13 staff only')
-    forum_page = '/forum/zz13-staff-only.f%d' % fid
+    fid = mkforum('zz13 %s' % slug)
+    forum_page = '/forum/zz13-%s.f%d' % (slug, fid)
     new_path = '/new-topic/%d' % fid
     button = 'new-topic/%d"' % fid
     ops = {}
     for who in ('member', 'mod', 'admin'):
-        mkuser('zz13_start_%s' % who, who)
-        ops[who] = web_login('zz13_start_%s' % who)
+        mkuser('zz13_%s_%s' % (slug, who), who)
+        ops[who] = web_login('zz13_%s_%s' % (slug, who))
     ops['guest'] = web_login()
 
     def topics(who):
         return int_sql("SELECT COUNT(*) FROM topics WHERE forum_id=%d "
-                       "AND title='zz13 start %s'" % (fid, who))
+                       "AND title='zz13 %s %s'" % (fid, slug, who))
 
     def post_topic(who):
         # A real token, so only the permission can be what refuses it.
         token = web.csrf(web.get(ops[who], '/login' if who == 'guest' else '/')[2])
-        return submit(ops[who], new_path, {'csrf': token, 'title': 'zz13 start %s' % who,
+        return submit(ops[who], new_path, {'csrf': token, 'title': 'zz13 %s %s' % (slug, who),
                                            'body': 'zz13 staff only body'})
 
     st, _url, html = web.get(ops['member'], forum_page)
-    check('blocked start: member has the button before the override',
+    check(label + ': member has the button before the override',
           st == 200 and button in html, st)
 
-    set_overrides(ops['admin'], fid, {'perm_member_start': '0'})
+    apply_block(ops['admin'], fid)
     rows = sql("SELECT group_name, IFNULL(can_view,'-'), IFNULL(can_reply,'-'), "
                "IFNULL(can_start,'-') FROM forum_permissions WHERE forum_id=%d" % fid)
-    check('blocked start: the only override is Member start = Block',
+    check(label + ': the only override is Member start = Block',
           rows == 'member\t-\t-\t0', repr(rows))
 
     st, _url, html = web.get(ops['member'], forum_page)
-    check('blocked start: member reads the forum, no New Topic button',
+    check(label + ': member reads the forum, no New Topic button',
           st == 200 and button not in html and '+ New Topic' not in html, st)
     st, _url, html = web.get(ops['member'], new_path)
-    check('blocked start: member GET is 403 with the reason',
+    check(label + ': member GET is 403 with the reason',
           st == 403 and closed in html, st)
     st, _url, html = post_topic('member')
-    check('blocked start: member POST is 403 with the reason',
+    check(label + ': member POST is 403 with the reason',
           st == 403 and closed in html, st)
-    check('blocked start: member POST stored no topic', topics('member') == 0,
+    check(label + ': member POST stored no topic', topics('member') == 0,
           topics('member'))
 
     # Guests: current behaviour is a log-in prompt and a redirect to sign in.
     st, _url, html = web.get(ops['guest'], forum_page)
-    check('blocked start: guest gets the log-in prompt, no New Topic button',
+    check(label + ': guest gets the log-in prompt, no New Topic button',
           st == 200 and 'Log in to post' in html and '+ New Topic' not in html
           and button not in html, st)
     _st, url, _html = post_topic('guest')
-    check('blocked start: guest POST sent to log in', '/login?next=' in url, url)
-    check('blocked start: guest POST stored no topic', topics('guest') == 0,
+    check(label + ': guest POST sent to log in', '/login?next=' in url, url)
+    check(label + ': guest POST stored no topic', topics('guest') == 0,
           topics('guest'))
 
     for who in ('mod', 'admin'):
         st, _url, html = web.get(ops[who], forum_page)
-        check('blocked start: %s has the New Topic button' % who,
+        check(label + ': %s has the New Topic button' % who,
               st == 200 and '+ New Topic' in html and button in html, st)
         st, _url, html = web.get(ops[who], new_path)
-        check('blocked start: %s GET shows the form' % who,
+        check(label + ': %s GET shows the form' % who,
               st == 200 and 'name="title"' in html, st)
         st, url, _html = post_topic(who)
-        check('blocked start: %s POST opens the new topic' % who,
+        check(label + ': %s POST opens the new topic' % who,
               st == 200 and '/topic/' in url, '%s %s' % (st, url))
-        check('blocked start: %s POST stored the topic' % who, topics(who) == 1,
+        check(label + ': %s POST stored the topic' % who, topics(who) == 1,
               topics(who))
+
+
+def apply_preset(admin, fid):
+    """Press the permissions page's Staff-only posting button."""
+    path = '/admin/forum/%d/permissions' % fid
+    token = web.csrf(web.get(admin, path)[2])
+    submit(admin, path + '/staff-only', {'csrf': token})
+
+
+def cells(fid):
+    """A forum's stored overrides: group:view,reply,start ('-' = inherit)."""
+    return sql("SELECT CONCAT(group_name, ':', IFNULL(can_view,'-'), ',', "
+               "IFNULL(can_reply,'-'), ',', IFNULL(can_start,'-')) "
+               "FROM forum_permissions WHERE forum_id=%d ORDER BY group_name" % fid).split()
+
+
+def preset_cell_checks():
+    """What the preset writes beyond Member start = Block (issue #260)."""
+    mkuser('zz13_preset_admin', 'admin')
+    admin = web_login('zz13_preset_admin')
+
+    fid = mkforum('zz13 preset cells')
+    set_overrides(admin, fid, {'perm_guest_view': '0', 'perm_member_view': '1',
+                               'perm_member_reply': '0', 'perm_member_start': '1',
+                               'perm_mod_reply': '1'})
+    apply_preset(admin, fid)
+    check('preset: View, Reply and other groups are untouched',
+          cells(fid) == ['guest:0,-,-', 'member:1,0,0', 'mod:-,1,-'], cells(fid))
+
+    parent = mkforum('zz13 preset parent')
+    child = mkforum('zz13 preset child')
+    sql("UPDATE forums SET parent_id=%d WHERE id=%d" % (parent, child))
+    set_overrides(admin, parent, {'perm_mod_start': '0', 'perm_admin_start': '0'})
+    set_overrides(admin, child, {'perm_admin_view': '1'})
+    apply_preset(admin, child)
+    check('preset: a parent block on staff becomes explicit Allow',
+          cells(child) == ['admin:1,-,1', 'member:-,-,0', 'mod:-,-,1'], cells(child))
+    check('preset: the parent is not changed',
+          cells(parent) == ['admin:-,-,0', 'mod:-,-,0'], cells(parent))
 
 
 # ---- setup --------------------------------------------------------------
@@ -890,6 +932,22 @@ try:
           lambda who: '/admin/forum/%d/permissions' % forum_ids[who],
           lambda who: {'perm_guest_view': '0'}, truth=perm_truth)
 
+    def preset_truth(who, _got):
+        check('staff-only preset: %s stored only Member start = Block' % who,
+              cells(forum_ids[who]) == ['member:-,-,0'], cells(forum_ids[who]))
+        st, _loc, _ = send(who, '/admin/forum/%d/permissions' % forum_ids[who], {})
+        check('staff-only preset: %s restored the defaults' % who, st in (302, 303), st)
+
+    def preset_path(who):
+        return '/admin/forum/%d/permissions/staff-only' % forum_ids[who]
+
+    for bad in (None, 'stale'):
+        st, _loc, _ = send('admin', preset_path('admin'), {}, csrf=bad)
+        check('staff-only preset: %s CSRF token writes nothing' % (bad or 'missing'),
+              cells(forum_ids['admin']) == [], '%s %s' % (st, cells(forum_ids['admin'])))
+
+    drive('staff-only preset', 'admin', preset_path, lambda who: {}, truth=preset_truth)
+
     drive('forum delete', 'admin', lambda who: '/admin/forum/%d/delete' % forum_ids[who],
           lambda who: {},
           truth=lambda who, _got: check(
@@ -1104,7 +1162,10 @@ try:
               '%s %s %r' % (st, loc, cookie(who, 'retrobb_theme')))
 
     # ---- Member "Start topics" = Block (issue #258) ----------------------
-    blocked_start_checks()
+    blocked_start_checks('blocked start', 'staffonly',
+                         lambda admin, fid: set_overrides(admin, fid, {'perm_member_start': '0'}))
+    blocked_start_checks('preset', 'preset', apply_preset)
+    preset_cell_checks()
 
     # ---- router coverage: a new POST route needs a probe -----------------
     router = open(os.path.join(ROOT, 'public', 'index.php'), encoding='utf-8').read()

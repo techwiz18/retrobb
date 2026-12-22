@@ -213,6 +213,7 @@ $r->post('#^/admin/forum/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\St
 $r->get('#^/admin/forum/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editForumForm']);
 $r->get('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'permissionsForm']);
 $r->post('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'savePermissions']);
+$r->post('#^/admin/forum/(\d+)/permissions/staff-only$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'staffOnlyPosting']);
 $r->post('#^/admin/forum/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameForum']);
 $r->post('#^/admin/forum/(\d+)/delete$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'deleteForum']);
 $r->post('#^/admin/unban/(\d+)$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'unban']);
