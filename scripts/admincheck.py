@@ -1,4 +1,4 @@
-import os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
+import html, os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
 from _webtest import BASE as base, session, login, csrf, get, sql as db_sql
@@ -283,6 +283,13 @@ check('forum edit links to its permission matrix',
 matrix = op.open(base + '/admin/forum/%d/permissions' % forum_id).read().decode()
 check('matrix page renders every built-in group',
       all(('name="perm_%s_view"' % g) in matrix for g in ('guest', 'member', 'mod', 'admin')))
+# Issue #259: the page itself says how to set up staff-only posting.
+prose = ' '.join(html.unescape(re.sub(r'<[^>]+>', '', matrix)).split())
+check('matrix page explains how to make posting staff-only',
+      'set Member “Start topics” to Block' in prose
+      and 'leave Mod and Admin on Inherit or Allow' in prose)
+check('matrix page sets that apart from hiding the forum',
+      'different from a staff-only (hidden) forum' in prose)
 submit('/admin/forum/%d/permissions' % forum_id,
        '/admin/forum/%d/permissions' % forum_id, {'perm_guest_view': '0'})
 check('matrix save stores the override',
