@@ -289,7 +289,7 @@ check('matrix page explains how to make posting staff-only',
       'set Member “Start topics” to Block' in prose
       and 'leave Mod and Admin on Inherit or Allow' in prose)
 check('matrix page sets that apart from hiding the forum',
-      'different from a staff-only (hidden) forum' in prose)
+      'different from a hidden forum' in prose)
 submit('/admin/forum/%d/permissions' % forum_id,
        '/admin/forum/%d/permissions' % forum_id, {'perm_guest_view': '0'})
 check('matrix save stores the override',

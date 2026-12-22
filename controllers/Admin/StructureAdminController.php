@@ -177,11 +177,26 @@ class StructureAdminController
         if (!\RetroBB\Models\Board::forum($id)) {
             Guard::flashThenReturn('/admin/structure', 'Forum not found.');
         }
-        $this->permissionsSaved($id, ForumAccess::saveStaffOnlyPosting($id), 'Staff-only posting set.');
+        $kept = ForumAccess::saveStaffOnlyPosting($id);
+        $effective = ForumAccess::matrix($id);
+        $blocked = [];
+        foreach (['mod' => 'Mod', 'admin' => 'Admin'] as $group => $name) {
+            if (!$effective[$group][ForumAccess::START]) {
+                $blocked[] = $name;
+            }
+        }
+        if (!$blocked) {
+            $this->permissionsSaved($id, $kept, 'Staff-only posting set.');
+            return;
+        }
+        $who = implode(' and ', $blocked);
+        $this->permissionsSaved($id, $kept, 'Member is now blocked, but ' . $who
+            . ' still cannot start topics here, because this forum already blocks them.'
+            . ' Set “Start topics” to Allow for ' . $who . ' and press Save permissions.', false);
     }
 
     /** Log what the forum now stores and return to its permissions page. */
-    private function permissionsSaved(int $id, array $kept, string $flash): void
+    private function permissionsSaved(int $id, array $kept, string $flash, bool $ok = true): void
     {
         \RetroBB\Core\Modlog::log(
             (int) Auth::user()['id'],
@@ -190,7 +205,7 @@ class StructureAdminController
             $id,
             $kept ? implode(', ', $kept) : 'all groups inherit'
         );
-        $_SESSION['flash_ok'] = $flash;
+        $_SESSION[$ok ? 'flash_ok' : 'flash_error'] = $flash;
         redirect('/admin/forum/' . $id . '/permissions');
     }
 

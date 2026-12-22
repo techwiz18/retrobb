@@ -87,6 +87,11 @@ One group's allow, block or inherit setting for one action on one forum; an
 unset setting inherits up the forum tree.
 _Avoid_: ACL, forum rule
 
+**Staff-only posting**:
+Blocking Members from starting topics in a forum while Mods and Admins still
+can, as for announcements. It does not hide the forum or close replies.
+_Avoid_: Staff forum, staff-only forum, read-only forum
+
 **Forum visibility**:
 Whether the viewer may view a forum. A forum the viewer may not view is hidden
 from every listing and every URL.

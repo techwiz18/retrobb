@@ -254,13 +254,29 @@ final class ForumAccess
      */
     public static function save(int $forumId, array $post): array
     {
+        $cells = [];
+        foreach (self::GROUPS as $group) {
+            foreach (self::ACTIONS as $action) {
+                $raw = (string) ($post['perm_' . $group . '_' . $action] ?? '');
+                $cells[$group][$action] = $raw === '1' ? true : ($raw === '0' ? false : null);
+            }
+        }
+        return self::saveCells($forumId, $cells);
+    }
+
+    /**
+     * Store a forum's overrides, shaped as overrides() returns them: a cell
+     * that is null or absent inherits. Returns what save() does.
+     */
+    private static function saveCells(int $forumId, array $cells): array
+    {
         $pdo = Db::pdo();
         $kept = [];
         foreach (self::GROUPS as $group) {
             $cols = [];
             foreach (self::ACTIONS as $action) {
-                $raw = (string) ($post['perm_' . $group . '_' . $action] ?? '');
-                $cols[$action] = $raw === '1' ? 1 : ($raw === '0' ? 0 : null);
+                $value = $cells[$group][$action] ?? null;
+                $cols[$action] = $value === null ? null : (int) $value;
                 if ($cols[$action] !== null) {
                     $kept[] = $group . '.' . $action . '=' . $cols[$action];
                 }
@@ -296,13 +312,7 @@ final class ForumAccess
                 $cells[$group][self::START] = true;
             }
         }
-        $post = [];
-        foreach ($cells as $group => $actions) {
-            foreach ($actions as $action => $value) {
-                $post['perm_' . $group . '_' . $action] = $value === null ? '' : ($value ? '1' : '0');
-            }
-        }
-        return self::save($forumId, $post);
+        return self::saveCells($forumId, $cells);
     }
 
     /**

@@ -41,6 +41,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html import unescape
 from _harness import check, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -299,12 +300,18 @@ def web_login(user=None):
     return op
 
 
+def post_permissions(admin, fid, fields, action=''):
+    """Take the token from a forum's permissions page and post one of its
+    forms; returns what submit() does."""
+    path = '/admin/forum/%d/permissions' % fid
+    token = web.csrf(web.get(admin, path)[2])
+    return submit(admin, path + action, dict(fields, csrf=token))
+
+
 def set_overrides(admin, fid, fields):
     """Save a forum's permission matrix through the AdminCP form. `fields` is
     perm_<group>_<action>: '0'; every cell left out is Inherit."""
-    path = '/admin/forum/%d/permissions' % fid
-    token = web.csrf(web.get(admin, path)[2])
-    web.post(admin, path, dict(fields, csrf=token))
+    post_permissions(admin, fid, fields)
 
 
 def submit(op, path, fields):
@@ -389,10 +396,12 @@ def blocked_start_checks(label, slug, apply_block):
 
 
 def apply_preset(admin, fid):
-    """Press the permissions page's Staff-only posting button."""
-    path = '/admin/forum/%d/permissions' % fid
-    token = web.csrf(web.get(admin, path)[2])
-    submit(admin, path + '/staff-only', {'csrf': token})
+    """Press the permissions page's Staff-only posting button. Returns the
+    (success, error) messages the landing page shows, '' for none."""
+    html = post_permissions(admin, fid, {}, '/staff-only')[2]
+    found = [re.search(r'<div class="flash-%s">(.*?)</div>' % kind, html, re.S)
+             for kind in ('ok', 'error')]
+    return tuple(unescape(m.group(1)) if m else '' for m in found)
 
 
 def cells(fid):
@@ -411,7 +420,9 @@ def preset_cell_checks():
     set_overrides(admin, fid, {'perm_guest_view': '0', 'perm_member_view': '1',
                                'perm_member_reply': '0', 'perm_member_start': '1',
                                'perm_mod_reply': '1'})
-    apply_preset(admin, fid)
+    said = apply_preset(admin, fid)
+    check('preset: with staff free to post it reports plain success',
+          said == ('Staff-only posting set.', ''), said)
     check('preset: View, Reply and other groups are untouched',
           cells(fid) == ['guest:0,-,-', 'member:1,0,0', 'mod:-,1,-'], cells(fid))
 
@@ -425,6 +436,19 @@ def preset_cell_checks():
           cells(child) == ['admin:1,-,1', 'member:-,-,0', 'mod:-,-,1'], cells(child))
     check('preset: the parent is not changed',
           cells(parent) == ['admin:-,-,0', 'mod:-,-,0'], cells(parent))
+
+    # A Block this forum already has on staff stays, so the preset says so.
+    for slug, groups, named in (('mod', ['mod'], 'Mod'),
+                                ('both', ['mod', 'admin'], 'Mod and Admin')):
+        fid = mkforum('zz13 preset own %s' % slug)
+        set_overrides(admin, fid, {'perm_%s_start' % g: '0' for g in groups})
+        ok, warned = apply_preset(admin, fid)
+        check('preset: own block on %s is reported, not plain success' % named,
+              ok == '' and '%s still cannot start topics' % named in warned
+              and 'to Allow' in warned, (ok, warned))
+        check('preset: own block on %s is left as it was' % named,
+              cells(fid) == sorted(['member:-,-,0'] + ['%s:-,-,0' % g for g in groups]),
+              cells(fid))
 
 
 # ---- setup --------------------------------------------------------------
