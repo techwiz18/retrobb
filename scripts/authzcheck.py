@@ -15,7 +15,9 @@ The tier rules (core/Guard.php and the controller guards):
     super   Auth::isSuper()
 
 A row is refused before it touches data: 403 for a tier page, or a 302 to
-/login?next= for a member page. The suite creates its own users, topics,
+/login?next= for a member page. A closing section (issue #258) pins the Forum permission override
+Member "Start topics" = Block per group: the button, the form and its submit.
+The suite creates its own users, topics,
 reports, bans and drafts, so it is order-independent; cleanup removes every
 row it made in a finally block. Destructive super-only actions (migrate,
 repair, reset-all, feature save) are driven with a stale token: the tier gate
@@ -46,6 +48,8 @@ base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 PW = 'password123'
+os.environ.setdefault('RETROBB_TEST_BASE', base)  # _webtest reads it on import
+import _webtest as web
 
 TIERS = ['guest', 'member', 'mod', 'admin', 'super']
 RANK = {'guest': 0, 'member': 1, 'mod': 2, 'admin': 3, 'super': 4}
@@ -211,6 +215,8 @@ def cleanup():
     sql("DELETE FROM modlog WHERE actor_id IN (%s)" % inu)
     sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.title LIKE 'zz13 %'")
     sql("DELETE FROM topics WHERE title LIKE 'zz13 %'")
+    sql("DELETE FROM forum_permissions WHERE forum_id IN "
+        "(SELECT id FROM forums WHERE name LIKE 'zz13 %')")
     sql("DELETE FROM forums WHERE name LIKE 'zz13 %'")
     sql("DELETE FROM categories WHERE title LIKE 'zz13 %'")
     sql("DELETE FROM users WHERE username LIKE 'zz13%'")
@@ -267,6 +273,116 @@ def make_report(who, post_id_, reason):
     return int_sql("SELECT id FROM reports WHERE post_id=%d AND reporter_id=%d "
                    "AND status='open' ORDER BY id DESC LIMIT 1"
                    % (post_id_, SESS[who]['id']))
+
+
+# ---- forum permission fixtures (issue #258) -----------------------------
+
+def mkforum(name):
+    """A forum in its own category, with no overrides. `name` starts 'zz13 '."""
+    sql("INSERT INTO categories (title, sort) VALUES ('%s', 99)" % name)
+    cat = int_sql("SELECT id FROM categories WHERE title='%s'" % name)
+    sql("INSERT INTO forums (category_id, name, slug, description, sort) "
+        "VALUES (%d, '%s', '%s', '', 99)" % (cat, name, name.replace(' ', '-')))
+    fid = int_sql("SELECT id FROM forums WHERE name='%s'" % name)
+    if not fid:
+        die('could not create forum ' + name)
+    return fid
+
+
+def web_login(user=None):
+    """A follow-redirects browser from _webtest, signed in unless a guest."""
+    op = web.session()
+    if user is not None:
+        web.login(op, user, PW)
+        if 'Log out' not in web.get(op, '/')[2]:
+            die('could not sign in ' + user)
+    return op
+
+
+def set_overrides(admin, fid, fields):
+    """Save a forum's permission matrix through the AdminCP form. `fields` is
+    perm_<group>_<action>: '0'; every cell left out is Inherit."""
+    path = '/admin/forum/%d/permissions' % fid
+    token = web.csrf(web.get(admin, path)[2])
+    web.post(admin, path, dict(fields, csrf=token))
+
+
+def submit(op, path, fields):
+    """Like web.post, but a refusal comes back as (status, url, html)."""
+    try:
+        url, html = web.post(op, path, fields)
+        return 200, url, html
+    except urllib.error.HTTPError as e:
+        return e.code, e.url, e.read().decode()
+
+
+def blocked_start_checks():
+    """Member "Start topics" = Block: what each group sees and may do."""
+    closed = 'New topics are closed in this forum.'
+    fid = mkforum('zz13 staff only')
+    forum_page = '/forum/zz13-staff-only.f%d' % fid
+    new_path = '/new-topic/%d' % fid
+    button = 'new-topic/%d"' % fid
+    ops = {}
+    for who in ('member', 'mod', 'admin'):
+        mkuser('zz13_start_%s' % who, who)
+        ops[who] = web_login('zz13_start_%s' % who)
+    ops['guest'] = web_login()
+
+    def topics(who):
+        return int_sql("SELECT COUNT(*) FROM topics WHERE forum_id=%d "
+                       "AND title='zz13 start %s'" % (fid, who))
+
+    def post_topic(who):
+        # A real token, so only the permission can be what refuses it.
+        token = web.csrf(web.get(ops[who], '/login' if who == 'guest' else '/')[2])
+        return submit(ops[who], new_path, {'csrf': token, 'title': 'zz13 start %s' % who,
+                                           'body': 'zz13 staff only body'})
+
+    st, _url, html = web.get(ops['member'], forum_page)
+    check('blocked start: member has the button before the override',
+          st == 200 and button in html, st)
+
+    set_overrides(ops['admin'], fid, {'perm_member_start': '0'})
+    rows = sql("SELECT group_name, IFNULL(can_view,'-'), IFNULL(can_reply,'-'), "
+               "IFNULL(can_start,'-') FROM forum_permissions WHERE forum_id=%d" % fid)
+    check('blocked start: the only override is Member start = Block',
+          rows == 'member\t-\t-\t0', repr(rows))
+
+    st, _url, html = web.get(ops['member'], forum_page)
+    check('blocked start: member reads the forum, no New Topic button',
+          st == 200 and button not in html and '+ New Topic' not in html, st)
+    st, _url, html = web.get(ops['member'], new_path)
+    check('blocked start: member GET is 403 with the reason',
+          st == 403 and closed in html, st)
+    st, _url, html = post_topic('member')
+    check('blocked start: member POST is 403 with the reason',
+          st == 403 and closed in html, st)
+    check('blocked start: member POST stored no topic', topics('member') == 0,
+          topics('member'))
+
+    # Guests: current behaviour is a log-in prompt and a redirect to sign in.
+    st, _url, html = web.get(ops['guest'], forum_page)
+    check('blocked start: guest gets the log-in prompt, no New Topic button',
+          st == 200 and 'Log in to post' in html and '+ New Topic' not in html
+          and button not in html, st)
+    _st, url, _html = post_topic('guest')
+    check('blocked start: guest POST sent to log in', '/login?next=' in url, url)
+    check('blocked start: guest POST stored no topic', topics('guest') == 0,
+          topics('guest'))
+
+    for who in ('mod', 'admin'):
+        st, _url, html = web.get(ops[who], forum_page)
+        check('blocked start: %s has the New Topic button' % who,
+              st == 200 and '+ New Topic' in html and button in html, st)
+        st, _url, html = web.get(ops[who], new_path)
+        check('blocked start: %s GET shows the form' % who,
+              st == 200 and 'name="title"' in html, st)
+        st, url, _html = post_topic(who)
+        check('blocked start: %s POST opens the new topic' % who,
+              st == 200 and '/topic/' in url, '%s %s' % (st, url))
+        check('blocked start: %s POST stored the topic' % who, topics(who) == 1,
+              topics(who))
 
 
 # ---- setup --------------------------------------------------------------
@@ -986,6 +1102,9 @@ try:
         check('theme switcher: %s with a token works' % who,
               st == 302 and 'picked=theme' in loc and cookie(who, 'retrobb_theme') == 'dark',
               '%s %s %r' % (st, loc, cookie(who, 'retrobb_theme')))
+
+    # ---- Member "Start topics" = Block (issue #258) ----------------------
+    blocked_start_checks()
 
     # ---- router coverage: a new POST route needs a probe -----------------
     router = open(os.path.join(ROOT, 'public', 'index.php'), encoding='utf-8').read()
