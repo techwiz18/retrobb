@@ -214,9 +214,9 @@ final class Migrator
         //   through a BLOB so UTF-8 content is reinterpreted, never re-encoded).
         //   The app has always spoken utf8mb4 on the wire, so stored bytes
         //   already are UTF-8 and survive the trip byte-identical.
+        $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens', 'erasure_cancels'];
         try {
             $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
-            $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens', 'erasure_cancels'];
             $nonMb4 = $pdo->query(
                 "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=" . $pdo->quote($dbName)
             )->fetchAll(\PDO::FETCH_ASSOC);
@@ -235,10 +235,8 @@ final class Migrator
                     foreach ($cols as $c) {
                         $cn = str_replace('`', '', (string) $c['COLUMN_NAME']);
                         $nullDef = ($c['IS_NULLABLE'] === 'YES') ? ' NULL' : ' NOT NULL';
-                        $def = '';
-                        if ($c['COLUMN_DEFAULT'] !== null) {
-                            $def = ' DEFAULT ' . $pdo->quote((string) $c['COLUMN_DEFAULT']);
-                        }
+                        $def = self::columnDefault($pdo, $c['COLUMN_DEFAULT']);
+                        $def = $def === null ? '' : ' DEFAULT ' . $pdo->quote($def);
                         $extra = trim((string) $c['EXTRA']) !== '' ? ' ' . $c['EXTRA'] : '';
                         $blobType = match ((string) $c['DATA_TYPE']) {
                             'char' => 'BINARY(' . (int) $c['CHARACTER_MAXIMUM_LENGTH'] . ')',
@@ -260,6 +258,7 @@ final class Migrator
         } catch (\Throwable $t) {
             echo 'Charset check skipped (' . $t->getMessage() . ")\n";
         }
+        self::repairTextDefaults($pdo, $ours);
 
         $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
             ->execute([self::LEVEL_KEY, self::shippedLevel()]);
@@ -285,5 +284,66 @@ final class Migrator
 
         // Last, so a fresh board's demo seed and owner keep the first ids.
         DeletedUser::ensure($pdo);
+    }
+
+    /**
+     * A string column's default as its plain value, null when it has none.
+     * MySQL's information_schema reports the bare value; MariaDB reports an
+     * SQL expression, so "no default" is the word NULL and a string comes
+     * quoted. Reading one as the other turns NULL into text.
+     */
+    private static function columnDefault(\PDO $pdo, ?string $reported): ?string
+    {
+        if ($reported === null) {
+            return null;
+        }
+        if (!str_contains((string) $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION), 'MariaDB')) {
+            return $reported;
+        }
+        if (preg_match("/^'(.*)'$/s", $reported, $m)) {
+            return str_replace("''", "'", $m[1]);
+        }
+        return strcasecmp($reported, 'NULL') === 0 ? null : $reported;
+    }
+
+    /**
+     * Undo what the charset healing did to MariaDB boards before it read
+     * defaults through columnDefault(): a nullable column defaulting to the
+     * text 'NULL', or a string default wrapped in literal quote marks. No
+     * shipped default looks like either. Rows holding exactly the damaged
+     * default are corrected with it. Only damaged columns are touched, so a
+     * re-run is a no-op.
+     *
+     * @param list<string> $tables
+     */
+    private static function repairTextDefaults(\PDO $pdo, array $tables): void
+    {
+        $cols = $pdo->query(
+            'SELECT TABLE_NAME AS t, COLUMN_NAME AS c, IS_NULLABLE AS n, COLUMN_DEFAULT AS d FROM information_schema.COLUMNS'
+            . " WHERE TABLE_SCHEMA=DATABASE() AND COLUMN_DEFAULT IS NOT NULL AND DATA_TYPE IN ('char','varchar','text','mediumtext')"
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($cols as $col) {
+            $bad = self::columnDefault($pdo, (string) $col['d']);
+            if ($bad === null || !in_array($col['t'], $tables, true)) {
+                continue;
+            }
+            if ($bad === 'NULL' && $col['n'] === 'YES') {
+                $good = null;
+            } elseif (preg_match("/^'(.*)'$/s", $bad, $m)) {
+                $good = $m[1];
+            } else {
+                continue;
+            }
+            $name = $col['t'] . '.' . $col['c'];
+            try {
+                $pdo->exec("ALTER TABLE `{$col['t']}` ALTER COLUMN `{$col['c']}` SET DEFAULT "
+                    . ($good === null ? 'NULL' : $pdo->quote($good)));
+                $pdo->prepare("UPDATE `{$col['t']}` SET `{$col['c']}`=? WHERE `{$col['c']}`=?")->execute([$good, $bad]);
+                echo "Repaired default of $name.\n";
+            } catch (\Throwable $t) {
+                echo "Could not repair the default of $name (" . $t->getMessage() . ")\n";
+                error_log("RetroBB: could not repair the default of $name: " . $t->getMessage());
+            }
+        }
     }
 }
