@@ -21,6 +21,7 @@ a { color:var(--link); }
 .linkbtn { background:none; border:0; color:var(--link); cursor:pointer; text-decoration:underline; font-size:12px; }
 /* Staff links are navigation, not status: a neutral outlined button on the masthead. */
 .topbar a.smallbtn { background:transparent; color:var(--header-text); border-color:currentColor; }
+.topbar .guestauth .smallbtn.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); font-weight:bold; }
 .topbar .linkbtn { color:var(--header-text); }
 .navrow { padding:6px 12px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12px; }
 .skinswitch { float:right; }
@@ -108,6 +109,16 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
 .recent-row:nth-child(even) { background:var(--row2); }
 .recent-row:last-child { border-bottom:0; }
 .recent-date { color:var(--muted); font-size:11px; white-space:nowrap; }
+/* AdminCP per-forum permissions: a grid on wide screens, one labelled block
+   per group on narrow ones (the column headings cannot follow the cells). */
+.perm-matrix { width:100%; border-collapse:collapse; border:1px solid var(--border); margin-bottom:16px; }
+.perm-matrix th, .perm-matrix td { padding:10px 12px; text-align:center; border-bottom:1px solid var(--border); }
+.perm-matrix th:first-child { text-align:left; }
+.perm-matrix tr { background:var(--row); }
+.perm-matrix tr:nth-child(even) { background:var(--row2); }
+@media (min-width:761px) {
+  .perm-label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+}
 .struct-cat { font-weight:bold; padding:10px 2px 4px; font-size:13px; }
 .postleft .group { display:inline-block; margin:4px 0; }
 .postmeta { display:block; color:var(--muted); font-size:11px; margin-top:4px; }
@@ -197,6 +208,12 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .profile-stats { gap:20px; margin-top:10px; }
   .recent-row { padding:10px 12px; }
   .admin-grid { grid-template-columns:1fr; }
+  .perm-matrix, .perm-matrix tbody, .perm-matrix tr, .perm-matrix th, .perm-matrix td { display:block; }
+  .perm-matrix .perm-head { display:none; }
+  .perm-matrix th, .perm-matrix td { border-bottom:0; padding:4px 12px; }
+  .perm-matrix tr { border-bottom:1px solid var(--border); padding:6px 0; }
+  .perm-cell { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .perm-cell select { min-height:44px; }
   .dash-grid { grid-template-columns:1fr; }
   /* Opt-in remember-me: the label is the touch target, thumb-sized even
      though the box itself stays a visually normal checkbox. */
@@ -206,6 +223,11 @@ a.smallbtn { display:inline-block; text-decoration:none; color:inherit; }
   .skinswitch .switchbtn { min-height:44px; min-width:44px; }
   .skinswitch .switchgroup { display:inline-flex; align-items:center; gap:2px; }
   .topbar { padding:10px 12px; } .logo a { font-size:16px; }
+  /* Guests: Log in / Register become thumb-sized buttons, full-width row
+     under the logo so they are the first thing found on a phone. */
+  .topbar .userbox:has(.guestauth) { flex:1 1 100%; }
+  .guestauth { display:flex; gap:8px; }
+  .guestauth .smallbtn { flex:1 1 0; display:flex; align-items:center; justify-content:center; min-height:44px; font-size:15px; }
   .page-wrap { margin:0; border:0; }
 }
 /* Small phones (~360-480px, mobile issue #1): let packed flex rows wrap

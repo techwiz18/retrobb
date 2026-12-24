@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace RetroBB\Core;
 
+require_once __DIR__ . '/DeletedUser.php';
+
 class Mentions
 {
     /** Extract @usernames from bbcode (3–30 chars, letters/numbers/space/_/-). */
@@ -88,8 +90,8 @@ class Mentions
             // Same collation check as User::findByLogin: skip LOWER() when the
             // column is already case-insensitive so the UNIQUE index is used.
             $st = Db::pdo()->prepare(\RetroBB\Models\User::lookupIsCaseInsensitive()
-                ? 'SELECT id, username FROM users WHERE username=? LIMIT 1'
-                : 'SELECT id, username FROM users WHERE LOWER(username)=LOWER(?) LIMIT 1');
+                ? 'SELECT id, username FROM users WHERE username=? AND ' . DeletedUser::excludeSql() . ' LIMIT 1'
+                : 'SELECT id, username FROM users WHERE LOWER(username)=LOWER(?) AND ' . DeletedUser::excludeSql() . ' LIMIT 1');
             while ($name !== '') {
                 $st->execute([$name]);
                 $row = $st->fetch();

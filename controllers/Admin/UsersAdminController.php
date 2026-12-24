@@ -5,9 +5,12 @@ namespace RetroBB\Controllers\Admin;
 
 use RetroBB\Controllers\MfaController;
 use RetroBB\Core\Auth;
+use RetroBB\Core\Erasure;
+use RetroBB\Core\ErasureResult;
 use RetroBB\Core\Guard;
 use RetroBB\Core\View;
 use RetroBB\Models\Mfa;
+use RetroBB\Models\PendingErasure;
 use RetroBB\Models\User;
 
 /** Members, groups, super grants and bans (issue #47). */
@@ -35,6 +38,40 @@ class UsersAdminController
             'page' => $page,
             'pageTitle' => 'Bans — AdminCP',
         ]);
+    }
+
+    /** Members in a Pending erasure. Loading it also erases any whose period has ended. */
+    public function erasuresPage(): void
+    {
+        Guard::requireAdmin();
+        PendingErasure::processAllDue();
+        View::render('admin/erasures', [
+            'pending' => PendingErasure::listPending(),
+            'pageTitle' => 'Pending erasures — AdminCP',
+        ]);
+    }
+
+    /** Erase a pending member now. Only a super admin may erase staff. */
+    public function runErasure(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/erasures');
+        MfaController::requireRecent('/admin/erasures');
+        $target = User::find($id);
+        if (!$target || !PendingErasure::isPending($target)) {
+            Guard::flashThenReturn('/admin/erasures', 'That member is not pending erasure.');
+        }
+        if (in_array($target['user_group'], ['admin', 'mod'], true) && !Auth::isSuper()) {
+            Guard::flashThenReturn('/admin/erasures', 'Only a super admin can erase a staff account.');
+        }
+        $res = PendingErasure::runNow($id, (int) Auth::user()['id']);
+        if ($res === null) {
+            Guard::flashThenReturn('/admin/erasures', 'That erasure is already being processed. Reload in a moment.');
+        }
+        if (!$res->ran) {
+            Guard::flashThenReturn('/admin/erasures', 'Not erased: ' . ($res->refusal ?? $res->error ?? 'unknown reason') . '.');
+        }
+        Guard::flashThenReturn('/admin/erasures', 'Member erased.' . ($res->pluginFailures !== [] ? ' A plugin failed to clean up; see the server log.' : ''), true);
     }
 
     public function setGroup(int $id): void
@@ -105,6 +142,73 @@ class UsersAdminController
         }
         \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'verify_email', 'user', $id, (string) $target['username']);
         Guard::flashThenReturn('/admin/users', $target['username'] . ' marked as verified.', true);
+    }
+
+    /** Why the signed-in admin may not erase $target here, or null when they may. */
+    private static function eraseBlock(?array $target): ?string
+    {
+        if ($target === null || ($target['user_group'] ?? '') === \RetroBB\Core\DeletedUser::GROUP) {
+            return 'That member no longer exists.';
+        }
+        if ((int) $target['id'] === (int) Auth::user()['id']) {
+            return 'You cannot erase your own account here. Use the erase option in your own account settings.';
+        }
+        if ((int) ($target['is_super'] ?? 0) === 1) {
+            return 'A super admin cannot be erased. Remove their super status first.';
+        }
+        if (in_array($target['user_group'], ['admin', 'mod'], true) && !Auth::isSuper()) {
+            return 'Erasing a moderator or admin needs a super admin.';
+        }
+        return null;
+    }
+
+    /** Confirmation page for erasing a member (ticket #188, ADR 0008). */
+    public function eraseForm(int $id): void
+    {
+        Guard::requireAdmin();
+        $target = User::find($id);
+        $block = self::eraseBlock($target);
+        if ($block !== null) {
+            Guard::flashThenReturn('/admin/users', $block);
+        }
+        View::render('admin/erase-member', [
+            'target' => $target,
+            'pageTitle' => 'Erase member — AdminCP',
+        ]);
+    }
+
+    /** Erase a member at once, on request. The typed username is the confirmation. */
+    public function erase(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/users');
+        $target = User::find($id);
+        $block = self::eraseBlock($target);
+        if ($block !== null) {
+            Guard::flashThenReturn('/admin/users', $block);
+        }
+        $back = '/admin/user/' . $id . '/erase';
+        if (trim((string) ($_POST['username'] ?? '')) !== $target['username']) {
+            Guard::flashThenReturn($back, 'The username you typed did not match, so nothing was erased.');
+        }
+        $result = Erasure::run($id, (int) Auth::user()['id']);
+        if (!$result->ran) {
+            $why = match ($result->refusal) {
+                ErasureResult::SUPER_ADMIN => 'A super admin cannot be erased.',
+                ErasureResult::LAST_ADMIN => 'The last remaining admin cannot be erased.',
+                ErasureResult::NOT_FOUND, ErasureResult::DELETED_USER => 'That member no longer exists.',
+                ErasureResult::NO_APP_KEY => 'This member is under an active ban and the board has no app key, so their email cannot be fingerprinted. Generate the app key under Security first, then erase them.',
+                default => 'The erasure failed and was rolled back; nothing changed. See the PHP error log.',
+            };
+            Guard::flashThenReturn('/admin/users', $why);
+        }
+        $msg = 'Member erased. Their posts and topics now show as Deleted user.';
+        if ($result->pluginFailures !== []) {
+            $names = array_map(static fn(array $f): string => $f['callback'], $result->pluginFailures);
+            $msg .= ' ' . count($names) . ' plugin callback(s) failed and were logged: ' . implode(', ', $names) . '.';
+            Guard::flashThenReturn('/admin/users', $msg);
+        }
+        Guard::flashThenReturn('/admin/users', $msg, true);
     }
 
     public function unban(int $banId): void

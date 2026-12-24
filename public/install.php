@@ -38,7 +38,10 @@ function installer_installed(string $root): bool
     // wizard just because the users table is empty or was dropped.
     foreach (['users', 'categories', 'forums', 'topics', 'posts'] as $table) {
         try {
-            if ((int) $pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn() > 0) {
+            // The Deleted user the migrator creates is not a member: it must
+            // not make a half-finished install look like a real board.
+            $where = $table === 'users' ? " WHERE user_group<>'deleted'" : '';
+            if ((int) $pdo->query("SELECT COUNT(*) FROM `$table`$where")->fetchColumn() > 0) {
                 return true;
             }
         } catch (\Throwable $t) {

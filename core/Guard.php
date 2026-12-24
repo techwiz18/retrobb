@@ -114,11 +114,22 @@ final class Guard
         exit;
     }
 
-    /** The record does not exist: render the 404 page and stop. */
+    /**
+     * The record does not exist: render the 404 page and stop. The page echoes
+     * the path as the visitor typed it, so the subpath prefix is put back when
+     * the caller passed an app-relative path (#200).
+     */
     public static function notFound(string $path = ''): never
     {
+        $base = \base_path();
+        if ($path !== '' && $base !== '' && $path !== $base && !str_starts_with($path, $base . '/')) {
+            $path = $base . '/' . ltrim($path, '/');
+        }
         http_response_code(404);
-        View::render('errors/404', ['path' => $path]);
+        View::render('errors/404', [
+            'pageTitle' => '404 — Not found — ' . \board_name(),
+            'path' => $path,
+        ]);
         exit;
     }
 
@@ -147,7 +158,7 @@ final class Guard
         $path = $path !== '' ? $path : Router::currentPath();
         $bare = Router::stripBase($path) ?? $path;
         foreach ([$path, $bare] as $open) {
-            if (in_array($open, ['/login', '/login/mfa', '/logout'], true)) {
+            if (in_array($open, ['/login', '/login/mfa', '/login/passkey', '/logout'], true)) {
                 return;
             }
         }

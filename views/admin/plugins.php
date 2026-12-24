@@ -1,7 +1,19 @@
-<?php /** @var array $plugins */ ?>
+<?php /** @var array $plugins @var array $catalogs */ /** @var bool $zipAvailable */ /** @var int $zipLimitMb */ ?>
 <h1 class="maintitle">AdminCP — Plugins</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'plugins']); ?>
 <p class="muted">Drop-in extensions from <code>plugins/</code>. Code runs as the site owner — only enable what you trust. New folders start off; changes take effect on the next page load.</p>
+<?php \RetroBB\Core\View::partial('admin/_plugin_catalogs', ['catalogs' => $catalogs, 'zipAvailable' => $zipAvailable]); ?>
+<h2 class="subtitle">Install from a zip</h2>
+<?php if ($zipAvailable): ?>
+<form method="post" action="<?= e(url('/admin/plugins/upload')) ?>" enctype="multipart/form-data" class="form" style="max-width:560px">
+<?= \RetroBB\Core\Csrf::field() ?>
+<p><label>Plugin zip (one folder named for the plugin; up to <?= (int) $zipLimitMb ?> MB)<br><input type="file" name="plugin_zip" accept=".zip,application/zip" required></label></p>
+<p><button class="smallbtn">Upload and stage</button> <span class="muted">It arrives disabled; enable it below once you trust it.</span></p>
+</form>
+<?php else: ?>
+<p class="status-warn">Zip install is unavailable: this host's PHP has no zip extension. Copy the plugin folder into <code>plugins/</code> by hand instead.</p>
+<?php endif; ?>
+<h2 class="subtitle">Installed</h2>
 <div class="recent-list">
 <?php foreach ($plugins as $p): ?>
 <div class="recent-row"><span><b><?= e($p['name']) ?></b><?php if ($p['version'] !== ''): ?> <span class="muted"><?= e($p['version']) ?></span><?php endif; ?> <?= $p['enabled'] ? '<b class="status-ok">[on]</b>' : '<span class="muted">[off]</span>' ?><br>

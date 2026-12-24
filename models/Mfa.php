@@ -125,7 +125,7 @@ final class Mfa
         } else {
             $sql .= ' 0 AS required_missing';
         }
-        $sql .= ' FROM users u LEFT JOIN mfa_credentials c ON c.user_id = u.id';
+        $sql .= ' FROM users u LEFT JOIN mfa_credentials c ON c.user_id = u.id WHERE ' . \RetroBB\Core\DeletedUser::excludeSql('u');
         $row = Db::pdo()->query($sql)->fetch() ?: [];
         $counts['all'] = (int) ($row['total'] ?? 0);
         $counts['enrolled'] = (int) ($row['enrolled'] ?? 0);
@@ -137,10 +137,10 @@ final class Mfa
         $offset = ($page - 1) * $perPage;
         $rows = [];
         if ($offset < max(1, $total) && ($filter !== 'required-missing' || $required)) {
-            $where = '';
+            $where = ' WHERE ' . \RetroBB\Core\DeletedUser::excludeSql('u');
             $having = '';
             if ($filter === 'required-missing') {
-                $where = " WHERE u.user_group IN ('" . implode("','", $required) . "')";
+                $where .= " AND u.user_group IN ('" . implode("','", $required) . "')";
                 $having = ' HAVING COUNT(c.id) = 0';
             } elseif ($filter === 'enrolled') {
                 $having = ' HAVING COUNT(c.id) > 0';
@@ -220,7 +220,11 @@ final class Mfa
             );
             $st->execute([date('Y-m-d H:i:s'), $userId, self::hashCode($code)]);
             return $st->rowCount() === 1;
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            // Same refusal as a wrong code to the member, but the operator
+            // must be able to tell a database fault from a typo. Never log
+            // the code or its hash.
+            error_log('RetroBB: recovery code check failed for user ' . $userId . ': ' . $t->getMessage());
             return false;
         }
     }
@@ -245,7 +249,7 @@ final class Mfa
     {
         try {
             $st = Db::pdo()->prepare(
-                "SELECT id, label, credential_id, created_at, last_used_at FROM mfa_credentials"
+                "SELECT id, label, credential_id, discoverable, created_at, last_used_at FROM mfa_credentials"
                 . " WHERE user_id=? AND factor_type='passkey' ORDER BY id"
             );
             $st->execute([$userId]);
@@ -263,7 +267,7 @@ final class Mfa
     {
         try {
             $st = Db::pdo()->prepare(
-                "SELECT id, user_id, public_key, sign_count FROM mfa_credentials"
+                "SELECT id, user_id, public_key, sign_count, discoverable FROM mfa_credentials"
                 . " WHERE credential_id=? AND user_id=? AND factor_type='passkey' LIMIT 1"
             );
             $st->execute([$credentialId, $userId]);
@@ -283,16 +287,17 @@ final class Mfa
         string $label,
         string $credentialId,
         string $publicKey,
-        int $signCount
+        int $signCount,
+        bool $discoverable = false
     ): bool {
         try {
             $st = Db::pdo()->prepare(
                 "INSERT INTO mfa_credentials"
-                . " (user_id, factor_type, label, credential_id, public_key, sign_count, created_at)"
-                . " VALUES (?,'passkey',?,?,?,?,?)"
+                . " (user_id, factor_type, label, credential_id, public_key, sign_count, discoverable, created_at)"
+                . " VALUES (?,'passkey',?,?,?,?,?,?)"
             );
             $st->execute([$userId, $label, $credentialId, $publicKey,
-                min(max($signCount, 0), 2147483647), date('Y-m-d H:i:s')]);
+                min(max($signCount, 0), 2147483647), $discoverable ? 1 : 0, date('Y-m-d H:i:s')]);
             RememberToken::revokeAll($userId);
             return true;
         } catch (\Throwable) {

@@ -25,7 +25,7 @@ class HomeController
             'stats' => $stats,
             'unreadForums' => $me ? \RetroBB\Models\TopicRead::forumsUnread((int) $me['id']) : [],
             'pageTitle' => board_name() . ' — ' . setting('board_tagline', ''),
-            'metaDesc' => setting('board_tagline', 'An old-school forum'),
+            'metaDesc' => setting('board_tagline', 'the old-school forum, reborn'),
         ]);
     }
 }
