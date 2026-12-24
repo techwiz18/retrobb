@@ -72,9 +72,17 @@ set +a
 # ends unless the caller wants it kept for interactive reruns:
 # RETROBB_TEST_KEEP=1. Deliberately not `testenv.sh --down`:
 # storage/test.env can be rewritten by a concurrent gate in the same checkout,
-# and the teardown must never drop another run's database.
+# and the teardown must never drop another run's database. So the databases
+# dropped are the ones this run's namespace derives, never a name read from the
+# environment; an explicit RETROBB_TEST_DB is left alone.
+cleanup() {
+    docker rm -f "${RETROBB_TEST_NAME}" >/dev/null 2>&1 || true
+    docker exec retrobb-mysql mysql -uroot -proot -e \
+        "DROP DATABASE IF EXISTS \`retrobb_${NS}\`; DROP DATABASE IF EXISTS \`retrobb_install_${NS}\`;" \
+        >/dev/null 2>&1 || echo "gate: could not drop retrobb_${NS}" >&2
+}
 if [ "${RETROBB_TEST_KEEP:-}" != "1" ]; then
-    trap 'docker rm -f "${RETROBB_TEST_NAME}" >/dev/null 2>&1 || true' EXIT
+    trap cleanup EXIT
 fi
 
 python3 scripts/runtests.py "$@"

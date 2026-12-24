@@ -1,7 +1,19 @@
 #!/bin/sh
 # helper: lint all php via docker (mount needs absolute path, so build it at runtime)
 ROOT="$(pwd)"
-docker run --rm -v "${ROOT}:/app" -w /app php:8.3-cli sh -c 'for f in $(find core models controllers bin public -name "*.php"); do php -l "$f" || exit 1; done' || exit 1
+# Every PHP file git knows or would add, so a new directory cannot be missed.
+# Prints failures only.
+php_files="$(git ls-files -co --exclude-standard -- '*.php')" || exit 1
+[ -n "$php_files" ] || { echo "lint: no PHP files found (run from the repo root)" >&2; exit 1; }
+printf '%s\n' "$php_files" | docker run --rm -i -v "${ROOT}:/app" -w /app php:8.3-cli sh -c '
+    n=0; rc=0
+    while IFS= read -r f; do
+        [ -f "$f" ] || continue   # deleted but not yet staged
+        n=$((n + 1))
+        out="$(php -l "$f" 2>&1 </dev/null)" || { echo "$out"; rc=1; }
+    done
+    echo "lint: $n PHP files checked"
+    exit $rc' || exit 1
 # The client bundle has no other syntax check; a typo here breaks the composer silently.
 if command -v node >/dev/null 2>&1; then
     node --check public/assets/forum.js || exit 1

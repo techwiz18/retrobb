@@ -53,7 +53,8 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `retrobb_live`.
 - **Start MySQL first:** `sh scripts/mysql-up.sh` (idempotent). Without it
   `gate.sh` and `testenv.sh` fail confusingly.
-- **Gate lifecycle.** `gate.sh` tears its board down when it ends, and the full
+- **Gate lifecycle.** `gate.sh` removes its container and databases when it ends
+  (`RETROBB_TEST_KEEP=1` keeps them), and the full
   run takes about four minutes: run it in the background. To poke a board by
   hand (browser, curl), run `sh scripts/testenv.sh`, then `. storage/test.env`
   and use the port it names (a bare `testenv.sh` is :8081, not the gate's
@@ -79,7 +80,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 - **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
-- `sh scripts/testenv.sh --down` tears down what `testenv`/`gate` left behind:
+- `sh scripts/testenv.sh --down` tears down a board `testenv` or a kept gate left behind:
   the container named in `storage/test.env`, that file's
   `RETROBB_TEST_DB`/`RETROBB_INSTALL_DB`, and the env file itself. It refuses
   any database that is not a test one, so it cannot reach `retrobb_live`.
