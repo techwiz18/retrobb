@@ -3,7 +3,8 @@
 <h1 class="maintitle">Erase my account</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <p>Erasing removes your email, password, avatar and other personal data. Your posts and topics stay, shown as written by "Deleted user". Direct messages stay in the other person's copy. See <a href="<?= e(url('/settings/profile')) ?>">your profile settings</a> to change things instead.</p>
-<p>It happens <?= (int) $days ?> days after you ask. Until then you cannot post or sign in except to cancel, and every device is signed out now. We email you a link that cancels it; signing in with your password cancels it too.</p>
+<p>Your account is erased once <?= (int) $days ?> days have passed. Until then you cannot post, and signing in only lets you cancel. Every device is signed out as soon as you ask.</p>
+<p>We email you two links: one cancels the erasure, the other erases your account immediately if you do not want to wait. You can also cancel by signing in and pressing the cancel button.</p>
 <?php if (!$canEmail): ?>
 <div class="flash-error">This board cannot send email, so it cannot start an erasure for you. Contact an admin to have your account erased.</div>
 <?php else: ?>
@@ -11,6 +12,6 @@
   <?= \RetroBB\Core\Csrf::field() ?>
   <label>Your password<br><input type="password" name="password" required autocomplete="current-password"></label><br><br>
   <?php if ($hasFactor): ?><small class="muted">You have already confirmed your second factor for this request.</small><br><br><?php endif; ?>
-  <button class="btn" type="submit">Erase my account in <?= (int) $days ?> days</button>
+  <button class="btn" type="submit">Request erasure</button>
 </form>
 <?php endif; ?>

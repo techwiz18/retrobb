@@ -345,9 +345,8 @@ class Auth
         if ($ban) {
             \RetroBB\Models\RememberToken::revokeAll($id);
             self::logout(true);
-            $_SESSION['flash_error'] = 'Your account has been banned'
-                . (!empty($ban['expires_at']) ? ' until ' . $ban['expires_at'] : ' permanently')
-                . '. Reason: ' . $ban['reason'];
+            // Data, not a flash_error string: the layout renders the expiry as markup.
+            $_SESSION['flash_ban'] = ['expires_at' => $ban['expires_at'], 'reason' => $ban['reason']];
         }
     }
 

@@ -82,7 +82,7 @@ if (!empty($passkeyOptions)) {
           clientDataJSON: fromBytes(credential.response.clientDataJSON),
           attestationObject: fromBytes(credential.response.attestationObject),
           // credProps.rk: requested in WebAuthn::registrationOptions, stored by
-          // MfaController::passkeyAdd as the flag passkey sign-in requires.
+          // MfaController::passkeyAdd as the flag the Security page shows.
           discoverable: !!(credential.getClientExtensionResults
             && (credential.getClientExtensionResults().credProps || {}).rk === true)
         };

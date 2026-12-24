@@ -683,6 +683,8 @@ try:
         check('registration sends exactly one activation email', len(sent) == 1, len(sent))
         tok = verify_token(sent[-1]) if sent else ''
         check('the activation mail carries a 64-hex link token', len(tok) == 64, tok[:12])
+        check('the activation mail has a formatted version with a button for the same link',
+              bool(sent) and ('href="%s/verify-email?token=%s"' % (base, tok)) in sent[-1].partition('[html]')[2])
         check('the link is built from board_url',
               bool(sent) and (base + '/verify-email?token=' + tok) in sent[-1])
         stored = sql("SELECT token_hash, expires_at > NOW(), "

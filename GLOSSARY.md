@@ -41,8 +41,8 @@ _Avoid_: WebAuthn key, security key
 
 **Passkey sign-in**:
 Signing in from the login page with a passkey alone, no username, password or
-second-factor prompt. Only a passkey that can be found from the device (a
-discoverable one) can do it; an older passkey stays a second factor only.
+second-factor prompt. Only a passkey the device can find by itself (a
+discoverable one) can do it.
 _Avoid_: Passwordless login, passkey login
 
 **Recovery code**:
@@ -243,7 +243,8 @@ _Avoid_: Account deletion, hard delete, GDPR delete
 
 **Pending erasure**:
 The 14-day period after a member asks to erase their own account, during which
-they can only sign in to cancel. Admin-started erasure skips it.
+they can only sign in to cancel. It ends early if they cancel or confirm the
+emailed erase-now link. Admin-started erasure skips it.
 _Avoid_: Grace period, soft delete, deactivation
 
 **Deleted user**:

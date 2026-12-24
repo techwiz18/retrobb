@@ -7,24 +7,35 @@ use RetroBB\Core\Db;
 use RetroBB\Core\DeletedUser;
 use RetroBB\Core\Erasure;
 use RetroBB\Core\ErasureResult;
+use RetroBB\Core\Migrator;
 
 /**
  * Self-service erasure's 14-day Pending erasure (issue #189, spec #184).
  *
  * A request marks `users.erasure_requested_at`, revokes every session and
- * remember-me token and issues a single-use cancel token (only its SHA-256
- * touches the database, issued and throttled like a password reset). Once the
- * period ends, `processIfDue()` hands the member to Erasure::run(): it is
- * called on a sign-in attempt for that account and on loading the AdminCP
- * page, so a board with no scheduler still erases. A named MySQL lock makes
- * two concurrent triggers erase exactly once.
+ * remember-me token and issues two single-use tokens, one that cancels and one
+ * that erases at once (only their SHA-256 touches the database, issued and
+ * throttled like a password reset). Both live on one `erasure_cancels` row, so
+ * cancelling retires both, and erasing removes the row with the member.
+ *
+ * Once the period ends, `processIfDue()` hands the member to Erasure::run().
+ * There is no scheduler: ordinary page views call `sweep()`, which checks at
+ * most once an hour for the whole board; a sign-in attempt for that account
+ * and the AdminCP page trigger it too. A named MySQL lock makes concurrent
+ * triggers erase exactly once.
  */
 final class PendingErasure
 {
     public const DAYS = 14;
     /** Cancel links issued per member per hour, as with a password reset. */
     public const MAX_PER_HOUR = 3;
-    /** Wrong or dead cancel tokens one address may try per window. */
+    /** Seconds between two page-view checks for overdue erasures, board-wide. */
+    public const SWEEP_EVERY = 3600;
+    /** Runtime settings row: Unix time of the last page-view check. */
+    public const SWEEP_KEY = 'erasure_sweep_at';
+    /** Seconds one page view may spend before leaving the rest to the next check. */
+    private const SWEEP_BUDGET = 2.0;
+    /** Wrong or dead emailed tokens (per link kind) one address may try per window. */
     public const MAX_BAD_TOKENS = 10;
 
     public static function period(): int
@@ -60,10 +71,11 @@ final class PendingErasure
     }
 
     /**
-     * Start a Pending erasure for a member. Returns the raw cancel token to
-     * email (it exists nowhere else), or the reason nothing changed.
+     * Start a Pending erasure for a member. Returns the raw tokens to
+     * email (they exist nowhere else): `token` cancels, `eraseToken` erases at
+     * once. Or the reason nothing changed.
      *
-     * @return array{ok: true, token: string}|array{ok: false, error: string}
+     * @return array{ok: true, token: string, eraseToken: string}|array{ok: false, error: string}
      */
     public static function request(int $userId): array
     {
@@ -93,15 +105,19 @@ final class PendingErasure
                 // Used rows only matter to the hourly count: sweep older ones.
                 $pdo->prepare('DELETE FROM erasure_cancels WHERE used_at IS NOT NULL AND created_at < ?')
                     ->execute([date('Y-m-d H:i:s', time() - 3600)]);
+                // No link from an earlier request may act on this one.
+                $pdo->prepare('UPDATE erasure_cancels SET used_at=? WHERE user_id=? AND used_at IS NULL')
+                    ->execute([$now, $userId]);
                 $token = bin2hex(random_bytes(32));
-                $pdo->prepare('INSERT INTO erasure_cancels (user_id, token_hash, expires_at, created_at) VALUES (?,?,?,?)')
-                    ->execute([$userId, hash('sha256', $token), date('Y-m-d H:i:s', time() + self::period()), $now]);
+                $eraseToken = bin2hex(random_bytes(32));
+                $pdo->prepare('INSERT INTO erasure_cancels (user_id, token_hash, erase_hash, expires_at, created_at) VALUES (?,?,?,?,?)')
+                    ->execute([$userId, hash('sha256', $token), hash('sha256', $eraseToken), date('Y-m-d H:i:s', time() + self::period()), $now]);
                 // The epoch bump evicts every session minted before it, the one
                 // making this request included (see Auth::validateSession()).
                 $pdo->prepare('UPDATE users SET erasure_requested_at=?, mfa_epoch=mfa_epoch+1 WHERE id=?')
                     ->execute([$now, $userId]);
                 $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$userId]);
-                return ['ok' => true, 'token' => $token];
+                return ['ok' => true, 'token' => $token, 'eraseToken' => $eraseToken];
             });
         } catch (\Throwable $t) {
             error_log('RetroBB erasure request for member ' . $userId . ' failed: ' . $t->getMessage());
@@ -136,22 +152,25 @@ final class PendingErasure
         return null;
     }
 
-    /** A user's live (unused, unexpired) cancel token row, or null. */
-    private static function liveToken(string $token): ?array
+    /**
+     * A user's live (unused, unexpired) token row, or null. $column says which
+     * link it must belong to: token_hash (cancel) or erase_hash (erase now).
+     */
+    private static function liveToken(string $token, string $column = 'token_hash'): ?array
     {
         if (!preg_match('/^[0-9a-f]{64}$/', $token)) {
             return null;
         }
         try {
             $st = Db::pdo()->prepare(
-                'SELECT c.id, c.user_id FROM erasure_cancels c JOIN users u ON u.id=c.user_id
-                 WHERE c.token_hash=? AND c.used_at IS NULL AND c.expires_at > ? AND u.erasure_requested_at IS NOT NULL'
+                'SELECT c.id, c.user_id, u.username FROM erasure_cancels c JOIN users u ON u.id=c.user_id
+                 WHERE c.' . $column . '=? AND c.used_at IS NULL AND c.expires_at > ? AND u.erasure_requested_at IS NOT NULL'
             );
             $st->execute([hash('sha256', $token), date('Y-m-d H:i:s')]);
             $row = $st->fetch();
             return $row ?: null;
         } catch (\Throwable $t) {
-            self::logFailure('cancel token lookup', $t);
+            self::logFailure(($column === 'erase_hash' ? 'erase-now' : 'cancel') . ' token lookup', $t);
             return null;
         }
     }
@@ -160,6 +179,35 @@ final class PendingErasure
     public static function checkToken(string $token): bool
     {
         return self::liveToken($token) !== null;
+    }
+
+    /** The username a live erase-now token would erase, or null for a dead token. */
+    public static function eraseTokenUsername(string $token): ?string
+    {
+        $row = self::liveToken($token, 'erase_hash');
+        return $row === null ? null : (string) $row['username'];
+    }
+
+    /**
+     * Erase at once with the emailed erase-now token. Returns 'erased', 'dead'
+     * (no such live token), 'refused' (nothing changed, the link still works)
+     * or 'busy' (another trigger holds the member's lock).
+     */
+    public static function eraseWithToken(string $token): string
+    {
+        $row = self::liveToken($token, 'erase_hash');
+        if ($row === null) {
+            return 'dead';
+        }
+        $id = (int) $row['user_id'];
+        // Checked again under the lock: a cancel may have landed meanwhile.
+        $res = self::process($id, $id, static fn(array $user): bool => self::liveToken($token, 'erase_hash') !== null);
+        return match (true) {
+            $res === null => 'busy',
+            $res->ran, $res->refusal === ErasureResult::NOT_FOUND => 'erased',
+            $res->refusal === 'not_due' => 'dead',
+            default => 'refused',
+        };
     }
 
     /**
@@ -226,24 +274,28 @@ final class PendingErasure
      * Safe to call on every trigger: a named lock serialises the work, and the
      * state is re-read inside it.
      */
-    public static function processIfDue(int $userId): bool
+    public static function processIfDue(int $userId, int $wait = 10): bool
     {
-        return self::process($userId, $userId, false)?->ran === true || User::find($userId) === null;
+        return self::process($userId, $userId, self::isDue(...), $wait)?->ran === true || User::find($userId) === null;
     }
 
     /** Erase now, ignoring the remaining period. Null when someone else holds the lock. */
     public static function runNow(int $userId, int $actorId): ?ErasureResult
     {
-        return self::process($userId, $actorId, true);
+        return self::process($userId, $actorId, static fn(array $user): bool => true);
     }
 
-    private static function process(int $userId, int $actorId, bool $early): ?ErasureResult
+    /**
+     * @param callable(array): bool $allowed asked under the lock, with the fresh pending member
+     * @param int $wait seconds to wait for another trigger's lock
+     */
+    private static function process(int $userId, int $actorId, callable $allowed, int $wait = 10): ?ErasureResult
     {
         $pdo = Db::pdo();
         $lock = 'retrobb_erase_' . $userId;
         try {
-            $got = $pdo->prepare('SELECT GET_LOCK(?, 10)');
-            $got->execute([$lock]);
+            $got = $pdo->prepare('SELECT GET_LOCK(?, ?)');
+            $got->execute([$lock, $wait]);
             if ((int) $got->fetchColumn() !== 1) {
                 return null;
             }
@@ -257,7 +309,7 @@ final class PendingErasure
             if ($user === null) {
                 return new ErasureResult(false, ErasureResult::NOT_FOUND);
             }
-            if (!self::isPending($user) || (!$early && !self::isDue($user))) {
+            if (!self::isPending($user) || !$allowed($user)) {
                 return new ErasureResult(false, 'not_due');
             }
             $result = Erasure::run($userId, $actorId);
@@ -289,20 +341,64 @@ final class PendingErasure
         }
     }
 
-    /** Process every pending member whose period has ended (AdminCP page load). */
-    public static function processAllDue(): void
+    /**
+     * The page-view trigger: at most once per SWEEP_EVERY for the whole board,
+     * erase members whose period has ended. Runs after the response (see
+     * public/index.php). Never throws. Between checks it costs one array
+     * lookup, as setting() is already loaded; the stamp is claimed before any
+     * work, so a member the routine refuses waits for the next check too.
+     */
+    public static function sweep(): void
+    {
+        try {
+            $now = time();
+            $last = setting(self::SWEEP_KEY, '');
+            // A stamp in the future (a clock put back) must not stop the checks.
+            if ($last !== '' && (int) $last > $now - self::SWEEP_EVERY && (int) $last <= $now) {
+                return;
+            }
+            $pdo = Db::pdo();
+            // A page that died mid-transaction, or files newer than the schema.
+            if ($pdo->inTransaction() || Migrator::coreBehind()) {
+                return;
+            }
+            // Of several concurrent visits, only the one that moves the stamp goes on.
+            $claim = $last === ''
+                ? $pdo->prepare('INSERT IGNORE INTO settings (`value`, `key`) VALUES (?,?)')
+                : $pdo->prepare('UPDATE settings SET `value`=? WHERE `key`=? AND `value`=?');
+            $claim->execute($last === '' ? [(string) $now, self::SWEEP_KEY] : [(string) $now, self::SWEEP_KEY, $last]);
+            if ($claim->rowCount() !== 1) {
+                return;
+            }
+            finish_response();
+            self::processAllDue(self::SWEEP_BUDGET, 0);
+        } catch (\Throwable $t) {
+            self::logFailure('page-view check', $t);
+        }
+    }
+
+    /**
+     * Process every pending member whose period has ended (AdminCP page load,
+     * and sweep()). With a $budget, start no further erasure after that many
+     * seconds; $wait is how long to wait for a member another trigger holds.
+     */
+    public static function processAllDue(?float $budget = null, int $wait = 10): void
     {
         $cut = date('Y-m-d H:i:s', time() - self::period());
         try {
-            $st = Db::pdo()->prepare('SELECT id FROM users WHERE erasure_requested_at IS NOT NULL AND erasure_requested_at <= ?');
+            $st = Db::pdo()->prepare('SELECT id FROM users WHERE erasure_requested_at IS NOT NULL AND erasure_requested_at <= ? ORDER BY erasure_requested_at, id');
             $st->execute([$cut]);
             $ids = $st->fetchAll(\PDO::FETCH_COLUMN);
         } catch (\Throwable $t) {
             self::logFailure('due-erasure scan (due erasures skipped)', $t);
             return;
         }
+        $start = microtime(true);
         foreach ($ids as $id) {
-            self::processIfDue((int) $id);
+            if ($budget !== null && microtime(true) - $start > $budget) {
+                return;
+            }
+            self::processIfDue((int) $id, $wait);
         }
     }
 
@@ -311,9 +407,12 @@ final class PendingErasure
         error_log('RetroBB pending erasure: ' . $what . ' failed: ' . $t->getMessage());
     }
 
-    /** Throttle key for wrong cancel tokens: per address, in login_attempts. */
-    public static function tokenThrottleKey(): string
+    /**
+     * Throttle key for wrong emailed tokens: per address, in login_attempts.
+     * The two links count apart, so junk sent to one cannot block the other.
+     */
+    public static function tokenThrottleKey(string $link = 'erasure-cancel'): string
     {
-        return \RetroBB\Controllers\AuthController::throttleKey((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'erasure-cancel');
+        return \RetroBB\Controllers\AuthController::throttleKey((string) ($_SERVER['REMOTE_ADDR'] ?? ''), $link);
     }
 }
