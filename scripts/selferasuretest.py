@@ -2,7 +2,9 @@
 
 A member asks to erase their own account (password, and a second factor when
 enrolled), waits out a 14-day Pending erasure they can cancel from an emailed
-link or by signing in, and is then erased through Erasure::run(). This suite
+link or by signing in, or cut short from a second emailed link, and is then
+erased through Erasure::run(). Ordinary page views run the overdue ones, at
+most hourly (settings row `erasure_sweep_at`). This suite
 drives the real HTTP routes and asserts database truth. Time is faked by
 rewriting `users.erasure_requested_at`, never by sleeping.
 
@@ -14,6 +16,8 @@ back in `finally`.
 Self-contained: it makes its own members and content (tag `sx<stamp>`), and
 removes them, the demoted-admin trick and the mail files afterwards.
 """
+import email
+import email.policy
 import os
 import re
 import subprocess
@@ -65,14 +69,34 @@ def mail_text():
         return ''
 
 
-def cancel_token(email):
-    """The raw cancel token in the newest mail to this address, or ''."""
+def cancel_token(email, path='cancel'):
+    """The raw token of this link in the newest mail to this address, or ''."""
     found = ''
     for block in mail_text().split('\n---\n'):
         if ' TO %s ' % email in block:
-            m = re.search(r'erase-account/cancel\?token=([0-9a-f]{64})', block)
+            m = re.search(r'erase-account/%s\?token=([0-9a-f]{64})' % path, block)
             found = m.group(1) if m else found
     return found
+
+
+def now_token(email):
+    return cancel_token(email, 'now')
+
+
+def set_sweep(seconds_ago):
+    """When the page-view check last ran; None forgets it."""
+    sql("DELETE FROM settings WHERE `key`='erasure_sweep_at'")
+    if seconds_ago is not None:
+        sql("INSERT INTO settings (`key`,`value`) VALUES ('erasure_sweep_at','%d')" % (time.time() - seconds_ago))
+
+
+def exists(uid):
+    return num('SELECT COUNT(*) FROM users WHERE id=%d' % uid) == 1
+
+
+def refusals_logged(uid):
+    r = subprocess.run(['docker', 'logs', NAME], capture_output=True, text=True)
+    return (r.stdout + r.stderr).count('pending erasure of member %d not run' % uid)
 
 
 _hash = []
@@ -315,6 +339,161 @@ try:
     check('a fourth request within the hour is refused',
           issued >= 3 and not is_pending(mid) and num('SELECT COUNT(*) FROM erasure_cancels WHERE user_id=%d' % mid) == issued)
 
+    # --- the emailed erase-now link ---------------------------------------------
+    n = 'sxn' + STAMP
+    nid = mkmember(n)
+    made.append(nid)
+    addr = n + '@example.test'
+    request_erasure(member_session(n))
+    keep1, now1 = cancel_token(addr), now_token(addr)
+    check('the email carries a second, different erase-now token', now1 != '' and now1 != keep1)
+    check('the erase-now link is built from the Board URL', BOARD_URL + '/erase-account/now?token=' in mail_text())
+    check('only the hash of the erase-now token is stored',
+          num("SELECT COUNT(*) FROM erasure_cancels WHERE user_id=%d AND erase_hash=SHA2('%s',256)" % (nid, now1)) == 1
+          and now1 not in sql('SELECT * FROM erasure_cancels WHERE user_id=%d' % nid))
+    html = mail_text().rsplit('[html]', 1)[-1]
+    check('the formatted version links to both pages with the same tokens',
+          'href="%s/erase-account/cancel?token=%s"' % (BOARD_URL, keep1) in html
+          and 'href="%s/erase-account/now?token=%s"' % (BOARD_URL, now1) in html)
+    # The message as handed to sendmail, read back by a standard mail parser.
+    r = subprocess.run(
+        ['docker', 'exec', NAME, 'php', '-d', 'sendmail_path="cat 1>&2"', '-r',
+         'require "/app/core/Bootstrap.php"; \\RetroBB\\Core\\Bootstrap::cli("/app"); '
+         '\\RetroBB\\Core\\Mail::sendMessage("a@example.test", "Subj", ["heading" => "Hi", "intro" => "Plain <i>Zoë</i>", '
+         '"sections" => [["code" => "123456"], ["title" => "Go", "link" => "https://b.example/k?a=1&b=2", "button" => "Go on"]], '
+         '"footer" => ["Bye"]]);'],
+        capture_output=True)
+    msg = email.message_from_bytes(r.stderr, policy=email.policy.default)
+    parts = [(p.get_content_type(), p.get_content()) for p in msg.iter_parts()]
+    check('the mail carries plain text first, then HTML',
+          msg.get_content_type() == 'multipart/alternative' and [p[0] for p in parts] == ['text/plain', 'text/html'], r.stderr[:300])
+    check('both versions survive the trip with the same content, escaped in the HTML',
+          len(parts) == 2 and parts[0][1].split() == 'Plain <i>Zoë</i> 123456 GO https://b.example/k?a=1&b=2 Bye'.split()
+          and '&lt;i&gt;Zoë&lt;/i&gt;' in parts[1][1] and '>123456<' in parts[1][1]
+          and 'href="https://b.example/k?a=1&amp;b=2"' in parts[1][1] and 'Bye' in parts[1][1], parts)
+    out, err = php('echo json_encode(\\RetroBB\\Core\\Mail::html(["heading" => [], "intro" => ""]));')
+    check('an HTML version that cannot be rendered falls back to plain text, and is logged',
+          out.endswith('null') and 'not rendered' in err, out[-200:] + err[-200:])
+    anon = session()
+    status, _, page = get(anon, '/erase-account/now?token=' + now1)
+    check('opening the erase-now link erases nothing', status == 200 and is_pending(nid))
+    check('it names the account and says it is immediate and final',
+          n in page and 'immediately' in page and 'cannot be undone' in page)
+    form = {'csrf': csrf(page)}
+
+    def erase_now(token):
+        return post(anon, '/erase-account/now', dict(form, token=token))[1]
+
+    def keep(token):
+        return post(anon, '/erase-account/cancel', dict(form, token=token))[1]
+
+    check('the cancel token does not open the erase-now page',
+          'type="hidden" name="token"' not in get(anon, '/erase-account/now?token=' + keep1)[2])
+    check('the erase-now token does not open the cancel page',
+          'Keep my account' not in get(anon, '/erase-account/cancel?token=' + now1)[2])
+    erase_now(keep1)
+    check('the cancel token cannot erase', exists(nid) and is_pending(nid))
+    keep(now1)
+    check('the erase-now token cannot cancel', is_pending(nid))
+    post(anon, '/erase-account/now', {'csrf': 'stale', 'token': now1})
+    check('a POST without a valid form token erases nothing', exists(nid) and is_pending(nid))
+    keep(keep1)
+    check('cancelled before erasing', exists(nid) and not is_pending(nid))
+    erase_now(now1)
+    check('cancelling from the link kills the erase-now link', exists(nid))
+    request_erasure(member_session(n))
+    keep2, now2 = cancel_token(addr), now_token(addr)
+    erase_now(now1)
+    keep(keep1)
+    check('asking again does not revive the old links', exists(nid) and is_pending(nid) and now2 not in ('', now1))
+    held = session()
+    _, _, lf = get(held, '/login')
+    post(held, '/login', {'csrf': csrf(lf), 'login': n, 'password': PASSWORD})
+    body = get(held, '/login/erasure')[2]
+    check('the signed-in pending page points at the email and has no erase button',
+          'email' in body and 'erase-account/now' not in body and body.count('Cancel erasure and keep') == 1)
+    post(held, '/login/erasure', {'csrf': csrf(body)})
+    request_erasure(held)
+    now3 = now_token(addr)
+    erase_now(now2)
+    check('cancelling after sign-in kills the erase-now link too', exists(nid) and is_pending(nid))
+    sql("UPDATE erasure_cancels SET expires_at=NOW() - INTERVAL 1 MINUTE WHERE erase_hash=SHA2('%s',256)" % now3)
+    erase_now(now3)
+    check('an expired erase-now link is refused', exists(nid))
+    sql("UPDATE erasure_cancels SET expires_at=NOW() + INTERVAL 14 DAY WHERE erase_hash=SHA2('%s',256)" % now3)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%|erasure-now'")
+    for _ in range(10):
+        erase_now('e' * 64)
+    erase_now(now3)
+    check('ten bad tokens block the address, even for a good one', exists(nid))
+    check('that does not block cancel links from the same address',
+          num("SELECT COUNT(*) FROM login_attempts WHERE ip LIKE '%|erasure-cancel'") <= 1)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%|erasure-now' OR ip LIKE '%|erasure-cancel'")
+    # Refused by the routine: nothing changes and both links stay usable.
+    sql('UPDATE users SET is_super=1 WHERE id=%d' % nid)
+    body = erase_now(now3)
+    check('a refused erasure says so and changes nothing',
+          exists(nid) and is_pending(nid) and 'could not be erased' in body)
+    sql('UPDATE users SET is_super=0 WHERE id=%d' % nid)
+    before = erased_count()
+    body = erase_now(now3)
+    check('confirming erases at once, through the erasure routine',
+          not exists(nid) and erased_count() == before + 1 and 'has been erased' in body)
+    body = erase_now(now3)
+    check('the link works once', erased_count() == before + 1 and 'has been erased' not in body)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%|erasure-now'")
+
+    # --- overdue erasures run from ordinary page views, at most hourly ----------
+    guest = session()
+    v = 'sxv' + STAMP
+    vid = mkmember(v)
+    made.append(vid)
+    make_pending(vid, 15)
+    set_sweep(600)
+    status, _, _ = get(guest, '/')
+    check('within the hour a page view does not check', status == 200 and exists(vid))
+    set_sweep(3700)
+    before = erased_count()
+    status, _, body = get(guest, '/')
+    get(guest, '/login')
+    check('after an hour a guest page view erases an overdue account',
+          not exists(vid) and erased_count() == before + 1)
+    check('the visitor still gets the whole page', status == 200 and '</html>' in body)
+    stamp = num("SELECT `value` FROM settings WHERE `key`='erasure_sweep_at'")
+    check('the check records when it ran', abs(time.time() - stamp) < 60, stamp)
+
+    refused = mkmember('sxs' + STAMP, 'admin', 1)
+    made.append(refused)
+    make_pending(refused, 20)
+    waiting = mkmember('sxw' + STAMP)
+    made.append(waiting)
+    make_pending(waiting, 15)
+    fresh = mkmember('sxy' + STAMP)
+    made.append(fresh)
+    make_pending(fresh, 13)
+    set_sweep(None)
+    for _ in range(4):
+        get(guest, '/')
+    check('a refused member stays and does not hold up the next one', exists(refused) and not exists(waiting))
+    check('a member still inside the 14 days is left alone', is_pending(fresh))
+    check('a refused member is tried once, not on every page view', refusals_logged(refused) == 1, refusals_logged(refused))
+    sql('UPDATE users SET erasure_requested_at=NULL WHERE id=%d' % refused)
+
+    both = mkmember('sxz' + STAMP)
+    made.append(both)
+    make_pending(both, 15)
+    set_sweep(3700)
+    before = erased_count()
+    sweeps = [threading.Thread(target=php, args=('\\RetroBB\\Models\\PendingErasure::sweep();',)) for _ in range(4)]
+    for t in sweeps:
+        t.start()
+    for t in sweeps:
+        t.join()
+    check('concurrent page-view checks erase once', not exists(both) and erased_count() == before + 1)
+    out, err = php(broken + '\\RetroBB\\Models\\PendingErasure::sweep(); echo "alive";')
+    check('a failing check never breaks the page and is logged', out == 'alive' and 'page-view check failed' in err, out + err)
+    set_sweep(0)   # the sections below name their own trigger
+
     # --- after 14 days: a sign-in attempt erases, exactly once ------------------
     due = 'sxd' + STAMP
     due_id = mkmember(due)
@@ -417,7 +596,7 @@ finally:
         "(SELECT p.topic_id, p.id, p.deleted, t.deleted AS tdel FROM posts p JOIN topics t ON t.id=p.topic_id) p "
         "WHERE p.tdel=0 AND p.deleted=0 AND p.topic_id IN (SELECT id FROM topics WHERE forum_id=f.id))")
     sql("DELETE FROM modlog WHERE actor_id IN (%s)" % ids)
-    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|%s%%' OR ip LIKE '%%|erasure-cancel'" % TAG.lower())
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|%s%%' OR ip LIKE '%%|erasure-cancel' OR ip LIKE '%%|erasure-now'" % TAG.lower())
     sql("DELETE FROM users WHERE id IN (%s)" % ids)
     # The Deleted user's own post count followed the raw deletes above.
     php('\\RetroBB\\Models\\Topic::recountUsers([\\RetroBB\\Core\\DeletedUser::id()]);')

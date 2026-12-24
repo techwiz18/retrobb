@@ -337,6 +337,22 @@ final class Mfa
     }
 
     /**
+     * Label a passkey as able to sign in, once a passkey sign-in proved it.
+     * Best effort: the sign-in stands without the label.
+     */
+    public static function markDiscoverable(int $credentialRowId): void
+    {
+        try {
+            Db::pdo()->prepare(
+                "UPDATE mfa_credentials SET discoverable=1 WHERE id=? AND factor_type='passkey'"
+            )->execute([$credentialRowId]);
+        } catch (\Throwable $t) {
+            error_log('RetroBB: could not flag passkey ' . $credentialRowId
+                . ' as discoverable: ' . $t->getMessage());
+        }
+    }
+
+    /**
      * Remove one credential. The last one to go also drops the recovery
      * codes: they are the other half of the same factor, and an account with
      * no factor must not keep dead codes behind.

@@ -37,7 +37,7 @@
 </div>
 <?php endif; ?>
 <?php if (!empty($activeBan)): ?>
-<div class="flash-error"><?= icon('lock') ?> Banned <?= $activeBan['expires_at'] ? 'until ' . e($activeBan['expires_at']) : 'permanently' ?> — <?= e($activeBan['reason']) ?></div>
+<div class="flash-error"><?= icon('lock') ?> Banned <?= ban_term_html($activeBan) ?> — <?= e($activeBan['reason']) ?></div>
 <?php endif; ?>
 <?php if (\RetroBB\Core\Auth::isMod() && \RetroBB\Core\Auth::user()['id'] !== (int) $profile['id'] && \RetroBB\Models\Moderation::canPunish((int) $profile['id'])): ?>
 <h2 class="maintitle">Moderate <?= username_html($profile, false) ?></h2>

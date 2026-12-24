@@ -1,0 +1,1 @@
+- `redirect()` is declared `never` instead of `void`; it always exited. `scripts/lint.sh` now also syntax-checks `views/` and `plugins/` and runs PHPStan at level 0, which catches a class used without its `use` line.

@@ -1,0 +1,8 @@
+# Run by scripts/lint.sh, which passes the files. Level 0 is here for unknown
+# classes, functions and methods: php -l accepts a class with no `use` line.
+# No baseline: the code is clean at this level, so fix what it reports.
+parameters:
+    level: 0
+    phpVersion:
+        min: 80100
+        max: 80599

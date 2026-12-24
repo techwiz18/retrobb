@@ -131,6 +131,8 @@ $r->get('#^/login/erasure$#', [\RetroBB\Controllers\ErasureController::class, 'p
 $r->post('#^/login/erasure$#', [\RetroBB\Controllers\ErasureController::class, 'pendingCancel']);
 $r->get('#^/erase-account/cancel$#', [\RetroBB\Controllers\ErasureController::class, 'cancelLinkPage']);
 $r->post('#^/erase-account/cancel$#', [\RetroBB\Controllers\ErasureController::class, 'cancelLinkSubmit']);
+$r->get('#^/erase-account/now$#', [\RetroBB\Controllers\ErasureController::class, 'nowLinkPage']);
+$r->post('#^/erase-account/now$#', [\RetroBB\Controllers\ErasureController::class, 'nowLinkSubmit']);
 $r->get('#^/settings/erase$#', [\RetroBB\Controllers\ErasureController::class, 'settingsForm']);
 $r->post('#^/settings/erase$#', [\RetroBB\Controllers\ErasureController::class, 'settingsSubmit']);
 $r->get('#^/forgot-password$#', [\RetroBB\Controllers\AuthController::class, 'forgotForm']);
@@ -213,6 +215,7 @@ $r->post('#^/admin/forum/(\d+)/move/(up|down)$#', [\RetroBB\Controllers\Admin\St
 $r->get('#^/admin/forum/(\d+)/edit$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'editForumForm']);
 $r->get('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'permissionsForm']);
 $r->post('#^/admin/forum/(\d+)/permissions$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'savePermissions']);
+$r->post('#^/admin/forum/(\d+)/permissions/staff-only$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'staffOnlyPosting']);
 $r->post('#^/admin/forum/(\d+)/rename$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'renameForum']);
 $r->post('#^/admin/forum/(\d+)/delete$#', [\RetroBB\Controllers\Admin\StructureAdminController::class, 'deleteForum']);
 $r->post('#^/admin/unban/(\d+)$#', [\RetroBB\Controllers\Admin\UsersAdminController::class, 'unban']);
@@ -268,6 +271,11 @@ $r->get('#^/viewtopic\.php$#', function () {
 // same Host-distrust 301s, and unmatched plugin paths fall through to the
 // shared 404 below. Plugins register via Hooks::add_action('routes', ...).
 \RetroBB\Core\Hooks::do_action('routes', $r);
+
+// No scheduler: any visit runs overdue account erasures, at most hourly. In a
+// shutdown function because pages end in exit or redirect(), and after the
+// page so the visitor does not wait. Plugins are loaded: they hook the erasure.
+register_shutdown_function([\RetroBB\Models\PendingErasure::class, 'sweep']);
 
 // Board-wide closed state (#63): non-staff get the notice on every board
 // route, plugin routes included. Staff pass through; /login, /logout and the

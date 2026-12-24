@@ -27,6 +27,9 @@ catch them (retro, ready-for-agent batch #1-#30):
   heading (issue #135): the `merge=union` attribute lets parallel branches both
   add lines, and a bad hand resolution is how duplicates got in.
 
+- a POST form without an `action`: it submits to whatever URL rendered the
+  page, and pages here also render at other routes after a refusal.
+
 Registered in runtests.py so the gate and CI run it.
 """
 import glob
@@ -313,6 +316,69 @@ def first_party_php():
             if name.endswith('.php'):
                 out.append(os.path.relpath(os.path.join(dirpath, name), ROOT))
     return out
+
+
+# --- POST forms name their action --------------------------------------------
+# A form without an `action` submits to the URL that rendered the page. A view
+# rendered again at another route (login at /login/passkey, "request a fresh
+# one" at /reset-password) then posts to the wrong handler. The scan reads
+# source text, so the token it demands is the attribute itself. A tag ends at
+# the first `>` outside PHP and quotes. In PHP strings the quotes may be
+# backslash-escaped. Known limit: a tag assembled from several PHP strings is
+# judged on the part up to its first `>`.
+PHP_ISLAND = re.compile(r'<\?(?:php\b|=).*?(?:\?>|\Z)', re.S)
+FORM_TAG = re.compile(r'''<form\b(?:"[^"]*"|'[^']*'|[^>"'])*>''', re.I)
+POST_METHOD = re.compile(r'''\smethod\s*=\s*\\?["']?\s*post\b''', re.I)
+ACTION_VALUE = re.compile(r'''\saction\s*=\s*(?:\\?(["'])(?!\s*\\?\1)|[^\s"'>\\])''', re.I)
+FORM_CASES = [
+    ('a bare post form', '<form method="post">', True),
+    ('attributes in any order and case', '<FORM class="a" METHOD=\'POST\'>', True),
+    ('an unquoted method', '<form method=post>', True),
+    ('a tag that spans lines', '<form\n  class="form"\n  method="post"\n>', True),
+    ('PHP holding a > before the method',
+     '<form class="<?= $a->b ? \'x\' : \'y\' ?>" method="post">', True),
+    ('PHP between attributes', '<form <?php if ($a > 1): ?>id="x"<?php endif; ?> method="post">', True),
+    ('action only inside PHP or a handler',
+     '<form method="post" <?= $action = 1 ?> onsubmit="return go(\' action=\')">', True),
+    ('a data-action attribute', '<form method="post" data-action="/x">', True),
+    ('an empty action', '<form method="post" action="">', True),
+    ('a post form echoed from a PHP string', "<?php echo '<form method=\"post\">';", True),
+    ('an escaped post form in a PHP string', '<?php echo "<form method=\\"post\\">";', True),
+    ('a post form with an action', '<form method="post" action="<?= e(url(\'/x\')) ?>">', False),
+    ('an action on another line', '<form method="post"\n      action="<?= e(url(\'/x\')) ?>">', False),
+    ('an action in a PHP string', "<?php echo '<form method=\"post\" action=\"install.php\">';", False),
+    ('an escaped action in a PHP string', '<?php echo "<form method=\\"post\\" action=\\"$u\\">";', False),
+    ('a get form', '<form method="get" class="form">', False),
+    ('a form with no method (GET)', '<form class="form">', False),
+    ('a commented-out form', '<?php // <form method="post">\n', False),
+]
+
+
+def actionless_forms(text):
+    """Line numbers of POST forms that carry no action."""
+    def island(match):
+        code = mask_comments(match[0])
+        # Markup built in a PHP string is scanned; other PHP is blanked to a
+        # placeholder of equal length so its quotes and `>` cannot end a tag.
+        return code if '<form' in code.lower() else re.sub(r'[^\n]', '_', code)
+
+    text = PHP_ISLAND.sub(island, text)
+    hits = []
+    for match in FORM_TAG.finditer(text):
+        tag = match[0]
+        # Attribute values must not be mistaken for attributes.
+        bare = re.sub(r'''(\bon\w+\s*=\s*)("[^"]*"|'[^']*')''', r'\1x', tag)
+        if POST_METHOD.search(bare) and not ACTION_VALUE.search(bare):
+            hits.append(text.count('\n', 0, match.start()) + 1)
+    return hits
+
+
+def form_source_files():
+    """Shipped files that can hold a form, plugins included."""
+    out = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard',
+                          '--', '*.php', '*.js', '*.html'],
+                         cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return sorted(p for p in out.splitlines() if os.path.isfile(os.path.join(ROOT, p)))
 
 
 # --- Design guard (spec #125, issue #131) ------------------------------------
@@ -846,6 +912,11 @@ def main():
           got == ['FAIL users page — (None, 1)'], got)
     check('runtests.failure_lines is empty for a crash with no FAIL lines',
           runtests.failure_lines('Traceback (most recent call last):\nboom\n') == [])
+    check('runtests.skip_lines picks what a passing suite skipped',
+          runtests.skip_lines('PASS a\nSKIP v0.4: no zip\nRESULT: 1 passed\n') == ['SKIP v0.4: no zip'])
+    check('runtests.server_lines keeps errors and drops connection noise',
+          runtests.server_lines('[x] 1.2.3.4:5 Accepted\n[x] PHP Warning:  boom\n'
+                                '[x] 1.2.3.4:5 Closing\n') == ['[x] PHP Warning:  boom'])
 
     # Shared-fixture ids (user/forum/sender). A `WHERE id=<n>` lookup is
     # allowed: testenv seeds canonical row ids, but the shared user/forum
@@ -1024,6 +1095,16 @@ def main():
           step_on is not None and 'color:var(--strong-text)' in step_on.group(1).replace(' ', '')
           and bool(step_bgs) and all(('strong-text', t) in covered for t in step_bgs),
           'backgrounds: ' + ', '.join(sorted(step_bgs)))
+
+    wrong = [label for label, snippet, want in FORM_CASES
+             if bool(actionless_forms(snippet)) != want]
+    check('the form-action rule bites (planted snippets)',
+          not wrong, 'mismatched: ' + ', '.join(wrong) if wrong else '%d cases' % len(FORM_CASES))
+    sources = form_source_files()
+    missing = ['%s:%d' % (rel, n) for rel in sources for n in actionless_forms(read_rel(rel))]
+    check('every POST form names its action',
+          len(sources) > 0 and not missing,
+          'no action: ' + ', '.join(missing) if missing else '%d files' % len(sources))
 
     chrome = design_chrome_files()
     leaks = ['%s: %s' % (rel, ''.join(emoji_leaks(rel, read_rel(rel)))) for rel in chrome

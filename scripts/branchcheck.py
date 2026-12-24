@@ -19,7 +19,9 @@ Usage:
   python3 scripts/branchcheck.py --rule deploy    # one rule
   python3 scripts/branchcheck.py --rule lean
   python3 scripts/branchcheck.py --live-ref SHA   # check this commit as live (pre-push)
-  python3 scripts/branchcheck.py --install-hook   # install the pre-push and pre-commit gates
+  python3 scripts/branchcheck.py --install-hook   # install the pre-push and pre-commit wrappers
+
+Every run also warns when an installed hook is not the current wrapper.
 
 Exit 0 = invariant holds. Exit 1 = violation. Exit 2 = setup problem.
 """
@@ -59,45 +61,36 @@ def in_runtime_set(path: str) -> bool:
         return False
     return any(path == i or path.startswith(i + "/") for i in inc)
 
-HOOK = r"""#!/bin/sh
-# pre-push gate: python3 scripts/branchcheck.py --install-hook
-#
-# push to live -> BOTH rules on the pushed commit. `deploy` stops a deploy
-#                 missing main's fixes; `lean` stops agent files and dev tooling
-#                 reaching what cPanel pulls.
-# push to main -> nothing to check about live (main is legitimately ahead of
-#                 live until the next build), so only doccheck runs.
-#
-# Both pushes also run scripts/doccheck.py: the README must agree with the
-# source it describes (version, cited paths, seed credentials, test count).
-# Those are the mistakes code review never catches, because docs are prose.
-#
-# Bypass once with: git push --no-verify
-status=0
-while read -r local_ref local_sha remote_ref remote_sha; do
+
+# The installed hooks only hand over to scripts in the checkout being used, so a
+# rule change reaches every clone with the code instead of waiting for a
+# reinstall. Keep logic out of these two texts: they are what can go stale.
+PRE_PUSH = r"""#!/bin/sh
+# Thin wrapper, installed by: python3 scripts/branchcheck.py --install-hook
+# The checks live in scripts/pre-push.sh; edit them there.
+[ -f scripts/pre-push.sh ] && exec sh scripts/pre-push.sh "$@"
+while read -r _ _ remote_ref _; do
   case "$remote_ref" in
-    refs/heads/live) rule=both ;;
-    refs/heads/main) rule= ;;
-    *) continue ;;
+    refs/heads/live|refs/heads/main)
+      echo "PUSH BLOCKED ($remote_ref): this checkout has no scripts/pre-push.sh, so nothing can be checked." >&2
+      echo "  Push from a checkout of current main, or bypass once with --no-verify." >&2
+      exit 1 ;;
   esac
-  doc_flag=
-  [ "$remote_ref" = refs/heads/live ] && doc_flag=--release
-  case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
-  if [ "$remote_ref" = refs/heads/live ] && ! out=$(python3 scripts/branchcheck.py --rule "$rule" --live-ref "$local_sha" 2>&1); then
-    echo "$out"
-    echo ""
-    echo "PUSH BLOCKED ($remote_ref). Fix the above, or bypass with --no-verify."
-    status=1
-  fi
-  if ! out=$(python3 scripts/doccheck.py $doc_flag 2>&1); then
-    echo "$out"
-    echo ""
-    echo "PUSH BLOCKED (docs). Fix the above, or bypass with --no-verify."
-    status=1
-  fi
 done
-exit $status
+exit 0
 """
+
+# Older branches lack the script. Blocking every commit there would only teach
+# --no-verify, so this one says it was skipped and lets the commit through.
+PRE_COMMIT = r"""#!/bin/sh
+# Thin wrapper, installed by: python3 scripts/branchcheck.py --install-hook
+# The check lives in scripts/pre-commit.sh; edit it there.
+[ -f scripts/pre-commit.sh ] && exec sh scripts/pre-commit.sh "$@"
+echo "pre-commit: this checkout has no scripts/pre-commit.sh; the workspace check was skipped." >&2
+exit 0
+"""
+
+HOOKS = {"pre-push": PRE_PUSH, "pre-commit": PRE_COMMIT}
 
 
 def git(*args: str) -> str:
@@ -116,42 +109,47 @@ def ref_exists(ref: str) -> bool:
     )
 
 
-# pre-commit gate: the main checkout lives on `workspace` and stays
-# commit-free (AGENTS.md "Where things live"); ticket work belongs in a worktree.
-PRE_COMMIT = r"""#!/bin/sh
-# pre-commit gate: python3 scripts/branchcheck.py --install-hook
-if [ "$(git branch --show-current)" = "workspace" ]; then
-    echo "pre-commit: refusing to commit on 'workspace' (the main checkout stays commit-free)." >&2
-    echo "  Work in a worktree: git worktree add -b <branch> ../<dir> origin/main" >&2
-    echo "  (bypass once with: git commit --no-verify)" >&2
-    exit 1
-fi
-"""
-
-
 def is_site_only(path: str) -> bool:
     return path in SITE_ONLY or path.startswith(SITE_ONLY_PREFIXES)
 
 
+def hook_path(name: str) -> str:
+    return git("rev-parse", "--git-path", f"hooks/{name}").strip()
+
+
 def install_hook() -> int:
-    path = git("rev-parse", "--git-path", "hooks/pre-push").strip()
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(HOOK)
-    subprocess.run(["chmod", "+x", path], check=True)
-    commit_path = git("rev-parse", "--git-path", "hooks/pre-commit").strip()
-    with open(commit_path, "w", encoding="utf-8") as fh:
-        fh.write(PRE_COMMIT)
-    subprocess.run(["chmod", "+x", commit_path], check=True)
-    print(f"installed pre-commit gate at {commit_path} (no commits on 'workspace')")
-    print(f"installed pre-push gate at {path}")
-    print("  push to live -> deploy + lean rules on the pushed commit")
-    print("  both pushes  -> doccheck (README claims match source)")
+    for name, text in HOOKS.items():
+        path = hook_path(name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(path, 0o755)
+        print(f"installed {name} wrapper at {path} (runs scripts/{name}.sh)")
     return 0
+
+
+def stale_hooks() -> list[str]:
+    """Installed hooks that are not the current wrapper. A hook that is not
+    installed at all (CI, a fresh clone) is a choice, not drift."""
+    stale = []
+    for name, text in HOOKS.items():
+        path = hook_path(name)
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            if fh.read() != text or not os.access(path, os.X_OK):
+                stale.append(name)
+    return stale
 
 
 def main() -> int:
     if "--install-hook" in sys.argv:
         return install_hook()
+
+    # Advisory: a stale hook says nothing about the branches being checked.
+    for name in stale_hooks():
+        print(f"WARN: the installed {name} hook differs from the expected wrapper, so its checks may be out of date.")
+        print("  Reinstall: python3 scripts/branchcheck.py --install-hook")
 
     remote = "--remote" in sys.argv
     main_ref = "origin/main" if remote else "main"

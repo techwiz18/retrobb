@@ -1,0 +1,1 @@
+- New helpers `local_time_html()` and `ban_term_html()`. `AuthController::banMessage()` is gone: the `auth/login` view takes the ban row as `ban`, and a member signed out by a ban gets `$_SESSION['flash_ban']` (`expires_at`, `reason`) instead of a `flash_error` string.

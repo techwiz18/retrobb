@@ -42,8 +42,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   derives every name, so parallel worktrees cannot collide:
   `sh scripts/gate.sh <ns 0-99|auto> [suite…]` builds the throwaway board
   (`retrobb_<ns>`, `:81<ns>`, `retrobb-test-<ns>`) and runs the suites against
-  the same values, which it writes to `storage/test.env` (exported, so
-  `. storage/test.env` gives the matching env). `sh scripts/testenv.sh` alone
+  the same values. `sh scripts/testenv.sh` alone
   only rebuilds the board; it takes no namespace argument (only
   `RETROBB_TEST_NS` or `--down`) and rejects anything else. Adding a migration?
   Read `docs/ops/migrations.md` first. HTTP suites: import `scripts/_webtest.py` (`session`, `get`, `post`,
@@ -53,9 +52,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `retrobb_live`.
 - **Start MySQL first:** `sh scripts/mysql-up.sh` (idempotent). Without it
   `gate.sh` and `testenv.sh` fail confusingly.
-- **Gate lifecycle.** `gate.sh` tears its board down when it ends, and the full
+- **Gate lifecycle.** `gate.sh` removes its container and databases when it ends
+  (`RETROBB_TEST_KEEP=1` keeps them), and the full
   run takes about four minutes: run it in the background. To poke a board by
   hand (browser, curl), run `sh scripts/testenv.sh`, then `. storage/test.env`
+  (exported; written only for hand-run boards, each with its own config, so a
+  gate can run beside one)
   and use the port it names (a bare `testenv.sh` is :8081, not the gate's
   `:81<ns>`); finish with `sh scripts/testenv.sh --down`.
 - No host PHP: lint and test in Docker via `sh scripts/lint.sh` and
@@ -63,7 +65,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   concurrent checkouts. **Use `auto` by default for concurrent work**: it
   reserves the lowest free namespace and prints it. A hand-picked one must be
   one no other worktree or running `retrobb-test-<ns>` container holds (a foreign container is refused, not
-  adopted, and `storage/test.env` names only the latest run).
+  adopted).
 
 ## Infrastructure (Docker)
 
@@ -79,9 +81,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 - **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
-- `sh scripts/testenv.sh --down` tears down what `testenv`/`gate` left behind:
-  the container named in `storage/test.env`, that file's
-  `RETROBB_TEST_DB`/`RETROBB_INSTALL_DB`, and the env file itself. It refuses
+- `sh scripts/testenv.sh --down` removes the board in `storage/test.env` (container,
+  databases, config, env file); prefix `RETROBB_TEST_NS=<ns>` for another one,
+  such as a gate kept with `RETROBB_TEST_KEEP=1`. It refuses
   any database that is not a test one, so it cannot reach `retrobb_live`.
 
 ## Test discipline (learned the hard way)
@@ -143,9 +145,11 @@ Durable facts:
   in `techwiz18/techwiz-dad-hub`. After a deploy, run
   `sh scripts/livecheck.sh`.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
-  *Branch discipline* below). Run `--remote` after any push; a pre-push hook
-  is installed with `--install-hook`, which also installs a pre-commit hook that
-  refuses commits on `workspace`.
+  *Branch discipline* below). Run `--remote` after any push. `--install-hook`
+  installs thin wrappers around `scripts/pre-push.sh` and `scripts/pre-commit.sh`
+  (edit those, no reinstall needed; `branchcheck` warns when an installed hook
+  is not the current wrapper). The pre-commit one refuses commits on
+  `workspace`.
 
 ## Branch discipline
 

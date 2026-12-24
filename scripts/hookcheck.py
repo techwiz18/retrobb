@@ -15,12 +15,13 @@ import glob, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
-TESTCFG = os.path.join(ROOT, 'storage', 'test-config.php')
+TESTCFG = BOARD_CONFIG
 LOG = os.path.join(ROOT, 'storage', 'zz23-pageusers.jsonl')
 MEMBER = 'zz23_pageuser'
 MEMBER_PW = 'password123'

@@ -2,7 +2,7 @@
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>"><?= e($topic['title']) ?></a> &raquo; Move</div>
 <h1 class="maintitle">Move topic</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
-<form method="post" class="form">
+<form method="post" action="<?= e(url('/topic/' . (int) $topic['id'] . '/move')) ?>" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>
   <label>Destination forum<br>
   <select name="forum_id">

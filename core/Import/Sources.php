@@ -64,8 +64,14 @@ final class Sources
     /** "Pick phpBB, SMF or MyBB." */
     public static function pickPrompt(): string
     {
+        return 'Pick ' . self::namesOr() . '.';
+    }
+
+    /** "phpBB, SMF or MyBB" */
+    public static function namesOr(): string
+    {
         $names = array_map(static fn (string $k): string => self::name($k), self::keys());
         $last = array_pop($names);
-        return 'Pick ' . ($names ? implode(', ', $names) . ' or ' : '') . $last . '.';
+        return ($names ? implode(', ', $names) . ' or ' : '') . $last;
     }
 }

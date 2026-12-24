@@ -1,0 +1,1 @@
+- New `Mail::sendMessage()` builds the HTML (`views/mail/message.php`) and plain-text versions of a mail from one description. `Mail::send()` takes an optional fourth argument, the HTML version, sent beside the plain text.

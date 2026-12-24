@@ -12,10 +12,11 @@ parents, and keeps every row. The scratch database and config are removed.
 import os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test') + '_myisam'
-SRC = os.path.join(ROOT, 'storage', 'test-config.php')
+SRC = BOARD_CONFIG
 CFG = os.path.join(tempfile.mkdtemp(prefix='enginetest'), 'config.php')
 
 

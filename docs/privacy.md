@@ -4,7 +4,7 @@ What RetroBB keeps about members, and what it removes when a member is erased or
 
 ## Erasure
 
-Erasure removes a member's identity and personal data. Their contributions stay, attributed to the shared **Deleted user** account. A member can ask for it (password and MFA, then a 14-day **Pending erasure** with an email cancel link) or an admin can do it at once (AdminCP, Users, Erase, after typing the username); only a super admin can erase staff, and a super admin or the last admin can never be erased.
+Erasure removes a member's identity and personal data. Their contributions stay, attributed to the shared **Deleted user** account. A member can ask for it (password and MFA, then a 14-day **Pending erasure** with emailed links to cancel it or to erase at once) or an admin can do it at once (AdminCP, Users, Erase, after typing the username); only a super admin can erase staff, and a super admin or the last admin can never be erased.
 
 **Removed**
 - The user row: email, bio, avatar URL, password hash, username.
@@ -12,7 +12,7 @@ Erasure removes a member's identity and personal data. Their contributions stay,
 - Reactions the member gave and alerts they received.
 - Read-tracking, drafts, password resets, login-throttle rows, remember-me tokens.
 - MFA credentials and recovery codes, and email verification records.
-- A pending self-service request's cancel tokens (the request itself is the member's row).
+- A pending self-service request's emailed-link tokens (the request itself is the member's row).
 
 **Kept, and why**
 - Posts and topics, as written, so threads other members replied to stay readable. Quotes in other posts are untouched.
@@ -26,9 +26,9 @@ Per-post IP addresses are not stored. The username becomes free to register stra
 
 ### Pending erasure (self-service)
 
-A member asks from account settings with their password (and second factor, if enrolled). Nothing is removed yet: the account records the request time, every session and remember-me token is revoked, posting and messaging stop, and a single-use cancel link is emailed. The link is stored only as a hash, works once, stops working when the 14 days end, and at most three are issued per member per hour; wrong tokens are throttled per address. Signing in during the period shows only a cancel page, and cancelling restores the account exactly as it was. Content stays visible under the member's name until erasure.
+A member asks from account settings with their password (and second factor, if enrolled). Nothing is removed yet: the account records the request time, every session and remember-me token is revoked, posting and messaging stop, and one email goes out with two links: one cancels, the other ("Erase my account now") erases at once. Each link has its own token, stored only as a hash; neither can do the other's job. Opening either link changes nothing until the member confirms on the page. Both die when either is used, when the member cancels after signing in, and when the 14 days end. At most three emails are issued per member per hour, and wrong tokens are throttled per address. Signing in during the period shows only a cancel page, and cancelling restores the account exactly as it was. Erasing at once skips the rest of the 14 days and cannot be undone; it needs the emailed link, not just a sign-in, because the wait also protects a member whose account was broken into. Content stays visible under the member's name until erasure.
 
-There is no scheduler. After 14 days the erasure runs on the first sign-in attempt for that account, or when an admin loads AdminCP, Pending erasures (which lists who is pending and since when, and offers "Run now" to erase early). A database lock makes two simultaneous triggers erase once. A member the routine refuses (for example one who became the last admin during the period) stays pending and is reported in the server log.
+There is no scheduler and no cron job to set up. Once the 14 days have passed, an ordinary visit to the board, guests included, runs the erasure: page views check for overdue accounts at most once an hour for the whole board, after the page has been sent. On a board nobody visits, it waits for the next visit. It also runs on a sign-in attempt for that account, and when an admin loads AdminCP, Pending erasures (which lists who is pending and since when, and offers "Run now" to erase early). A database lock makes two simultaneous triggers erase once. A member the routine refuses (for example one who became the last admin during the period) stays pending, is tried again at the next check, and is reported in the server log each time.
 
 ## Data export
 
@@ -46,4 +46,4 @@ No plugin catalog is configured by default. Catalogs you add under AdminCP, Plug
 
 ## Email
 
-Self-service erasure sends a confirmation and a cancel link, so it needs a Board URL (Settings) to build that link; without one it is unavailable and an admin erases the account on request. The board sends mail through PHP's `mail()` and cannot tell whether the host actually delivers it, so it does not check that: if mail is broken on your host the request still starts, the member is told the email could not be sent, and signing in within 14 days still cancels it.
+Self-service erasure emails links to cancel or to erase at once, so it needs a Board URL (Settings) to build them; without one it is unavailable and an admin erases the account on request. The board sends mail through PHP's `mail()` and cannot tell whether the host actually delivers it, so it does not check that: if mail is broken on your host the request still starts, the member is told the email could not be sent, and signing in within 14 days still lets them cancel. Erasing at once then needs an admin.

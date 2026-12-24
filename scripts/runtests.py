@@ -79,6 +79,18 @@ def failure_lines(out, limit=10):
     return [ln.strip() for ln in out.splitlines() if ln.startswith('FAIL ')][:limit]
 
 
+def skip_lines(out):
+    """What a passing suite did not run (`SKIP …`), so "ok" cannot hide it."""
+    return [ln.strip() for ln in out.splitlines() if ln.startswith('SKIP ')]
+
+
+def server_lines(log, limit=20):
+    """The last server log lines that say something: php -S logs an Accepted
+    and a Closing line per connection, which would crowd out the errors."""
+    return [ln for ln in log.strip().splitlines()
+            if not re.search(r' (Accepted|Closing)$', ln)][-limit:]
+
+
 def main(argv):
     suites = [a for a in argv if a != '--up'] or SUITES
 
@@ -106,24 +118,29 @@ def main(argv):
         ok, secs, tail, out = run_suite(name)
         results.append((name, ok, secs))
         print('%-14s %-4s  %5.1fs' % (name, 'ok' if ok else 'FAIL', secs))
-        if not ok:
+        log = failure_dir / (name + '.log')
+        if ok:
+            log.unlink(missing_ok=True)  # an old failure must not outlive the fix
+            for ln in skip_lines(out):
+                print('              | ' + ln)
+        else:
             # Failing assertions first; the output tail only when none (a crash).
             for ln in failure_lines(out) or tail:
                 print('              | ' + ln)
             failure_dir.mkdir(parents=True, exist_ok=True)
-            log = failure_dir / (name + '.log')
             log.write_text(out, encoding='utf-8')
             print('              > full output: %s' % log)
             board = os.environ.get('RETROBB_TEST_NAME')
             if board:
                 logs = subprocess.run(
-                    ['docker', 'logs', '--tail', '20', board],
+                    ['docker', 'logs', '--tail', '400', board],
                     capture_output=True, text=True,
                 )
-                server = ((logs.stdout or '') + (logs.stderr or '')).strip()
+                server = server_lines((logs.stdout or '') + (logs.stderr or ''))
                 if server:
-                    print('              > %s last 20 lines:' % board)
-                    for ln in server.splitlines()[-20:]:
+                    print('              > %s last %d log lines (connections omitted):'
+                          % (board, len(server)))
+                    for ln in server:
                         print('              | ' + ln)
 
     failed = [n for n, ok, _ in results if not ok]
