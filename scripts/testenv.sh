@@ -13,7 +13,13 @@
 #              retrobb-test-43, install :8243, bin :8343)
 #   fixture  : bin/migrate.php --seed  -> admin/PixelMod/dialup_dan/Guest_2003,
 #              categories/forums/topics at fixed ids 1..N
-#   --down   : remove this worktree's board, its databases and storage/test.env
+#   config   : storage/test-config.<container>.php, mounted by that board only
+#   env      : storage/test.env.<container>, the record of that board. A board
+#              started by hand is also storage/test.env; a gate's is not, so a
+#              gate never takes over the name of the board you are looking at.
+#   --down   : remove the board storage/test.env names, or the one
+#              RETROBB_TEST_NS / RETROBB_TEST_NAME picks: container, databases,
+#              config and env files
 #
 # Never touches retrobb_live (user data), retrobb (scratch) or the dev board
 # on :8080. Idempotent: re-running drops and rebuilds retrobb_test.
@@ -35,6 +41,7 @@ esac
 # worktrees cannot collide and an agent cannot mix one run's DB with another's
 # port. NS is 0-99; explicit RETROBB_TEST_* variables still win.
 NS="${RETROBB_TEST_NS:-}"
+PICKED="${NS}${RETROBB_TEST_NAME:-}"
 if [ -n "$NS" ]; then
     case "$NS" in
         *[!0-9]*) echo "testenv: RETROBB_TEST_NS must be an integer 0-99 (got '$NS')" >&2; exit 2 ;;
@@ -63,7 +70,9 @@ export RETROBB_TEST_BASE="${RETROBB_TEST_BASE:-http://localhost:$PORT}"
 export RETROBB_TEST_DB="$DB"
 export RETROBB_TEST_PORT="$PORT"
 export RETROBB_TEST_NAME="$NAME"
-CFG="${ROOT}/storage/test-config.php"
+CFG="${ROOT}/storage/test-config.${NAME}.php"
+CURRENT="${ROOT}/storage/test.env"
+RECORD="${CURRENT}.${NAME}"
 
 # Run from the repo root. (Do NOT require config.php — it is gitignored, so a
 # fresh CI checkout has none; the test board gets its own generated config.)
@@ -73,14 +82,21 @@ if [ ! -f "${ROOT}/bin/migrate.php" ]; then
 fi
 
 if [ "${1:-}" = "--down" ]; then
-    # Tear down the board this worktree started. Names come from
-    # storage/test.env, the record of what was started, so nothing is
-    # re-typed by hand — and the guard below keeps a stray retrobb_live out.
-    if [ ! -f "${ROOT}/storage/test.env" ]; then
-        echo "testenv: no storage/test.env; nothing to tear down" >&2
+    # Tear down a board this worktree started. Names come from the record of
+    # what was started, so nothing is re-typed by hand — and the guard below
+    # keeps a stray retrobb_live out. A picked board must have its own record:
+    # falling back to storage/test.env could remove a different one.
+    if [ -n "$NS" ] && [ "$NAME" != "retrobb-test-$NS" ]; then
+        # e.g. a shell that sourced another board's env: do not guess.
+        echo "testenv: RETROBB_TEST_NS=$NS and RETROBB_TEST_NAME=$NAME name different boards; unset one" >&2
         exit 2
     fi
-    . "${ROOT}/storage/test.env"
+    if [ -n "${PICKED}" ]; then FROM="${RECORD}"; else FROM="${CURRENT}"; fi
+    if [ ! -f "${FROM}" ]; then
+        echo "testenv: no ${FROM#"${ROOT}"/}; nothing to tear down" >&2
+        exit 2
+    fi
+    . "${FROM}"
     case "${RETROBB_TEST_NAME}" in
         retrobb|/retrobb)
             echo "testenv: refusing to remove '${RETROBB_TEST_NAME}' (the live board)" >&2
@@ -114,10 +130,13 @@ if [ "${1:-}" = "--down" ]; then
         sql="${sql} DROP DATABASE IF EXISTS \`${RETROBB_INSTALL_DB}\`;"
     fi
     if ! docker exec retrobb-mysql mysql -uroot -proot -e "${sql}" 2>/dev/null; then
-        echo "testenv: database cleanup failed; kept storage/test.env for retry" >&2
+        echo "testenv: database cleanup failed; kept ${FROM#"${ROOT}"/} for retry" >&2
         exit 1
     fi
-    rm -f "${ROOT}/storage/test.env" "${ROOT}/storage/test-config.php"
+    rm -f "${CURRENT}.${RETROBB_TEST_NAME}" "${ROOT}/storage/test-config.${RETROBB_TEST_NAME}.php"
+    if grep -qx "export RETROBB_TEST_NAME=${RETROBB_TEST_NAME}" "${CURRENT}" 2>/dev/null; then
+        rm -f "${CURRENT}"
+    fi
     echo "testenv: tore down ${RETROBB_TEST_NAME} and ${RETROBB_TEST_DB}"
     exit 0
 fi
@@ -151,11 +170,12 @@ PHP
 # Only when one was given — an empty value breaks its int(NS).
 NS_LINE=""
 if [ -n "$NS" ]; then NS_LINE="export RETROBB_TEST_NS=${NS}"; fi
-cat > "${ROOT}/storage/test.env" <<ENV
+cat > "${RECORD}" <<ENV
 export RETROBB_TEST_BASE=${RETROBB_TEST_BASE}
 export RETROBB_TEST_DB=${RETROBB_TEST_DB}
 export RETROBB_TEST_PORT=${RETROBB_TEST_PORT}
 export RETROBB_TEST_NAME=${RETROBB_TEST_NAME}
+export RETROBB_TEST_CONFIG=${CFG}
 export RETROBB_INSTALL_DB=${RETROBB_INSTALL_DB}
 export RETROBB_INSTALL_NAME=${RETROBB_INSTALL_NAME}
 export RETROBB_INSTALL_PORT=${RETROBB_INSTALL_PORT}
@@ -163,6 +183,7 @@ export RETROBB_BIN_NAME=${RETROBB_BIN_NAME}
 export RETROBB_BIN_PORT=${RETROBB_BIN_PORT}
 ${NS_LINE}
 ENV
+[ "${RETROBB_TEST_GATE:-}" = "1" ] || cp "${RECORD}" "${CURRENT}"
 
 # MySQL must be up (starts the container if needed).
 sh scripts/mysql-up.sh >/dev/null 2>&1 || true

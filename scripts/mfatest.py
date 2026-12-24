@@ -34,6 +34,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 try:  # Preferred; the openssl CLI fallback below needs no Python packages.
     from cryptography.hazmat.primitives import hashes as _hashes
@@ -1659,7 +1660,7 @@ try:
     check('a passkey-minted recovery code signs in', loc.endswith('/alerts'), loc)
 
     # A missing app key refuses passkey enrollment as well as TOTP (spec #49).
-    cfg_path = os.path.join(ROOT, 'storage', 'test-config.php')
+    cfg_path = BOARD_CONFIG
     with open(cfg_path) as fh:
         cfg_orig = fh.read()
     try:
@@ -2460,7 +2461,7 @@ try:
     # mount (rename() there is EBUSY), so the write paths run on probe boards
     # built from their own copy of the app and their own config file.
     main_base = base
-    cfg_src = os.path.join(ROOT, 'storage', 'test-config.php')
+    cfg_src = BOARD_CONFIG
     with open(cfg_src) as fh:
         live_cfg = fh.read()
     keyless_cfg = re.sub(r"'app_key' => '[^']*'", "'app_key' => ''", live_cfg)

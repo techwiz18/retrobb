@@ -26,11 +26,12 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import BOARD_CONFIG
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CFG = os.path.join(ROOT, 'storage', 'test-config.php')
+CFG = BOARD_CONFIG
 PLUGINS = os.path.join(ROOT, 'plugins')
 MARKER_KEY = 'plugins_backfill_done'
 PID = os.getpid()

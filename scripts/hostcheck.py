@@ -22,12 +22,13 @@ import http.cookiejar, os, re, subprocess, sys, time
 import urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
-CFG = os.path.join(ROOT, 'storage', 'test-config.php')
+CFG = BOARD_CONFIG
 HEADER = 'X-Forwarded-Host'
 V6_PID = '/tmp/hostcheck-v6.pid'
 

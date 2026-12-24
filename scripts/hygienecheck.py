@@ -912,6 +912,11 @@ def main():
           got == ['FAIL users page — (None, 1)'], got)
     check('runtests.failure_lines is empty for a crash with no FAIL lines',
           runtests.failure_lines('Traceback (most recent call last):\nboom\n') == [])
+    check('runtests.skip_lines picks what a passing suite skipped',
+          runtests.skip_lines('PASS a\nSKIP v0.4: no zip\nRESULT: 1 passed\n') == ['SKIP v0.4: no zip'])
+    check('runtests.server_lines keeps errors and drops connection noise',
+          runtests.server_lines('[x] 1.2.3.4:5 Accepted\n[x] PHP Warning:  boom\n'
+                                '[x] 1.2.3.4:5 Closing\n') == ['[x] PHP Warning:  boom'])
 
     # Shared-fixture ids (user/forum/sender). A `WHERE id=<n>` lookup is
     # allowed: testenv seeds canonical row ids, but the shared user/forum
