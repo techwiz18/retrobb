@@ -115,6 +115,16 @@ the demo seeder, `bin/seed.php`, so run `php bin/migrate.php` there).
    name in the top bar → *Edit profile* → Change password.
 2. **Make your boards.** AdminCP → **Structure**: add categories and forums,
    then order them with the ↑ ↓ buttons.
+   - **Staff-only posting** (an announcements forum everyone can read): in
+     Structure, edit the forum, choose **Permissions**, then press
+     **Staff-only posting**. It sets Member “Start topics” to Block and, where a
+     parent forum blocks Mod or Admin, sets theirs to Allow. Nothing else
+     changes, so a Block already set on this forum for Mod or Admin stays; the
+     page warns you, and you set theirs to Allow and save.
+     Members can still read and reply.
+   - That is different from a hidden forum, which a viewer may not view at
+     all: to hide one from guests and members, set View to Block for Guest and
+     Member.
 3. **Set your Board URL.** AdminCP → **Settings** → Board URL. Optional, but
    leave it blank and the dashboard nags you: it drives canonical links, the
    sitemap, and the fallback mail sender.

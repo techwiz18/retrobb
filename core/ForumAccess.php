@@ -254,13 +254,29 @@ final class ForumAccess
      */
     public static function save(int $forumId, array $post): array
     {
+        $cells = [];
+        foreach (self::GROUPS as $group) {
+            foreach (self::ACTIONS as $action) {
+                $raw = (string) ($post['perm_' . $group . '_' . $action] ?? '');
+                $cells[$group][$action] = $raw === '1' ? true : ($raw === '0' ? false : null);
+            }
+        }
+        return self::saveCells($forumId, $cells);
+    }
+
+    /**
+     * Store a forum's overrides, shaped as overrides() returns them: a cell
+     * that is null or absent inherits. Returns what save() does.
+     */
+    private static function saveCells(int $forumId, array $cells): array
+    {
         $pdo = Db::pdo();
         $kept = [];
         foreach (self::GROUPS as $group) {
             $cols = [];
             foreach (self::ACTIONS as $action) {
-                $raw = (string) ($post['perm_' . $group . '_' . $action] ?? '');
-                $cols[$action] = $raw === '1' ? 1 : ($raw === '0' ? 0 : null);
+                $value = $cells[$group][$action] ?? null;
+                $cols[$action] = $value === null ? null : (int) $value;
                 if ($cols[$action] !== null) {
                     $kept[] = $group . '.' . $action . '=' . $cols[$action];
                 }
@@ -279,6 +295,24 @@ final class ForumAccess
         self::$loaded = false;
         self::$broken = false;
         return $kept;
+    }
+
+    /**
+     * "Staff-only posting" (issue #260): Member start = Block. Mod and Admin
+     * get an explicit Allow only where they inherit a block from a parent
+     * forum; every other cell keeps its stored setting. Returns what save() does.
+     */
+    public static function saveStaffOnlyPosting(int $forumId): array
+    {
+        $cells = self::overrides($forumId);
+        $effective = self::matrix($forumId);
+        $cells['member'][self::START] = false;
+        foreach (['mod', 'admin'] as $group) {
+            if (($cells[$group][self::START] ?? null) === null && !$effective[$group][self::START]) {
+                $cells[$group][self::START] = true;
+            }
+        }
+        return self::saveCells($forumId, $cells);
     }
 
     /**

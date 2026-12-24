@@ -15,7 +15,9 @@ The tier rules (core/Guard.php and the controller guards):
     super   Auth::isSuper()
 
 A row is refused before it touches data: 403 for a tier page, or a 302 to
-/login?next= for a member page. The suite creates its own users, topics,
+/login?next= for a member page. A closing section (issue #258) pins the Forum permission override
+Member "Start topics" = Block per group: the button, the form and its submit.
+The suite creates its own users, topics,
 reports, bans and drafts, so it is order-independent; cleanup removes every
 row it made in a finally block. Destructive super-only actions (migrate,
 repair, reset-all, feature save) are driven with a stale token: the tier gate
@@ -39,6 +41,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html import unescape
 from _harness import check, finish
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +49,8 @@ base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 PW = 'password123'
+os.environ.setdefault('RETROBB_TEST_BASE', base)  # _webtest reads it on import
+import _webtest as web
 
 TIERS = ['guest', 'member', 'mod', 'admin', 'super']
 RANK = {'guest': 0, 'member': 1, 'mod': 2, 'admin': 3, 'super': 4}
@@ -211,6 +216,8 @@ def cleanup():
     sql("DELETE FROM modlog WHERE actor_id IN (%s)" % inu)
     sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.title LIKE 'zz13 %'")
     sql("DELETE FROM topics WHERE title LIKE 'zz13 %'")
+    sql("DELETE FROM forum_permissions WHERE forum_id IN "
+        "(SELECT id FROM forums WHERE name LIKE 'zz13 %')")
     sql("DELETE FROM forums WHERE name LIKE 'zz13 %'")
     sql("DELETE FROM categories WHERE title LIKE 'zz13 %'")
     sql("DELETE FROM users WHERE username LIKE 'zz13%'")
@@ -267,6 +274,181 @@ def make_report(who, post_id_, reason):
     return int_sql("SELECT id FROM reports WHERE post_id=%d AND reporter_id=%d "
                    "AND status='open' ORDER BY id DESC LIMIT 1"
                    % (post_id_, SESS[who]['id']))
+
+
+# ---- forum permission fixtures (issue #258) -----------------------------
+
+def mkforum(name):
+    """A forum in its own category, with no overrides. `name` starts 'zz13 '."""
+    sql("INSERT INTO categories (title, sort) VALUES ('%s', 99)" % name)
+    cat = int_sql("SELECT id FROM categories WHERE title='%s'" % name)
+    sql("INSERT INTO forums (category_id, name, slug, description, sort) "
+        "VALUES (%d, '%s', '%s', '', 99)" % (cat, name, name.replace(' ', '-')))
+    fid = int_sql("SELECT id FROM forums WHERE name='%s'" % name)
+    if not fid:
+        die('could not create forum ' + name)
+    return fid
+
+
+def web_login(user=None):
+    """A follow-redirects browser from _webtest, signed in unless a guest."""
+    op = web.session()
+    if user is not None:
+        web.login(op, user, PW)
+        if 'Log out' not in web.get(op, '/')[2]:
+            die('could not sign in ' + user)
+    return op
+
+
+def post_permissions(admin, fid, fields, action=''):
+    """Take the token from a forum's permissions page and post one of its
+    forms; returns what submit() does."""
+    path = '/admin/forum/%d/permissions' % fid
+    token = web.csrf(web.get(admin, path)[2])
+    return submit(admin, path + action, dict(fields, csrf=token))
+
+
+def set_overrides(admin, fid, fields):
+    """Save a forum's permission matrix through the AdminCP form. `fields` is
+    perm_<group>_<action>: '0'; every cell left out is Inherit."""
+    post_permissions(admin, fid, fields)
+
+
+def submit(op, path, fields):
+    """Like web.post, but a refusal comes back as (status, url, html)."""
+    try:
+        url, html = web.post(op, path, fields)
+        return 200, url, html
+    except urllib.error.HTTPError as e:
+        return e.code, e.url, e.read().decode()
+
+
+def blocked_start_checks(label, slug, apply_block):
+    """Member "Start topics" = Block: what each group sees and may do.
+    `apply_block(admin, fid)` is how the admin sets it: the matrix form
+    (issue #258) or the Staff-only posting preset (issue #260). `slug` keys
+    this run's forum ('zz13 <slug>') and users."""
+    closed = 'New topics are closed in this forum.'
+    fid = mkforum('zz13 %s' % slug)
+    forum_page = '/forum/zz13-%s.f%d' % (slug, fid)
+    new_path = '/new-topic/%d' % fid
+    button = 'new-topic/%d"' % fid
+    ops = {}
+    for who in ('member', 'mod', 'admin'):
+        mkuser('zz13_%s_%s' % (slug, who), who)
+        ops[who] = web_login('zz13_%s_%s' % (slug, who))
+    ops['guest'] = web_login()
+
+    def topics(who):
+        return int_sql("SELECT COUNT(*) FROM topics WHERE forum_id=%d "
+                       "AND title='zz13 %s %s'" % (fid, slug, who))
+
+    def post_topic(who):
+        # A real token, so only the permission can be what refuses it.
+        token = web.csrf(web.get(ops[who], '/login' if who == 'guest' else '/')[2])
+        return submit(ops[who], new_path, {'csrf': token, 'title': 'zz13 %s %s' % (slug, who),
+                                           'body': 'zz13 staff only body'})
+
+    st, _url, html = web.get(ops['member'], forum_page)
+    check(label + ': member has the button before the override',
+          st == 200 and button in html, st)
+
+    apply_block(ops['admin'], fid)
+    rows = sql("SELECT group_name, IFNULL(can_view,'-'), IFNULL(can_reply,'-'), "
+               "IFNULL(can_start,'-') FROM forum_permissions WHERE forum_id=%d" % fid)
+    check(label + ': the only override is Member start = Block',
+          rows == 'member\t-\t-\t0', repr(rows))
+
+    st, _url, html = web.get(ops['member'], forum_page)
+    check(label + ': member reads the forum, no New Topic button',
+          st == 200 and button not in html and '+ New Topic' not in html, st)
+    st, _url, html = web.get(ops['member'], new_path)
+    check(label + ': member GET is 403 with the reason',
+          st == 403 and closed in html, st)
+    st, _url, html = post_topic('member')
+    check(label + ': member POST is 403 with the reason',
+          st == 403 and closed in html, st)
+    check(label + ': member POST stored no topic', topics('member') == 0,
+          topics('member'))
+
+    # Guests: current behaviour is a log-in prompt and a redirect to sign in.
+    st, _url, html = web.get(ops['guest'], forum_page)
+    check(label + ': guest gets the log-in prompt, no New Topic button',
+          st == 200 and 'Log in to post' in html and '+ New Topic' not in html
+          and button not in html, st)
+    _st, url, _html = post_topic('guest')
+    check(label + ': guest POST sent to log in', '/login?next=' in url, url)
+    check(label + ': guest POST stored no topic', topics('guest') == 0,
+          topics('guest'))
+
+    for who in ('mod', 'admin'):
+        st, _url, html = web.get(ops[who], forum_page)
+        check(label + ': %s has the New Topic button' % who,
+              st == 200 and '+ New Topic' in html and button in html, st)
+        st, _url, html = web.get(ops[who], new_path)
+        check(label + ': %s GET shows the form' % who,
+              st == 200 and 'name="title"' in html, st)
+        st, url, _html = post_topic(who)
+        check(label + ': %s POST opens the new topic' % who,
+              st == 200 and '/topic/' in url, '%s %s' % (st, url))
+        check(label + ': %s POST stored the topic' % who, topics(who) == 1,
+              topics(who))
+
+
+def apply_preset(admin, fid):
+    """Press the permissions page's Staff-only posting button. Returns the
+    (success, error) messages the landing page shows, '' for none."""
+    html = post_permissions(admin, fid, {}, '/staff-only')[2]
+    found = [re.search(r'<div class="flash-%s">(.*?)</div>' % kind, html, re.S)
+             for kind in ('ok', 'error')]
+    return tuple(unescape(m.group(1)) if m else '' for m in found)
+
+
+def cells(fid):
+    """A forum's stored overrides: group:view,reply,start ('-' = inherit)."""
+    return sql("SELECT CONCAT(group_name, ':', IFNULL(can_view,'-'), ',', "
+               "IFNULL(can_reply,'-'), ',', IFNULL(can_start,'-')) "
+               "FROM forum_permissions WHERE forum_id=%d ORDER BY group_name" % fid).split()
+
+
+def preset_cell_checks():
+    """What the preset writes beyond Member start = Block (issue #260)."""
+    mkuser('zz13_preset_admin', 'admin')
+    admin = web_login('zz13_preset_admin')
+
+    fid = mkforum('zz13 preset cells')
+    set_overrides(admin, fid, {'perm_guest_view': '0', 'perm_member_view': '1',
+                               'perm_member_reply': '0', 'perm_member_start': '1',
+                               'perm_mod_reply': '1'})
+    said = apply_preset(admin, fid)
+    check('preset: with staff free to post it reports plain success',
+          said == ('Staff-only posting set.', ''), said)
+    check('preset: View, Reply and other groups are untouched',
+          cells(fid) == ['guest:0,-,-', 'member:1,0,0', 'mod:-,1,-'], cells(fid))
+
+    parent = mkforum('zz13 preset parent')
+    child = mkforum('zz13 preset child')
+    sql("UPDATE forums SET parent_id=%d WHERE id=%d" % (parent, child))
+    set_overrides(admin, parent, {'perm_mod_start': '0', 'perm_admin_start': '0'})
+    set_overrides(admin, child, {'perm_admin_view': '1'})
+    apply_preset(admin, child)
+    check('preset: a parent block on staff becomes explicit Allow',
+          cells(child) == ['admin:1,-,1', 'member:-,-,0', 'mod:-,-,1'], cells(child))
+    check('preset: the parent is not changed',
+          cells(parent) == ['admin:-,-,0', 'mod:-,-,0'], cells(parent))
+
+    # A Block this forum already has on staff stays, so the preset says so.
+    for slug, groups, named in (('mod', ['mod'], 'Mod'),
+                                ('both', ['mod', 'admin'], 'Mod and Admin')):
+        fid = mkforum('zz13 preset own %s' % slug)
+        set_overrides(admin, fid, {'perm_%s_start' % g: '0' for g in groups})
+        ok, warned = apply_preset(admin, fid)
+        check('preset: own block on %s is reported, not plain success' % named,
+              ok == '' and '%s still cannot start topics' % named in warned
+              and 'to Allow' in warned, (ok, warned))
+        check('preset: own block on %s is left as it was' % named,
+              cells(fid) == sorted(['member:-,-,0'] + ['%s:-,-,0' % g for g in groups]),
+              cells(fid))
 
 
 # ---- setup --------------------------------------------------------------
@@ -774,6 +956,22 @@ try:
           lambda who: '/admin/forum/%d/permissions' % forum_ids[who],
           lambda who: {'perm_guest_view': '0'}, truth=perm_truth)
 
+    def preset_truth(who, _got):
+        check('staff-only preset: %s stored only Member start = Block' % who,
+              cells(forum_ids[who]) == ['member:-,-,0'], cells(forum_ids[who]))
+        st, _loc, _ = send(who, '/admin/forum/%d/permissions' % forum_ids[who], {})
+        check('staff-only preset: %s restored the defaults' % who, st in (302, 303), st)
+
+    def preset_path(who):
+        return '/admin/forum/%d/permissions/staff-only' % forum_ids[who]
+
+    for bad in (None, 'stale'):
+        st, _loc, _ = send('admin', preset_path('admin'), {}, csrf=bad)
+        check('staff-only preset: %s CSRF token writes nothing' % (bad or 'missing'),
+              cells(forum_ids['admin']) == [], '%s %s' % (st, cells(forum_ids['admin'])))
+
+    drive('staff-only preset', 'admin', preset_path, lambda who: {}, truth=preset_truth)
+
     drive('forum delete', 'admin', lambda who: '/admin/forum/%d/delete' % forum_ids[who],
           lambda who: {},
           truth=lambda who, _got: check(
@@ -986,6 +1184,12 @@ try:
         check('theme switcher: %s with a token works' % who,
               st == 302 and 'picked=theme' in loc and cookie(who, 'retrobb_theme') == 'dark',
               '%s %s %r' % (st, loc, cookie(who, 'retrobb_theme')))
+
+    # ---- Member "Start topics" = Block (issue #258) ----------------------
+    blocked_start_checks('blocked start', 'staffonly',
+                         lambda admin, fid: set_overrides(admin, fid, {'perm_member_start': '0'}))
+    blocked_start_checks('preset', 'preset', apply_preset)
+    preset_cell_checks()
 
     # ---- router coverage: a new POST route needs a probe -----------------
     router = open(os.path.join(ROOT, 'public', 'index.php'), encoding='utf-8').read()
