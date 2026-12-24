@@ -127,6 +127,6 @@ did not run.
 sh scripts/testenv.sh --down
 ```
 
-This removes the board container, its `retrobb_<ns>` and install databases and
-`storage/test.env`, and refuses anything that is not a test database. Run it
+This removes the board container, its `retrobb_<ns>` and install databases, its
+config and `storage/test.env`, and refuses anything that is not a test database. Run it
 from the same worktree that started the board.

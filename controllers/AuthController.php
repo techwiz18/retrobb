@@ -101,7 +101,7 @@ class AuthController
             ? 'Account created. Check your email for the activation link — posting opens once you verify.'
             : 'Account created. Verify your email to post; ask the board admin if no link arrives.';
         // Local paths only: a control character or "//host" never redirects off-site.
-        redirect(Guard::localPath((string) ($_GET['next'] ?? '/')));
+        redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
     }
 
     /**
@@ -109,7 +109,7 @@ class AuthController
      * when the board cannot build an absolute link: exactly as with a reset, a
      * link made from the request Host could point at an attacker's site.
      */
-    private static function sendActivation(array $user): bool
+    public static function sendActivation(array $user): bool
     {
         $token = \RetroBB\Models\EmailVerification::issue((int) $user['id']);
         if ($token === '') {
@@ -120,15 +120,15 @@ class AuthController
             error_log('RetroBB: activation mail not sent — set Board URL in AdminCP (a safe link needs it).');
             return false;
         }
-        return \RetroBB\Core\Mail::send(
-            (string) ($user['email'] ?? ''),
-            'Verify your email for ' . board_name(),
-            "Welcome to " . board_name() . ", '" . $user['username'] . "'.\n\n"
-            . "Open this link to verify your email address:\n\n"
-            . $link . "\n\n"
-            . "The link works once and expires in a day. You can sign in now; "
-            . "starting topics, replying and sending private messages need the verified address."
-        );
+        return \RetroBB\Core\Mail::sendMessage((string) ($user['email'] ?? ''), 'Verify your email for ' . board_name(), [
+            'heading' => 'Verify your email address',
+            'intro' => 'Welcome to ' . board_name() . ", '" . $user['username'] . "'. Open this link to verify your email address.",
+            'sections' => [['link' => $link, 'button' => 'Verify my email']],
+            'footer' => [
+                'The link works once and expires in a day.',
+                'You can sign in now; starting topics, replying and sending private messages need the verified address.',
+            ],
+        ]);
     }
 
     /** GET /verify-email: confirm button for a live link, or the resend page. */
@@ -210,6 +210,11 @@ class AuthController
             return;
         }
         $user = User::findByLogin($login);
+        // No scheduler: a due Pending erasure runs on the first sign-in attempt
+        // for that account (#189). The account is then simply not found.
+        if ($user && self::erasedOnSignIn($user)) {
+            $user = null;
+        }
         if (!$user || !\RetroBB\Core\Passwords::verify($pass, $user)) {
             self::loginFailed($tkey);
             View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Invalid login.']);
@@ -229,40 +234,96 @@ class AuthController
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
-            $msg = 'This account is banned' . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently') . '. Reason: ' . $ban['reason'];
-            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => $msg]);
+            View::render('auth/login', ['pageTitle' => 'Log in', 'ban' => $ban]);
             return;
         }
         // The password is only the first factor. Hold the intent in the
         // session and leave Auth::login() to the challenge; nothing else on
         // the board may see this visitor as signed in.
-        if (Mfa::hasAnyCredential((int) $user['id'])) {
-            $_SESSION[$key] = 0;
-            self::loginCleared($tkey);
+        $mfaState = Mfa::credentialState((int) $user['id']);
+        if ($mfaState === null) {
+            // Cannot tell whether a second factor is owed: refuse, never skip.
+            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => 'Sign-in is temporarily unavailable. Try again shortly.']);
+            return;
+        }
+        $next = Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/'));
+        if ($mfaState === true) {
+            self::signInSucceeded($tkey);
             $_SESSION['mfa_pending'] = [
                 'uid' => (int) $user['id'],
                 'at' => time(),
-                'next' => Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')),
+                'next' => $next,
             ];
             redirect('/login/mfa');
         }
-        $_SESSION[$key] = 0;
+        self::signInSucceeded($tkey);
+        self::completeSignIn($user, $next, !empty($_POST['remember']), self::PROOF_PASSWORD);
+    }
+
+    /**
+     * No scheduler: a due Pending erasure runs on the first sign-in attempt
+     * for that account (#189). True means the account is now gone and the
+     * caller must treat it as not found.
+     */
+    public static function erasedOnSignIn(array $user): bool
+    {
+        return \RetroBB\Models\PendingErasure::isDue($user)
+            && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id']);
+    }
+
+    /** A sign-in step passed: reset the session counter and the IP throttle row. */
+    public static function signInSucceeded(string $tkey): void
+    {
+        $_SESSION['login_attempts'] = 0;
         self::loginCleared($tkey);
+    }
+
+    /**
+     * What the member proved before completeSignIn(). Password alone is not a
+     * complete proof when an account owes a second factor; a second factor
+     * after the password, or a passkey (ADR 0009), is.
+     */
+    public const PROOF_PASSWORD = 'password';
+    public const PROOF_SECOND_FACTOR = 'second-factor';
+    public const PROOF_PASSKEY = 'passkey';
+
+    /**
+     * Start the session for a member whose proof is complete: the single path
+     * behind password sign-in, the second-factor challenge and passkey
+     * sign-in (#252), so erasure hold, session start, proof stamping,
+     * remember-me and the mfa_policy check cannot drift apart.
+     *
+     * $proof is one of the PROOF_* constants. Anything but PROOF_PASSWORD is
+     * a complete proof: the session is stamped as a recent proof and the
+     * policy is satisfied, since the account holds a credential by
+     * definition. Never returns.
+     */
+    public static function completeSignIn(array $user, string $next, bool $remember, string $proof): never
+    {
+        $proofComplete = $proof !== self::PROOF_PASSWORD;
+        // A Pending erasure signs in to one page only (cancel), after the factor too.
+        if (\RetroBB\Models\PendingErasure::isPending($user)) {
+            ErasureController::holdForCancel($user, $proofComplete);
+        }
         Auth::login($user);
+        if ($proofComplete) {
+            // Protected changes are open for the step-up window.
+            Auth::markMfaRecent();
+        }
         // Opt-in, after the full sign-in: registration and a pending
         // second-factor challenge never reach this line with a token.
-        if (!empty($_POST['remember'])) {
+        if ($remember) {
             \RetroBB\Models\RememberToken::issue((int) $user['id']);
         }
         // A policy subject who has not enrolled lands on enrollment, not the
         // board: the surfaces themselves enforce it on every request.
-        if (Mfa::enrollmentRequired($user)) {
+        if (!$proofComplete && Mfa::enrollmentRequired($user)) {
             Guard::flashThenReturn('/settings/security',
                 Mfa::policy() === 'everyone'
                     ? 'Two-step verification is required for every account. Add an authenticator app to continue.'
                     : 'Two-step verification is required for staff. Add an authenticator app to continue.');
         }
-        redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
+        redirect($next);
     }
 
     public function logout(): void
@@ -306,13 +367,12 @@ class AuthController
                 if ($link === '') {
                     error_log('RetroBB: password reset not sent — set Board URL in AdminCP (a safe reset link needs it).');
                 } else {
-                    \RetroBB\Core\Mail::send(
-                        $user['email'],
-                        'Password reset for ' . board_name(),
-                        "Someone asked to reset the password for '" . $user['username'] . "' on " . board_name() . ".\n\n"
-                        . $link . "\n\n"
-                        . "The link works once and expires in an hour. Ignore this mail if it wasn't you."
-                    );
+                    \RetroBB\Core\Mail::sendMessage($user['email'], 'Password reset for ' . board_name(), [
+                        'heading' => 'Reset your password',
+                        'intro' => "Someone asked to reset the password for '" . $user['username'] . "' on " . board_name() . '. Open this link to choose a new one.',
+                        'sections' => [['link' => $link, 'button' => 'Choose a new password']],
+                        'footer' => ["The link works once and expires in an hour. Ignore this mail if it wasn't you."],
+                    ]);
                 }
             }
         }

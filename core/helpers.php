@@ -7,7 +7,7 @@ require_once __DIR__ . '/ProxyTrust.php';
 // Global helpers (no namespace for brevity in views).
 
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
-const RETROBB_VERSION = '0.7.0-beta.3';
+const RETROBB_VERSION = '1.0.0-rc.2';
 
 /**
  * Inline SVG icon from the layout sprite. Decorative by default; pass $label
@@ -25,7 +25,7 @@ function e(?string $s): string
     return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function redirect(string $url, int $code = 302): void
+function redirect(string $url, int $code = 302): never
 {
     // Choke point: never emit an off-site redirect, no matter what a caller
     // passes. Absolute URLs survive only when they point back at this host
@@ -59,6 +59,29 @@ function password_hash_safe(string $password): string
         $hash = (string) password_hash($password, PASSWORD_DEFAULT);
     }
     return $hash;
+}
+
+/**
+ * Send the page to the visitor now, so slow work that follows does not hold it
+ * back. PHP-FPM and LiteSpeed close the connection; elsewhere the output is
+ * flushed. The session is written and unlocked first. Nothing may be printed
+ * or put in the session afterwards.
+ */
+function finish_response(): void
+{
+    ignore_user_abort(true);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    foreach (['fastcgi_finish_request', 'litespeed_finish_request'] as $finish) {
+        if (function_exists($finish)) {
+            $finish();
+            return;
+        }
+    }
+    while (ob_get_level() > 0 && @ob_end_flush()) {
+    }
+    flush();
 }
 
 function setting(string $key, string $default = ''): string
@@ -266,8 +289,8 @@ function update_check(): array
 {
     $cached = setting('update_latest', '');
     $at = (int) setting('update_checked_at', '0');
-    if ($cached !== '' && $at > time() - 86400) {
-        return [$cached, version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=')];
+    if ($at > time() - 86400) {
+        return [$cached !== '' ? $cached : null, $cached !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=') : null];
     }
     $latest = null;
     // /releases/latest skips pre-releases, and before 1.0 every RetroBB
@@ -280,28 +303,41 @@ function update_check(): array
         }
         return null;
     };
-    $ctx = stream_context_create(['http' => ['timeout' => 5, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
-    foreach (['file_get_contents', 'curl'] as $method) {
+    $url = 'https://api.github.com/repos/techwiz18/retrobb/releases?per_page=10';
+    // Only a 200 counts: a 403 rate-limit or 404 body is valid JSON too.
+    $fetchers = [
+        static function () use ($url): ?string {
+            if (!ini_get('allow_url_fopen')) {
+                return null;
+            }
+            $ctx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
+            $body = @file_get_contents($url, false, $ctx);
+            $code = 0;
+            if (isset($http_response_header[0]) && preg_match('~\s(\d{3})\b~', $http_response_header[0], $m)) {
+                $code = (int) $m[1];
+            }
+            return $body !== false && $code === 200 ? $body : null;
+        },
+        static function () use ($url): ?string {
+            if (!function_exists('curl_init')) {
+                return null;
+            }
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_FOLLOWLOCATION => true, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
+            $body = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            curl_close($ch);
+            return is_string($body) && $code === 200 ? $body : null;
+        },
+    ];
+    foreach ($fetchers as $fetch) {
         try {
-            if ($method === 'file_get_contents' && ini_get('allow_url_fopen')) {
-                $json = @file_get_contents('https://api.github.com/techwiz18/retrobb/releases?per_page=10', false, $ctx);
-                $data = $json ? json_decode($json, true) : null;
-                $rel = is_array($data) ? $pick($data) : null;
-                if ($rel !== null) {
-                    $latest = (string) $rel['tag_name'];
-                    break;
-                }
-            } elseif ($method === 'curl' && function_exists('curl_init')) {
-                $ch = curl_init('https://api.github.com/techwiz18/retrobb/releases?per_page=10');
-                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
-                $json = curl_exec($ch);
-                curl_close($ch);
-                $data = $json ? json_decode($json, true) : null;
-                $rel = is_array($data) ? $pick($data) : null;
-                if ($rel !== null) {
-                    $latest = (string) $rel['tag_name'];
-                    break;
-                }
+            $json = $fetch();
+            $data = $json !== null ? json_decode($json, true) : null;
+            $rel = is_array($data) ? $pick($data) : null;
+            if ($rel !== null) {
+                $latest = (string) $rel['tag_name'];
+                break;
             }
         } catch (\Throwable) {
         }
@@ -316,7 +352,15 @@ function update_check(): array
         }
         return [$latest, version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($latest, 'v'), '>=')];
     }
-    return [$cached !== '' ? $cached : null, null];
+    // Remember the failure for an hour so an offline host does not stall
+    // every dashboard load on two 5s timeouts.
+    try {
+        $pdo = \RetroBB\Core\Db::pdo();
+        $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
+            ->execute(['update_checked_at', (string) (time() - 86400 + 3600)]);
+    } catch (\Throwable) {
+    }
+    return [$cached !== '' ? $cached : null, $cached !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=') : null];
 }
 
 /** Board-wide feature flag (definitions in core/Settings.php). Unknown features default ON (opt-out model). */
@@ -453,6 +497,33 @@ function post_date(string $datetime): string
     return $t->format('D M d, Y g:i a');
 }
 
+/**
+ * An exact date and time as HTML: a <time> that forum.js rewrites in the
+ * reader's own timezone, with text naming the board's timezone for a reader
+ * without JavaScript. Stored stamps are in PHP's default timezone.
+ */
+function local_time_html(string $datetime): string
+{
+    $t = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $datetime);
+    if ($t === false) {
+        // Not a stamp (a hand edit or an import): there is no instant to convert.
+        return e($datetime);
+    }
+    $zone = $t->format('T');
+    if (preg_match('/^[+-]/', $zone) === 1) {
+        // Zones without an abbreviation format as a bare offset.
+        $zone = 'UTC' . $zone;
+    }
+    $utc = $t->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    return '<time datetime="' . $utc . '" data-local-time>' . e($t->format('M j, Y, g:i A') . ' ' . $zone) . '</time>';
+}
+
+/** How long a ban lasts, as HTML: "until <time>", or $permanent (plain text). */
+function ban_term_html(array $ban, string $permanent = 'permanently'): string
+{
+    return !empty($ban['expires_at']) ? 'until ' . local_time_html((string) $ban['expires_at']) : e($permanent);
+}
+
 /** Parse a php.ini shorthand byte value (128M, 8M, 512K). 0 = unlimited. */
 function php_shorthand_bytes(string $v): int
 {
@@ -473,6 +544,18 @@ function php_shorthand_bytes(string $v): int
     });
 }
 
+/** A board upload cap clamped by what PHP allows (upload_max_filesize, post_max_size). */
+function php_upload_clamp(int $bytes): int
+{
+    foreach ([ini_get('upload_max_filesize'), ini_get('post_max_size')] as $h) {
+        $cap = is_string($h) ? php_shorthand_bytes($h) : 0;
+        if ($cap > 0) {
+            $bytes = min($bytes, $cap);
+        }
+    }
+    return $bytes;
+}
+
 /**
  * Effective avatar limits: admin caps clamped by what the host allows
  * (upload_max_filesize / post_max_size win — the admin UI says so).
@@ -480,15 +563,8 @@ function php_shorthand_bytes(string $v): int
  */
 function avatar_limits(): array
 {
-    $bytes = \RetroBB\Core\Settings::int('avatar_max_kb') * 1024;
-    foreach ([ini_get('upload_max_filesize'), ini_get('post_max_size')] as $h) {
-        $cap = is_string($h) ? php_shorthand_bytes($h) : 0;
-        if ($cap > 0) {
-            $bytes = min($bytes, $cap);
-        }
-    }
     return [
-        'bytes' => $bytes,
+        'bytes' => php_upload_clamp(\RetroBB\Core\Settings::int('avatar_max_kb') * 1024),
         'width' => \RetroBB\Core\Settings::int('avatar_max_width'),
         'height' => \RetroBB\Core\Settings::int('avatar_max_height'),
     ];

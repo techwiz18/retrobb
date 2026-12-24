@@ -91,7 +91,9 @@ class Moderation
             return 0;
         }
         [$target, $actorSuper] = self::staffContext((int) $ban['user_id'], $modId);
-        if (self::staffTargetRefused($target, $actorSuper)) {
+        // A ban kept after an erasure sits on the Deleted user: it must stay
+        // liftable, or its email fingerprint would block that address for good.
+        if ($target !== \RetroBB\Core\DeletedUser::GROUP && self::staffTargetRefused($target, $actorSuper)) {
             return -1;
         }
         Db::pdo()->prepare('UPDATE bans SET lifted_at=? WHERE id=?')->execute([date('Y-m-d H:i:s'), $banId]);
@@ -130,10 +132,11 @@ class Moderation
 
     /** Shared post edit/delete policy (#34): the topic page buttons and the
         endpoints consume the same rule. Null = allowed, else the refusal
-        message the endpoint flashes. $post must carry the topic's `locked`
-        flag (Post::find does); $firstPostId/$postCount let a listing pass the
-        values it already has instead of re-querying per post. */
-    public static function postActionError(array $post, string $action, ?int $firstPostId = null, ?int $postCount = null): ?string
+        message the endpoint flashes. $topicLocked is required, never read off
+        $post, so a caller cannot forget it and read as "unlocked";
+        $firstPostId/$postCount let a listing pass the values it already has
+        instead of re-querying per post. */
+    public static function postActionError(array $post, string $action, bool $topicLocked, ?int $firstPostId = null, ?int $postCount = null): ?string
     {
         $me = \RetroBB\Core\Auth::user();
         if (!$me) {
@@ -155,7 +158,7 @@ class Moderation
             }
             return null;
         }
-        if ((int) ($post['locked'] ?? 0) === 1) {
+        if ($topicLocked) {
             return 'This topic is locked.';
         }
         $mins = \RetroBB\Core\Settings::int('delete_window_mins');
@@ -186,7 +189,7 @@ class Moderation
     /** Never admins; staff targets need a super actor. */
     private static function staffTargetRefused(string $target, bool $actorSuper): bool
     {
-        return $target === 'admin' || ($target === 'mod' && !$actorSuper);
+        return $target === 'admin' || $target === \RetroBB\Core\DeletedUser::GROUP || ($target === 'mod' && !$actorSuper);
     }
 
     /** Target group + whether the actor is super. Pre-tier schemas lack the
@@ -218,14 +221,51 @@ class Moderation
     }
 
     /** Active (non-lifted, non-expired) ban for a user, or null. */
+
+    /** SQL: this bans row still binds. One `?` = now. Only a real stamp lifts or
+     *  expires a ban, so stray text (a literal 'NULL' from a hand edit or an
+     *  import) can never switch a ban off. */
+    public const IN_FORCE = "NOT COALESCE(lifted_at REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$', 0) "
+        . "AND NOT COALESCE(expires_at REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' AND expires_at <= ?, 0)";
+
+    /** Same rule for a fetched row (ban list pages). */
+    public static function banState(array $b, ?int $now = null): string
+    {
+        $stamp = static fn ($v): bool => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $v) === 1;
+        if ($stamp($b['lifted_at'] ?? null)) {
+            return 'lifted';
+        }
+        if ($stamp($b['expires_at'] ?? null) && strtotime($b['expires_at']) <= ($now ?? time())) {
+            return 'expired';
+        }
+        return 'active';
+    }
+
     public static function activeBan(int $userId): ?array
     {
         $st = Db::pdo()->prepare(
-            "SELECT * FROM bans WHERE user_id=? AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 1"
+            "SELECT * FROM bans WHERE user_id=? AND " . self::IN_FORCE . " ORDER BY id DESC LIMIT 1"
         );
         $st->execute([$userId, date('Y-m-d H:i:s')]);
         $r = $st->fetch();
         return $r ?: null;
+    }
+
+    /** Does an active ban hold this email's fingerprint (an erased, banned member's address)? */
+    public static function emailBanned(string $email): bool
+    {
+        $fp = \RetroBB\Core\Erasure::banFingerprint($email);
+        if ($fp === null) {
+            return false;
+        }
+        try {
+            $st = Db::pdo()->prepare('SELECT 1 FROM bans WHERE email_fingerprint=? AND ' . self::IN_FORCE . ' LIMIT 1');
+            $st->execute([$fp, date('Y-m-d H:i:s')]);
+            return (bool) $st->fetchColumn();
+        } catch (\Throwable $t) {
+            // Pre-029 schema: no fingerprints can exist yet.
+            return false;
+        }
     }
 
     /** Total ban rows (for paging the mod/admin ban history). */
@@ -238,7 +278,7 @@ class Moderation
     public static function activeBanCount(): int
     {
         return Db::countQuery(
-            'SELECT COUNT(*) c FROM bans WHERE lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+            'SELECT COUNT(*) c FROM bans WHERE ' . self::IN_FORCE,
             [date('Y-m-d H:i:s')]
         );
     }

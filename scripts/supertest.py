@@ -3,6 +3,7 @@ PixelMod=2 (mod), dialup_dan=3 (member, the promoted one)."""
 import os, re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 
@@ -104,7 +105,7 @@ import glob, shutil, subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
-TESTCFG = os.path.join(ROOT, 'storage', 'test-config.php')
+TESTCFG = BOARD_CONFIG
 
 # Every AdminCP GET page still resolves after the split by area (issue #47).
 # Ids come from the canonical seed, so a 404 would mean a lost route.
@@ -119,7 +120,7 @@ for line in open(os.path.join(ROOT, 'public', 'index.php')).read().splitlines():
         if path not in seen:
             seen.add(path)
             pages.append(path)
-check('route table covers every AdminCP module page', len(pages) == 15, len(pages))
+check('route table covers every AdminCP module page', len(pages) == 17, len(pages))
 for path in pages:
     body, code = get(super_s, path)
     check('AdminCP GET %s still renders' % path, code == 200, code)
@@ -595,7 +596,7 @@ try:
         check('%s queue omits a hidden report title' % who,
               code == 200 and title not in page and reason not in page and ('/mod/report/%d/' % rep_id) not in page, code)
         total = re.search(r'Mod queue — (\d+) open report', page)
-        badge = re.search(r'Mod queue \((\d+)\)', page)
+        badge = re.search(r'class="queuebadge"[^>]*>(\d+)<', page)
         rows = page.count('class="recent-row"')
         total = int(total.group(1)) if total else -1
         check('%s queue count matches the rows shown' % who,

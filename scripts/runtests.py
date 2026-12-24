@@ -23,60 +23,25 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _suites import discover
+
 ROOT = Path(__file__).resolve().parent.parent
 BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 
-# Order is incidental — suites are self-contained (they seed/discover ids and
-# clean up shared state) so they pass in any order.
+# Discovered, not listed (scripts/_suites.py): a new suite is just a new file,
+# so parallel tickets never collide on a shared list. Existing suites keep their
+# old order (they are not fully order-independent, see _suites.LEGACY_ORDER);
+# new suites run after them and should be self-contained (discover ids, clean
+# up shared state).
 #
 # Deliberately NOT here: v2test (superseded by v22test/v23test). The web
 # installer's own path is covered by installcheck.
-# upgradetest is here because it is cheap with cached zips and it was silently
-# broken by settings added after #12: run it in every gate. With no zips and no
-# network it prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
-SUITES = [
-    'smoke',
-    'avatartest',
-    'maintenancetest',
-    'hygienecheck',
-    'doccheck_selftest',
-    'vulntest',
-    'supertest',
-    'authzcheck',
-    'plugincheck',
-    'hookcheck',
-    'backlogcheck',
-    'queuecheck',
-    'modflow',
-    'sessiontest',
-    'themecheck',
-    'lazytest',
-    'v22test',
-    'v23test',
-    'bugtest',
-    'deltest',
-    'readonly',
-    'admincheck',
-    'concurrency',
-    'viewcount',
-    'viewstrict',
-    'rebuildcheck',
-    'importcheck',
-    'postbodycheck',
-    'emojicheck',
-    'hostcheck',
-    'installcheck',
-    'bincheck',
-    'subpathcheck',
-    'guardcheck',
-    'cryptocheck',
-    'proxycheck',
-    'mfatest',
-    'qrcodcheck',
-    'upgradetest',
-    'prunetest',
-]
+# upgradetest runs in every gate because it is cheap with cached zips and it was
+# silently broken by settings added after #12. With no zips and no network it
+# prints SKIP and exits 0; the CI `upgrade` job runs it strictly.
+SUITES = discover()
 
 
 def run_suite(name):
@@ -114,6 +79,18 @@ def failure_lines(out, limit=10):
     return [ln.strip() for ln in out.splitlines() if ln.startswith('FAIL ')][:limit]
 
 
+def skip_lines(out):
+    """What a passing suite did not run (`SKIP …`), so "ok" cannot hide it."""
+    return [ln.strip() for ln in out.splitlines() if ln.startswith('SKIP ')]
+
+
+def server_lines(log, limit=20):
+    """The last server log lines that say something: php -S logs an Accepted
+    and a Closing line per connection, which would crowd out the errors."""
+    return [ln for ln in log.strip().splitlines()
+            if not re.search(r' (Accepted|Closing)$', ln)][-limit:]
+
+
 def main(argv):
     suites = [a for a in argv if a != '--up'] or SUITES
 
@@ -141,24 +118,29 @@ def main(argv):
         ok, secs, tail, out = run_suite(name)
         results.append((name, ok, secs))
         print('%-14s %-4s  %5.1fs' % (name, 'ok' if ok else 'FAIL', secs))
-        if not ok:
+        log = failure_dir / (name + '.log')
+        if ok:
+            log.unlink(missing_ok=True)  # an old failure must not outlive the fix
+            for ln in skip_lines(out):
+                print('              | ' + ln)
+        else:
             # Failing assertions first; the output tail only when none (a crash).
             for ln in failure_lines(out) or tail:
                 print('              | ' + ln)
             failure_dir.mkdir(parents=True, exist_ok=True)
-            log = failure_dir / (name + '.log')
             log.write_text(out, encoding='utf-8')
             print('              > full output: %s' % log)
             board = os.environ.get('RETROBB_TEST_NAME')
             if board:
                 logs = subprocess.run(
-                    ['docker', 'logs', '--tail', '20', board],
+                    ['docker', 'logs', '--tail', '400', board],
                     capture_output=True, text=True,
                 )
-                server = ((logs.stdout or '') + (logs.stderr or '')).strip()
+                server = server_lines((logs.stdout or '') + (logs.stderr or ''))
                 if server:
-                    print('              > %s last 20 lines:' % board)
-                    for ln in server.splitlines()[-20:]:
+                    print('              > %s last %d log lines (connections omitted):'
+                          % (board, len(server)))
+                    for ln in server:
                         print('              | ' + ln)
 
     failed = [n for n, ok, _ in results if not ok]

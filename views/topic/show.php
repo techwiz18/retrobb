@@ -66,7 +66,7 @@
   <?php $rc = $reactions[(int) $p['id']] ?? []; ?>
   <div class="postfoot">
     <?php foreach (['like' => '👍', 'thanks' => '🙏', 'funny' => '😄'] as $rk => $emoji): ?>
-      <form method="post" action="<?= e(url('/post/' . (int) $p['id'] . '/react')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><input type="hidden" name="reaction" value="<?= $rk ?>"><button class="smallbtn" title="<?= $rk ?>"><?= $emoji ?><?= !empty($rc[$rk]) ? ' ' . (int) $rc[$rk] : '' ?></button></form>
+      <form method="post" action="<?= e(url('/post/' . (int) $p['id'] . '/react')) ?>" style="display:inline" data-react="<?= (int) $p['id'] ?>"><?= \RetroBB\Core\Csrf::field() ?><input type="hidden" name="reaction" value="<?= $rk ?>"><input type="hidden" name="page" value="<?= (int) $page->page() ?>"><button class="smallbtn" title="<?= $rk ?>" data-emoji="<?= $emoji ?>" data-kind="<?= $rk ?>"><?= $emoji ?><?= !empty($rc[$rk]) ? ' ' . (int) $rc[$rk] : '' ?></button></form>
     <?php endforeach; ?>
   </div>
   <?php endif; ?>
@@ -85,14 +85,7 @@
   <h2 class="maintitle">Post a reply</h2>
   <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply">
     <?= \RetroBB\Core\Csrf::field() ?>
-    <div class="bbtoolbar">
-      <button type="button" data-bb="[b][/b]"><b>B</b></button>
-      <button type="button" data-bb="[i][/i]"><i>i</i></button>
-      <button type="button" data-bb="[url][/url]">url</button>
-      <button type="button" data-bb="[quote][/quote]">quote</button>
-      <button type="button" data-bb="[code][/code]">code</button>
-      <?php \RetroBB\Core\View::partial('partials/emoji'); ?>
-    </div>
+    <?php \RetroBB\Core\View::partial('partials/bbtoolbar'); ?>
     <textarea id="replybox-ta" name="body" rows="6" required placeholder="Write like it's 2003... (BBCode supported)"></textarea>
     <button class="btn" type="submit">Submit reply</button>
   </form>

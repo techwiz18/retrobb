@@ -9,12 +9,13 @@ import json
 import os, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
-CFG = os.path.join(ROOT, 'storage', 'test-config.php')
+CFG = BOARD_CONFIG
 PREFIX = '/forum'
 
 
@@ -158,6 +159,20 @@ try:
         code, _, page = get(sub, want)
         check('subpath: canonical tag carries one prefix',
               code == 200 and ('href="%s"' % want) in page, want)
+
+        # 404 page (#200): its own title, and the path as the visitor typed it.
+        for typed in ('/topic/nope.t99999', '/members/nobody.u9999', '/nonexistent-page', '/deep/nonexistent/page'):
+            code, _, page = get(sub, PREFIX + typed)
+            title = page.split('<title>', 1)[-1].split('</title>', 1)[0]
+            check('subpath: 404 %s has its own title' % typed,
+                  code == 404 and title.startswith('404 — Not found'), '%s %r' % (code, title))
+            check('subpath: 404 %s echoes the typed path' % typed,
+                  ('<code>%s</code>' % (PREFIX + typed)) in page, typed)
+
+    # The same page on a board at the domain root carries no prefix.
+    code, _, page = get(BASE, '/nonexistent-page')
+    check('root board: 404 title and typed path',
+          code == 404 and '<title>404 — Not found' in page and '<code>/nonexistent-page</code>' in page, code)
 finally:
     subprocess.run(['docker', 'rm', '-f', sub_name], capture_output=True)
 

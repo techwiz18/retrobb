@@ -167,7 +167,37 @@ class StructureAdminController
         if (!\RetroBB\Models\Board::forum($id)) {
             Guard::flashThenReturn('/admin/structure', 'Forum not found.');
         }
-        $kept = ForumAccess::save($id, $_POST);
+        $this->permissionsSaved($id, ForumAccess::save($id, $_POST), 'Forum permissions saved.');
+    }
+
+    public function staffOnlyPosting(int $id): void
+    {
+        Guard::requireAdmin();
+        Guard::csrf('/admin/forum/' . $id . '/permissions');
+        if (!\RetroBB\Models\Board::forum($id)) {
+            Guard::flashThenReturn('/admin/structure', 'Forum not found.');
+        }
+        $kept = ForumAccess::saveStaffOnlyPosting($id);
+        $effective = ForumAccess::matrix($id);
+        $blocked = [];
+        foreach (['mod' => 'Mod', 'admin' => 'Admin'] as $group => $name) {
+            if (!$effective[$group][ForumAccess::START]) {
+                $blocked[] = $name;
+            }
+        }
+        if (!$blocked) {
+            $this->permissionsSaved($id, $kept, 'Staff-only posting set.');
+            return;
+        }
+        $who = implode(' and ', $blocked);
+        $this->permissionsSaved($id, $kept, 'Member is now blocked, but ' . $who
+            . ' still cannot start topics here, because this forum already blocks them.'
+            . ' Set “Start topics” to Allow for ' . $who . ' and press Save permissions.', false);
+    }
+
+    /** Log what the forum now stores and return to its permissions page. */
+    private function permissionsSaved(int $id, array $kept, string $flash, bool $ok = true): void
+    {
         \RetroBB\Core\Modlog::log(
             (int) Auth::user()['id'],
             'permissions',
@@ -175,7 +205,7 @@ class StructureAdminController
             $id,
             $kept ? implode(', ', $kept) : 'all groups inherit'
         );
-        $_SESSION['flash_ok'] = 'Forum permissions saved.';
+        $_SESSION[$ok ? 'flash_ok' : 'flash_error'] = $flash;
         redirect('/admin/forum/' . $id . '/permissions');
     }
 

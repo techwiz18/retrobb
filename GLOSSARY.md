@@ -39,6 +39,12 @@ A credential held by a device's platform authenticator, proven without typing
 a code.
 _Avoid_: WebAuthn key, security key
 
+**Passkey sign-in**:
+Signing in from the login page with a passkey alone, no username, password or
+second-factor prompt. Only a passkey the device can find by itself (a
+discoverable one) can do it.
+_Avoid_: Passwordless login, passkey login
+
 **Recovery code**:
 A single-use code that proves the second factor when no credential is
 available.
@@ -80,6 +86,11 @@ _Avoid_: Current user, actor
 One group's allow, block or inherit setting for one action on one forum; an
 unset setting inherits up the forum tree.
 _Avoid_: ACL, forum rule
+
+**Staff-only posting**:
+Blocking Members from starting topics in a forum while Mods and Admins still
+can, as for announcements. It does not hide the forum or close replies.
+_Avoid_: Staff forum, staff-only forum, read-only forum
 
 **Forum visibility**:
 Whether the viewer may view a forum. A forum the viewer may not view is hidden
@@ -149,6 +160,23 @@ A plugin manifest written before manifest IDs, identified by its directory
 name until it is updated.
 _Avoid_: Old plugin, beta plugin
 
+**Catalog**:
+An operator-pinned HTTPS URL of a JSON list of installable plugins. None is
+configured by default, and it is contacted only when a super administrator
+opens or refreshes the plugins page.
+_Avoid_: Plugin store, repository, marketplace
+
+**Catalog entry**:
+One plugin a catalog offers: its plugin identity, name, version, description,
+author, zip URL and zip SHA-256. All seven fields are required.
+_Avoid_: Listing, package
+
+**Staged plugin**:
+A plugin directory that is on disk but has no enabled state, so it is listed
+and validated but never loaded. Zip upload and catalog install both leave a
+plugin staged.
+_Avoid_: Pending plugin, inactive plugin
+
 ## Startup
 
 **Entry point**:
@@ -183,3 +211,52 @@ _Avoid_: Pagination bar, page numbers
 **Out-of-range page**:
 A requested page number greater than the page count.
 _Avoid_: Invalid page, overflow page
+
+## Upgrades
+
+**Schema level**:
+How far the database's structure has been brought forward by migrations.
+_Avoid_: DB version, migration level
+
+**Behind**:
+The state where the application files expect a newer schema level than the
+database has.
+_Avoid_: Out of date, unmigrated
+
+**Database updates**:
+Bringing the database forward to the schema level the files expect, whether
+run from AdminCP, the command line or the deploy.
+_Avoid_: Migration run, upgrade step
+
+**Update closure**:
+The closure that applies to non-staff visitors while the core schema is
+behind. It is separate from the owner-chosen board closed setting; if both
+apply, the update closure's notice wins.
+_Avoid_: Maintenance mode
+
+## Account erasure and data export
+
+**Erasure**:
+Removing a member's identity and personal data while their contributions stay,
+attributed to the **Deleted user**. Started by the member or an admin.
+_Avoid_: Account deletion, hard delete, GDPR delete
+
+**Pending erasure**:
+The 14-day period after a member asks to erase their own account, during which
+they can only sign in to cancel. It ends early if they cancel or confirm the
+emailed erase-now link. Admin-started erasure skips it.
+_Avoid_: Grace period, soft delete, deactivation
+
+**Deleted user**:
+The single shared stand-in that content is attributed to after erasure.
+_Avoid_: Ghost user, anonymous
+
+**Data export**:
+A member's own copy of the personal data the board holds about them, excluding
+secrets, delivered directly to them.
+_Avoid_: Backup, data dump
+
+**Ban fingerprint**:
+A one-way hash of an erased member's email kept with an active ban so erasure
+cannot evade it.
+_Avoid_: Email hash

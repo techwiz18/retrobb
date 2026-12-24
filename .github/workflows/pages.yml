@@ -1,0 +1,51 @@
+name: Pages
+
+# Deploys the project website (site/, spec #218) from main. Enabling Pages is a
+# maintainer step: see site/README.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'                         # pages, layout, assets
+      - 'docs/**'                         # published docs and ADRs
+      - 'README.md'                       # the install page is cut from it
+      - 'CHANGELOG.md'
+      - 'core/helpers.php'                # RETROBB_VERSION
+      - 'public/assets/style-retro.css'   # skin tokens copied into the site CSS
+      - 'scripts/build-site.py'
+      - 'scripts/site_docs.py'
+      - 'scripts/site_common.py'
+      - 'scripts/sitecheck.py'
+      - 'scripts/sitecheck.sh'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and check the site
+        run: sh scripts/sitecheck.sh
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

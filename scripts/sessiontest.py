@@ -1,6 +1,7 @@
 import atexit, hashlib, os, re, subprocess, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
@@ -72,6 +73,37 @@ def sql(q):
     r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], cwd=ROOT, capture_output=True, text=True,
                        env=dict(os.environ, RETROBB_TEST_DB=DB))
     return r.stdout.strip()
+
+# 2b. fail closed: if the ban lookup itself breaks, a live session ends
+#     instead of being waved through as "not banned".
+login(victim, 'dialup_dan', 'password123')
+sql('RENAME TABLE bans TO bans_hidden')
+try:
+    _, _, html = get(victim, '/')
+    check('ban lookup fault signs the session out', 'dialup_dan' not in html and 'Log in' in html)
+finally:
+    sql('RENAME TABLE bans_hidden TO bans')
+login(victim, 'dialup_dan', 'password123')
+_, _, html = get(victim, '/')
+check('login works once the ban lookup recovers', 'dialup_dan' in html)
+
+# 2c. stray text in lifted_at (a literal 'NULL' from a hand edit or an import)
+#     must not switch a ban off: only a real timestamp lifts one.
+_, _, html = get(admin, '/members/dialup-dan.u3')
+post(admin, '/members/3/ban', {'csrf': csrf(html), 'reason': 'stray text test', 'days': ''})
+sql("UPDATE bans SET lifted_at='NULL' WHERE reason='stray text test'")
+_, _, html = get(victim, '/')
+check('ban with text in lifted_at still boots the session', 'dialup_dan' not in html and 'Log in' in html)
+fresh = session()
+login(fresh, 'dialup_dan', 'password123')
+_, _, html = get(fresh, '/')
+check('ban with text in lifted_at still refuses login', 'dialup_dan' not in html)
+_, _, html = get(admin, '/admin/bans')
+check('ban list shows it ACTIVE', '[ACTIVE]' in html)
+sql("UPDATE bans SET lifted_at=NOW() WHERE reason='stray text test'")
+login(victim, 'dialup_dan', 'password123')
+_, _, html = get(victim, '/')
+check('login works once the stray-text ban is really lifted', 'dialup_dan' in html)
 
 def key_row(login):
     return "SUBSTRING_INDEX(ip,'|',-1)='%s'" % login
@@ -389,7 +421,7 @@ else:
         check('malformed remember cookie is cleared', cookie(cj7, REMEMBER) is None)
 
     # --- session lifetime actually matches the settings, and GC follows it ---
-    CFG = os.path.join(ROOT, 'storage', 'test-config.php')
+    CFG = BOARD_CONFIG
     ORIG_CFG = open(CFG).read() if os.path.isfile(CFG) else None
 
     def set_session_limits(idle, abs_):
@@ -652,6 +684,8 @@ try:
         check('registration sends exactly one activation email', len(sent) == 1, len(sent))
         tok = verify_token(sent[-1]) if sent else ''
         check('the activation mail carries a 64-hex link token', len(tok) == 64, tok[:12])
+        check('the activation mail has a formatted version with a button for the same link',
+              bool(sent) and ('href="%s/verify-email?token=%s"' % (base, tok)) in sent[-1].partition('[html]')[2])
         check('the link is built from board_url',
               bool(sent) and (base + '/verify-email?token=' + tok) in sent[-1])
         stored = sql("SELECT token_hash, expires_at > NOW(), "
@@ -715,9 +749,15 @@ try:
               'verify your email address before posting'
               in get(vf, '/verify-email')[2].lower())
 
+        # --- a live link shows the confirm button and no resend prompt ----
+        page = get(vf, '/verify-email?token=' + tok)[2]
+        check('a live link offers the confirm button', 'name="token"' in page)
+        check('a live link does not also offer a new link', 'Send a new link' not in page)
+
         # --- a dead token is refused with a neutral message ---------------
         sql("UPDATE email_verifications SET expires_at='2000-01-01 00:00:00' WHERE user_id=%d" % uid)
         page = get(vf, '/verify-email?token=' + tok)[2]
+        check('a dead link still offers a new link', 'Send a new link' in page)
         check('an expired link offers no confirm button', 'name="token"' not in page)
         check('an expired link is refused neutrally', 'invalid or has expired' in page.lower())
         _, html = post(vf, '/verify-email', {'csrf': csrf(page), 'token': tok})
@@ -860,5 +900,51 @@ finally:
         if os.path.isfile(MAIL_LOG):
             os.remove(MAIL_LOG)
         open(MAIL_LOG, 'w').write(LOG_BEFORE)
+
+# 9. Re-audit R-1..R-3: remember-me vs a later factor, email change, resend cap.
+R1 = 'reaudit_probe'
+r1id = create_probe(R1)
+if r1id == 0:
+    note('re-audit probes skipped: probe member missing')
+else:
+    try:
+        cj, op = member_op()
+        login_as(op, R1, PROBE_PW, remember=True)
+        c = cookie(cj, REMEMBER)
+        check('R-1: remember cookie issued before enrolment', c is not None and token_rows(r1id) == 1)
+        value = c.value if c is not None else ''
+        # A factor appears (enrolment writes this row, then revokes tokens).
+        sql("INSERT INTO mfa_credentials (user_id,factor_type,label,secret_ciphertext,created_at) "
+            "VALUES (%d,'totp','probe','x','2026-01-01 00:00:00')" % r1id)
+        _, op2 = cookie_from(value)
+        check('R-1: a remember cookie no longer skips an enrolled factor', not logged_in(op2))
+        check('R-1: the refused token is revoked', token_rows(r1id) == 0)
+        sql("DELETE FROM mfa_credentials WHERE user_id=%d" % r1id)
+
+        # R-2: email change needs the current password and unverifies.
+        cj, op = member_op()
+        login_as(op, R1, PROBE_PW)
+        _, _, prof = get(op, '/settings/profile')
+        _, page = post(op, '/settings/profile', {'csrf': csrf(prof), 'form': 'profile',
+                       'email': 'reaudit_new@example.com', 'bio': ''})
+        check('R-2: email change without the password is refused',
+              sql("SELECT email FROM users WHERE id=%d" % r1id) == R1 + '@example.com')
+        _, _, prof = get(op, '/settings/profile')
+        post(op, '/settings/profile', {'csrf': csrf(prof), 'form': 'profile',
+             'email': 'reaudit_new@example.com', 'email_password': PROBE_PW, 'bio': ''})
+        check('R-2: email changes with the password',
+              sql("SELECT email FROM users WHERE id=%d" % r1id) == 'reaudit_new@example.com')
+        check('R-2: the new address starts unverified',
+              sql("SELECT email_verified FROM users WHERE id=%d" % r1id) == '0')
+
+        # R-3: resend is capped per hour.
+        for _i in range(6):
+            _, _, v = get(op, '/verify-email')
+            post(op, '/verify-email/resend', {'csrf': csrf(v)})
+        check('R-3: verification mail is capped at 3 per hour',
+              int(sql("SELECT COUNT(*) FROM email_verifications WHERE user_id=%d" % r1id) or 0) <= 3)
+    finally:
+        sql("DELETE FROM email_verifications WHERE user_id=%d" % r1id)
+        sql("DELETE FROM users WHERE id=%d" % r1id)
 
 finish()

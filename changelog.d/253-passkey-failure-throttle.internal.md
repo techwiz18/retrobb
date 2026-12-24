@@ -1,0 +1,1 @@
+- `mfatest` covers passkey sign-in failure handling and the throttle: every refusal case (including replayed, no-challenge and stale-challenge assertions) is counted, ten failures block even a valid passkey until the window passes, the password form is unaffected, and a failure for a real member is byte-identical to one for an unknown handle.

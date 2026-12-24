@@ -20,6 +20,10 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
+# The config.php this run's board mounts. One per board (scripts/testenv.sh
+# names it), so a suite that rewrites it cannot repoint another board.
+BOARD_CONFIG = os.environ.get('RETROBB_TEST_CONFIG') or os.path.join(
+    ROOT, 'storage', 'test-config.%s.php' % os.environ.get('RETROBB_TEST_NAME', 'retrobb-test'))
 
 
 def session():
@@ -55,6 +59,12 @@ def login(op, user, password):
     """Log in through the real form, scraping its token."""
     _, _, html = get(op, '/login')
     post(op, '/login', {'csrf': csrf(html), 'login': user, 'password': password})
+
+
+def migrate(admin):
+    """Run Database updates through AdminCP as a logged-in admin session."""
+    _, _, page = get(admin, '/admin/maintenance')
+    post(admin, '/admin/migrate', {'csrf': csrf(page)})
 
 
 def sql(query):

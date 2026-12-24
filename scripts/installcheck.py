@@ -150,7 +150,7 @@ try:
     # registry is only correct if it seeds exactly this.
     EXPECTED = {
         'avatar_max_height': '200', 'avatar_max_kb': '100', 'avatar_max_width': '200',
-        'board_name': 'RetroBB', 'board_tagline': 'An old-school forum for the modern web',
+        'board_name': 'RetroBB', 'board_tagline': 'the old-school forum, reborn',
         'board_url': '', 'board_closed': '0',
         'board_closed_message': 'The board is closed for maintenance. Please check back soon.',
         'captcha_provider': 'honeypot', 'captcha_secret': '',
@@ -159,7 +159,7 @@ try:
         'feature_alerts': '1', 'feature_avatars_link': '1', 'feature_avatars_upload': '1',
         'feature_mentions': '1', 'feature_pms': '1', 'feature_reactions': '1',
         'flood_seconds': '30', 'mail_from': '', 'mfa_policy': 'off', 'posts_per_page': '15',
-        'plugins_backfill_done': '1', 'homepage_url': '',
+        'plugins_backfill_done': '1', 'plugin_catalogs': '', 'homepage_url': '',
         'skin_label_classic': '', 'skin_label_midnight': '', 'skin_label_silver': '',
         'skin_selector': '1', 'theme_auto': '1', 'theme_dark': '1', 'theme_light': '1',
         'theme_overrides': '', 'board_logo': '',
@@ -168,6 +168,10 @@ try:
     raw = sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B', DB,
              '-e', "SELECT `key`, `value` FROM settings").stdout
     rows = dict(line.split('\t', 1) for line in raw.splitlines() if '\t' in line)
+    # schema_level is the migrator's own marker (newest migration applied), not
+    # a seeded setting; its value moves with every release, so check it apart.
+    newest = sorted(f for f in os.listdir(os.path.join(ROOT, 'migrations')) if f.endswith('.sql'))[-1]
+    check('migrator records the newest migration as schema_level', rows.pop('schema_level', None) == newest)
     check('fresh migrate seeds exactly the golden settings', rows == EXPECTED,
           str(sorted(set(rows.items()) ^ set(EXPECTED.items()))))
 
@@ -322,7 +326,7 @@ try:
     # --- skin previews (issue #130): three cards, light + dark halves, shipped values
     cards = re.findall(r'<div class="theme-preview"', page)
     check('wizard: board step shows six previews (three skins, light and dark)', len(cards) == 6, str(len(cards)))
-    for hexv in ('#dfe6f0', '#141b2c', '#d8e0ec', '#05080f', '#e8ecf2', '#101216'):
+    for hexv in ('#dfe6f0', '#141b2c', '#dbe8d6', '#000000', '#c4c8cf', '#101216'):
         check('wizard: board step carries the shipped %s' % hexv, '--bg:' + hexv in page)
     check('wizard: skin copy is honest (blue bars/light body, navy bars/white body, grey bars/light body)',
           'blue bars' in page and 'light body' in page and 'navy bars' in page and 'white body' in page

@@ -54,6 +54,7 @@ REPO = 'techwiz18/retrobb'
 # storage/ are the operator's and are kept, not replaced.
 APP_DIRS = ['public', 'core', 'controllers', 'models', 'views', 'migrations', 'plugins', 'bin']
 APP_FILES = ['config.example.php', '.htaccess', 'index.php', 'LICENSE']
+SHIPPED = sorted(f for f in os.listdir(os.path.join(ROOT, 'migrations')) if f.endswith('.sql'))[-1]
 TABLES = ['users', 'categories', 'forums', 'topics', 'posts']
 
 
@@ -193,7 +194,8 @@ def settings_map(db):
 
 def snapshot(db, fx):
     return {
-        'counts': {t: int(scalar(db, 'SELECT COUNT(*) FROM `%s`' % t) or -1) for t in TABLES},
+        # The Deleted user is created by the update itself (#186): not a member.
+        'counts': {t: int(scalar(db, 'SELECT COUNT(*) FROM `%s`%s' % (t, " WHERE user_group<>'deleted'" if t == 'users' else '')) or -1) for t in TABLES},
         'user': scalar(db, "SELECT id, username, email, password_hash, user_group "
                            "FROM users WHERE username = %s" % q(fx['member'])),
         'admin': scalar(db, "SELECT id, username, password_hash, user_group, is_super "
@@ -305,6 +307,12 @@ def run_tag(tag, idx, defaults):
         new_db(db)
         write_config(cfg, db)
 
+        # Releases from 1.0.0-rc.2 on leave out the dev-only demo seeder; use
+        # this checkout's so the old release's own migrator can still seed.
+        seeder = os.path.join(app, 'bin', 'seed.php')
+        if not os.path.isfile(seeder):
+            shutil.copy2(os.path.join(ROOT, 'bin', 'seed.php'), seeder)
+
         r = sh('docker', 'run', '--rm', '-u', UID_GID, '-v', app + ':/app', '-v', cfg + ':/app/config.php',
                '-w', '/app', '--network', 'retrobb-net', 'retrobb-php',
                'php', 'bin/migrate.php', '--seed')
@@ -331,6 +339,40 @@ def run_tag(tag, idx, defaults):
                 expected_new[key] = value
 
         install_current(app)
+
+        # --- files replaced, database not yet updated (update closure) -------
+        # A release with no new core migration would not be behind on its own;
+        # lower the marker so every tag exercises the window.
+        if scalar(db, "SELECT `value` FROM settings WHERE `key` = 'schema_level'") >= SHIPPED:
+            note('%s: marker already current; lowering schema_level to simulate the window' % tag)
+            db_sql(db, "INSERT INTO settings (`key`, `value`) VALUES ('schema_level', '000_before.sql') "
+                       "ON DUPLICATE KEY UPDATE `value` = '000_before.sql'")
+        sh('docker', 'rm', '-f', NAME)
+        started = sh('docker', 'run', '-d', '--rm', '-u', UID_GID, '--name', NAME, '-p', '%d:8000' % PORT,
+                     '-v', app + ':/app', '-v', cfg + ':/app/config.php', '-w', '/app',
+                     '--network', 'retrobb-net', 'retrobb-php',
+                     'php', '-S', '0.0.0.0:8000', '-t', 'public', 'public/router.php')
+        if not check('%s: current files serve before Database updates' % tag,
+                     started.returncode == 0 and wait_http('/login'), tail(started)):
+            note('%s: container logs: %s' % (tag, tail(sh('docker', 'logs', '--tail', '20', NAME))))
+            return
+        BEHIND = 'The database is behind these files'
+        code, body = http_get(session(), '/')
+        check('%s: visitor gets 503 while the database is behind' % tag,
+              code == 503 and 'Board updating' in body, code)
+        code, body = http_get(session(), '/topic/%s.t%d' % (fx['slug'], fx['tid']))
+        check('%s: visitor topic page is closed too' % tag, code == 503, code)
+        staff = session()
+        code, form = http_get(staff, '/login')
+        token = csrf(form)
+        check('%s: sign-in stays open while closed' % tag, code == 200 and token is not None, code)
+        _, signed_in = http_post(staff, '/login', {
+            'csrf': token, 'login': 'admin', 'password': 'admin123'})
+        check('%s: staff sign in while the database is behind' % tag, 'Log out' in signed_in)
+        code, body = http_get(staff, '/')
+        check('%s: staff get the page plus the update banner' % tag,
+              code == 200 and BEHIND in body, code)
+
         r1 = sh('docker', 'run', '--rm', '-u', UID_GID, '-v', app + ':/app', '-v', cfg + ':/app/config.php',
                 '-w', '/app', '--network', 'retrobb-net', 'retrobb-php', 'php', 'bin/migrate.php')
         if not check('%s: current migrator upgrades the old board' % tag,
@@ -366,16 +408,10 @@ def run_tag(tag, idx, defaults):
               set(defaults) <= set(after['settings']),
               'missing: %s' % sorted(set(defaults) - set(after['settings'])))
 
-        # --- behaviour ------------------------------------------------------
-        sh('docker', 'rm', '-f', NAME)
-        started = sh('docker', 'run', '-d', '--rm', '-u', UID_GID, '--name', NAME, '-p', '%d:8000' % PORT,
-                     '-v', app + ':/app', '-v', cfg + ':/app/config.php', '-w', '/app',
-                     '--network', 'retrobb-net', 'retrobb-php',
-                     'php', '-S', '0.0.0.0:8000', '-t', 'public', 'public/router.php')
-        if not check('%s: current board serves the upgraded database' % tag,
-                     started.returncode == 0 and wait_http('/login'), tail(started)):
-            note('%s: container logs: %s' % (tag, tail(sh('docker', 'logs', '--tail', '20', NAME))))
-            return
+        # --- behaviour (same server, now that Database updates ran) ----------
+        code, body = http_get(staff, '/')
+        check('%s: banner gone for staff after Database updates' % tag,
+              code == 200 and BEHIND not in body, code)
 
         guest = session()
         code, home = http_get(guest, '/')

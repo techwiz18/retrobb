@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RetroBB\Models;
 
 use RetroBB\Core\Db;
+use RetroBB\Core\DeletedUser;
 use PDO;
 
 class User
@@ -51,8 +52,8 @@ class User
         // The collation already does that on supported installs, which keeps
         // this on the UNIQUE indexes; LOWER() is only the fallback.
         $sql = self::lookupIsCaseInsensitive()
-            ? 'SELECT * FROM users WHERE username=? OR email=? LIMIT 1'
-            : 'SELECT * FROM users WHERE LOWER(username)=LOWER(?) OR LOWER(email)=LOWER(?) LIMIT 1';
+            ? 'SELECT * FROM users WHERE (username=? OR email=?) AND ' . DeletedUser::excludeSql() . ' LIMIT 1'
+            : 'SELECT * FROM users WHERE (LOWER(username)=LOWER(?) OR LOWER(email)=LOWER(?)) AND ' . DeletedUser::excludeSql() . ' LIMIT 1';
         $st = Db::pdo()->prepare($sql);
         $st->execute([$login, $login]);
         $r = $st->fetch();
@@ -77,11 +78,17 @@ class User
         if (!preg_match('/^[A-Za-z0-9_\- ]{3,30}$/', $username)) {
             $errors[] = 'Username must be 3–30 chars (letters, numbers, space, _ -).';
         }
+        if (DeletedUser::isReservedName($username)) {
+            $errors[] = 'That username is reserved.';
+        }
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Invalid email address.';
         }
         if (strlen($password) < 8) {
             $errors[] = 'Password must be at least 8 characters.';
+        }
+        if (!$errors && Moderation::emailBanned($email)) {
+            $errors[] = 'That email address cannot be used to register.';
         }
         if ($errors) {
             return ['ok' => false, 'errors' => $errors];
@@ -128,10 +135,10 @@ class User
     {
         $limit = max(1, min(1000, $limit));
         try {
-            return Db::pdo()->query('SELECT id, username, user_group, is_super, email_verified, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
+            return Db::pdo()->query('SELECT id, username, user_group, is_super, email_verified, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users WHERE ' . DeletedUser::excludeSql() . ' ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
         } catch (\Throwable) {
             // Pre-tier schema without is_super / email_verified.
-            return Db::pdo()->query('SELECT id, username, user_group, posts_count, created_at FROM users ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
+            return Db::pdo()->query('SELECT id, username, user_group, posts_count, created_at FROM users WHERE ' . DeletedUser::excludeSql() . ' ORDER BY created_at ASC LIMIT ' . $limit)->fetchAll();
         }
     }
 
@@ -139,7 +146,7 @@ class User
     public static function count(): int
     {
         try {
-            return (int) Db::pdo()->query('SELECT COUNT(*) c FROM users')->fetch()['c'];
+            return (int) Db::pdo()->query('SELECT COUNT(*) c FROM users WHERE ' . DeletedUser::excludeSql())->fetch()['c'];
         } catch (\Throwable) {
             return 0;
         }
@@ -155,14 +162,14 @@ class User
         $perPage = max(1, min(200, $perPage));
         $offset = ($page - 1) * $perPage;
         try {
-            $st = Db::pdo()->prepare('SELECT id, username, user_group, is_super, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users ORDER BY id ASC LIMIT ? OFFSET ?');
+            $st = Db::pdo()->prepare('SELECT id, username, user_group, is_super, avatar_kind, avatar_url, avatar_file, posts_count, created_at FROM users WHERE ' . DeletedUser::excludeSql() . ' ORDER BY id ASC LIMIT ? OFFSET ?');
             $st->bindValue(1, $perPage, \PDO::PARAM_INT);
             $st->bindValue(2, $offset, \PDO::PARAM_INT);
             $st->execute();
             return $st->fetchAll();
         } catch (\Throwable) {
             // Pre-tier schema without is_super.
-            $st = Db::pdo()->prepare('SELECT id, username, user_group, posts_count, created_at FROM users ORDER BY id ASC LIMIT ? OFFSET ?');
+            $st = Db::pdo()->prepare('SELECT id, username, user_group, posts_count, created_at FROM users WHERE ' . DeletedUser::excludeSql() . ' ORDER BY id ASC LIMIT ? OFFSET ?');
             $st->bindValue(1, $perPage, \PDO::PARAM_INT);
             $st->bindValue(2, $offset, \PDO::PARAM_INT);
             $st->execute();
@@ -180,7 +187,7 @@ class User
         $perPage = max(1, min(200, $perPage));
         $offset = (max(1, $page) - 1) * $perPage;
         $run = static function (string $cols) use ($perPage, $offset): array {
-            $st = Db::pdo()->prepare('SELECT ' . $cols . ' FROM users ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?');
+            $st = Db::pdo()->prepare('SELECT ' . $cols . ' FROM users WHERE ' . DeletedUser::excludeSql() . ' ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?');
             $st->bindValue(1, $perPage, \PDO::PARAM_INT);
             $st->bindValue(2, $offset, \PDO::PARAM_INT);
             $st->execute();
@@ -196,6 +203,9 @@ class User
 
     public static function setGroup(int $id, string $group): void
     {
+        if (DeletedUser::isId($id)) {
+            return;
+        }
         $group = in_array($group, ['admin', 'mod', 'member'], true) ? $group : 'member';
         // Leaving admin-hood drops the super tier with it: no silent
         // resurrection on a later re-promotion (superToggle re-grants).
@@ -211,6 +221,9 @@ class User
     /** Grant/revoke the super-admin tier (super-only callers). Demotion keeps group. */
     public static function setSuper(int $id, bool $on): void
     {
+        if (DeletedUser::isId($id)) {
+            return;
+        }
         Db::pdo()->prepare('UPDATE users SET is_super=? WHERE id=?')->execute([$on ? 1 : 0, $id]);
     }
 
@@ -227,8 +240,25 @@ class User
         if ($chk->fetch()) {
             return ['ok' => false, 'error' => 'That email is already in use.'];
         }
+        $cur = self::find($id);
+        if ($cur !== null && strcasecmp((string) $cur['email'], $email) !== 0 && Moderation::emailBanned($email)) {
+            return ['ok' => false, 'error' => 'That email address cannot be used.'];
+        }
         // Canonical empty: real NULL, never '' — one representation, no ambiguity.
         $bio = trim($bio) === '' ? null : mb_substr(trim($bio), 0, 1000);
+        $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
+        if ($changed) {
+            // A new address proves nothing yet: unverify it (audit R-2).
+            try {
+                Db::pdo()->prepare('UPDATE users SET email=?, bio=?, email_verified=0 WHERE id=?')
+                    ->execute([$email, $bio, $id]);
+            } catch (\Throwable) {
+                // Pre-026 schema without the column.
+                Db::pdo()->prepare('UPDATE users SET email=?, bio=? WHERE id=?')
+                    ->execute([$email, $bio, $id]);
+            }
+            return ['ok' => true, 'email_changed' => true];
+        }
         Db::pdo()->prepare('UPDATE users SET email=?, bio=? WHERE id=?')
             ->execute([$email, $bio, $id]);
         return ['ok' => true];

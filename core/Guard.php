@@ -116,11 +116,22 @@ final class Guard
         exit;
     }
 
-    /** The record does not exist: render the 404 page and stop. */
+    /**
+     * The record does not exist: render the 404 page and stop. The page echoes
+     * the path as the visitor typed it, so the subpath prefix is put back when
+     * the caller passed an app-relative path (#200).
+     */
     public static function notFound(string $path = ''): never
     {
+        $base = \base_path();
+        if ($path !== '' && $base !== '' && $path !== $base && !str_starts_with($path, $base . '/')) {
+            $path = $base . '/' . ltrim($path, '/');
+        }
         http_response_code(404);
-        View::render('errors/404', ['path' => $path]);
+        View::render('errors/404', [
+            'pageTitle' => '404 — Not found — ' . \board_name(),
+            'path' => $path,
+        ]);
         exit;
     }
 
@@ -139,27 +150,38 @@ final class Guard
      */
     public static function boardClosed(string $path = ''): void
     {
-        if (setting('board_closed', '0') !== '1' || Auth::isMod()) {
+        if (Auth::isMod()) {
+            return;
+        }
+        $schemaBehind = Migrator::coreBehind();
+        if (!$schemaBehind && setting('board_closed', '0') !== '1') {
             return;
         }
         $path = $path !== '' ? $path : Router::currentPath();
         $bare = Router::stripBase($path) ?? $path;
         foreach ([$path, $bare] as $open) {
-            if (in_array($open, ['/login', '/login/mfa', '/logout'], true)) {
+            if (in_array($open, ['/login', '/login/mfa', '/login/passkey', '/logout'], true)) {
                 return;
             }
         }
-        self::maintenance();
+        self::maintenance($schemaBehind);
     }
 
-    /** The board is closed: the notice page, 503, and a Retry-After hint. */
-    public static function maintenance(): never
+    /** The board is closed: the notice page, 503, and a Retry-After hint.
+     *  $schemaBehind picks the fixed update notice (core schema behind the
+     *  files) over the owner's closed message; title, heading and message
+     *  all follow that one choice. */
+    public static function maintenance(bool $schemaBehind = false): never
     {
         http_response_code(503);
         header('Retry-After: 300');
+        [$title, $message] = $schemaBehind
+            ? ['Board updating', 'The board is being updated and will be back shortly.']
+            : ['Board closed', setting('board_closed_message', Settings::DEFS['board_closed_message']['default'])];
         View::render('errors/503', [
-            'pageTitle' => 'Board closed — ' . board_name(),
-            'message' => setting('board_closed_message', Settings::DEFS['board_closed_message']['default']),
+            'pageTitle' => $title . ' — ' . board_name(),
+            'heading' => $title,
+            'message' => $message,
         ]);
         exit;
     }

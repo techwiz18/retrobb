@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 51 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 77 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **130 routes:** 60 GET, 70 POST.
-- **Tiers:** public 22, public/guest 2, member 36, staff 28, admin 19, super 23.
-- **CSRF:** 70/70 POST routes; 68 session tokens, 2 anonymous.
+- **146 routes:** 67 GET, 79 POST.
+- **Tiers:** public 30, public/guest 2, member 39, staff 28, admin 24, super 23.
+- **CSRF:** 79/79 POST routes; 77 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -119,6 +119,12 @@ page (or flashes and returns) and the action never runs.
 | 69 | GET | `/admin/plugins` | Admin\PluginsAdminController::pluginsPage | super | — | — |
 | 70 | POST | `/admin/plugin/([A-Za-z0-9_-]+)` | Admin\PluginsAdminController::pluginToggle | super | session | yes |
 | 71 | POST | `/admin/plugin/([A-Za-z0-9_-]+)/uninstall` | Admin\PluginsAdminController::pluginUninstall | super | session | yes |
+| 71a | POST | `/admin/plugins/upload` | Admin\PluginsAdminController::pluginUpload | super | session | yes |
+| 71b | POST | `/admin/plugins/catalog` | Admin\PluginCatalogsAdminController::add | super | session | yes |
+| 71c | POST | `/admin/plugins/catalog/remove` | Admin\PluginCatalogsAdminController::remove | super | session | yes |
+| 71d | POST | `/admin/plugins/catalog/refresh` | Admin\PluginCatalogsAdminController::refresh | super | session | yes |
+| 71e | POST | `/admin/plugins/catalog/install` | Admin\PluginCatalogsAdminController::install | super | session | yes |
+| 71f | POST | `/admin/plugins/catalog/update` | Admin\PluginCatalogsAdminController::update | super | session | yes |
 | 72 | POST | `/admin/import/test` | ImportController::test | super | session | yes |
 | 73 | POST | `/admin/import/run` | ImportController::run | super | session | yes |
 | 74 | GET | `/admin/spam` | Admin\SettingsAdminController::spamPage | super | — | — |
@@ -178,9 +184,54 @@ page (or flashes and returns) and the action never runs.
 | 128 | POST | `/post/(\d+)/purge` | TopicController::purgePost | staff | session | yes |
 | 129 | GET | `/mod/topics/bulk` | ModController::bulkForm | staff | — | — |
 | 130 | POST | `/mod/topics/bulk` | ModController::bulkSubmit | staff | session | yes |
+| 131 | POST | `/settings/export` | ExportController::download | member | session | yes |
+| 132 | GET | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::eraseForm | admin | — | — |
+| 133 | POST | `/admin/user/(\d+)/erase` | Admin\UsersAdminController::erase | admin | session | yes |
+| 134 | GET | `/login/erasure` | ErasureController::pendingPage | public | — | — |
+| 135 | POST | `/login/erasure` | ErasureController::pendingCancel | public | session | yes |
+| 136 | GET | `/erase-account/cancel` | ErasureController::cancelLinkPage | public | — | — |
+| 137 | POST | `/erase-account/cancel` | ErasureController::cancelLinkSubmit | public | session | yes |
+| 138 | GET | `/settings/erase` | ErasureController::settingsForm | member | — | — |
+| 139 | POST | `/settings/erase` | ErasureController::settingsSubmit | member | session | yes |
+| 140 | GET | `/admin/erasures` | Admin\UsersAdminController::erasuresPage | admin | — | — |
+| 141 | POST | `/admin/erasures/(\d+)/run` | Admin\UsersAdminController::runErasure | admin | session | yes |
+| 142 | GET | `/login/passkey` | MfaController::passkeySignInOptions | public | — | — |
+| 143 | POST | `/login/passkey` | MfaController::passkeySignIn | public | session | yes |
+| 144 | POST | `/admin/forum/(\d+)/permissions/staff-only` | Admin\StructureAdminController::staffOnlyPosting | admin | session | yes |
+| 145 | GET | `/erase-account/now` | ErasureController::nowLinkPage | public | — | — |
+| 146 | POST | `/erase-account/now` | ErasureController::nowLinkSubmit | public | session | yes |
 
 ## Notes
 
+- **Self-service erasure (#189).** `/settings/erase` is member-tier and also
+  needs the password and, for an enrolled member, `MfaController::requireRecent`.
+  `/login/erasure` is public but needs the `erasure_cancel` session state that
+  only a verified sign-in of a Pending erasure sets: password plus factor, or a
+  passkey sign-in (both end in `AuthController::completeSignIn()`).
+  `/erase-account/cancel` and `/erase-account/now` are public and the single-use
+  emailed token is the credential (a GET only shows the confirm button); each
+  link has its own token and its own per-address throttle for wrong ones. Any
+  dispatched request may also, at most once an hour board-wide and after the
+  response, erase members whose 14 days have ended (`PendingErasure::sweep()`).
+  `GET /admin/erasures` is admin-tier and, as a side effect, erases
+  members whose 14 days have ended; `Run now` on a staff member needs a super
+  admin.
+
+- **Step-up and credential routes.** `/settings/security/*` POSTs,
+  `/admin/security*`, `/admin/user/N/mfa-reset` and the profile email/password
+  POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
+  `/login/mfa` is public but needs an `mfa_pending` session;
+  `POST /login/passkey` is public and the single-use challenge plus a
+  user-verified assertion from a stored credential, with its user handle, is the
+  credential (every failure is one generic refusal, counted by the per-IP
+  sign-in throttle); `/verify-email`
+  is public and the single-use token is the credential.
+- **Session-state GETs (re-audit 2026-12-14).** `GET /login/mfa`,
+  `/settings/security/stepup`, `/settings/security/passkey/new` and
+  `/settings/security/enroll` write a WebAuthn challenge or enrollment state
+  into the session (`GET /login/passkey` does the same for the login page and
+  returns 404 on an insecure Board URL); `GET /settings/security` consumes the one-time
+  `mfa_new_codes` display (Low, see audit R-5).
 - **No destructive GET.** Four GETs write a read marker or cache, not security
   state: `/topic/...` bumps `topics.views`, `/alerts` marks the viewer's alerts
   read, `/pm/{id}` marks that message read, and `/admin` refreshes the cached

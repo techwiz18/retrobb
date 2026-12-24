@@ -1,0 +1,1 @@
+- Docs: ADR 0009 records passkey sign-in; the two-step verification guide, README and glossary no longer call passkeys second-factor only, and the `attestation: none` rationale and the pending-erasure route-matrix note are updated (#250).

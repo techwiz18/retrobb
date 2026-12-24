@@ -3,15 +3,16 @@
 <h1 class="maintitle">Edit profile</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <div class="admin-grid">
-<form method="post" class="form">
+<form method="post" action="<?= e(url('/settings/profile')) ?>" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="profile">
   <label>Email<br><input type="email" name="email" value="<?= e($edituser['email']) ?>" required style="width:100%"></label><br><br>
+  <label>Current password (only to change your email)<br><input type="password" name="email_password" autocomplete="current-password" style="width:100%"></label><br><br>
   <label>Bio (shown on your profile)<br><textarea name="bio" rows="4" maxlength="1000" style="width:100%"><?= e($edituser['bio'] ?? '') ?></textarea></label><br><br>
   <button class="btn" type="submit">Save profile</button>
 </form>
 <?php if (feature('avatars_upload') || feature('avatars_link')): ?>
-<form method="post" class="form" enctype="multipart/form-data">
+<form method="post" action="<?= e(url('/settings/profile')) ?>" class="form" enctype="multipart/form-data">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="avatar">
   <h2 class="maintitle">Avatar</h2><br>
@@ -30,7 +31,7 @@
   <br><button class="btn" type="submit">Save avatar</button>
 </form>
 <?php endif; ?>
-<form method="post" class="form narrow">
+<form method="post" action="<?= e(url('/settings/profile')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="password">
   <label>Current password<br><input type="password" name="current" required></label><br><br>
@@ -38,8 +39,16 @@
   <label>Repeat new password<br><input type="password" name="new2" required></label><br><br>
   <button class="btn" type="submit">Change password</button>
 </form>
+<form method="post" action="<?= e(url('/settings/export')) ?>" class="form narrow">
+  <?= \RetroBB\Core\Csrf::field() ?>
+  <h2 class="maintitle">Download my data</h2>
+  <p class="muted">A JSON copy of your profile, posts, messages and other personal data. Passwords and security secrets are not included. Once every 24 hours.</p>
+  <label>Current password<br><input type="password" name="password" autocomplete="current-password" required></label><br><br>
+  <button class="btn" type="submit">Download my data</button>
+</form>
 <div class="form narrow">
   <h2 class="maintitle">Security</h2>
   <p><a href="<?= e(url('/settings/security')) ?>">Authenticator apps and recovery codes</a></p>
+  <p><a href="<?= e(url('/settings/erase')) ?>">Erase my account</a></p>
 </div>
 </div>

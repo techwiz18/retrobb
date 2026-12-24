@@ -23,26 +23,51 @@ See `docs/adr/0006-versioning.md` and issue #32.
 - `--prerelease` on the GitHub release only while `RETROBB_VERSION` carries a
   suffix. A stable version publishes as a normal release.
 
+## README and CHANGELOG gate
+
+Run `python3 scripts/changelog.py assemble` first: it folds the `changelog.d/`
+fragments into `[Unreleased]`. Then `python3 scripts/doccheck.py --release` must pass before a tagged release ships. It runs
+automatically in `package-release.sh` and when a `live` build of a `v*` tag is pushed (pre-push
+hook). An untagged build deployed between releases only needs the plain `doccheck`, because its
+changelog is not cut yet; the hook decides from the source commit `build-live.sh` records.
+It fails when:
+- `changelog.d/` still holds fragments, or `[Unreleased]` in CHANGELOG is not empty, or its newest section is not
+  `RETROBB_VERSION`;
+- the README "Current pre-release" version differs from `RETROBB_VERSION`;
+- the README Status section describes an earlier stage (still "beta software",
+  "has not reached 1.0", or still "release candidate" after a stable tag);
+- the README lists a feature as "Not built yet" that is also listed as shipped;
+- the README roadmap "Planned" lists a version that is already out.
+
+It cannot judge prose. When cutting a release also reread by hand: the Status
+section's known-gaps list, the "Current pre-release" blurb (describe what this
+version adds), and the roadmap.
+
 ## Packaging rules
 
-- ONLY build with `sh scripts/package-release.sh <version>` from a clean tree
+- ONLY build with `sh scripts/package-release.sh v<version>` (with the `v`: the
+  asset must be named `retrobb-v<version>.zip`, which the `upgrade` job downloads)
+  from a clean tree
   (it refuses dirty worktrees unless passed `--worktree`). It allowlists
-  `public core controllers models views migrations plugins bin
-  config.example.php .htaccess index.php LICENSE` via `git archive`, strips
-  `plugins/hub-shell`, `plugins/hello-world`, and `storage/*`, writes to
-  `/tmp/retrobb-release/retrobb-<ver>.zip`, and fails on MISSING front door or LEAK
-  (`config.php`, hub-shell, hello-world).
+  the runtime set in `scripts/runtime-set.txt` via `git archive` (the same list
+  `scripts/build-live.sh` uses for `live`), strips `plugins/hub-shell`,
+  `plugins/hello-world`, `bin/seed.php`, `bin/import-sqlite.php`,
+  `public/router.php` and `storage/*`, writes to
+  `/tmp/retrobb-release/retrobb-v<ver>.zip`, and fails on MISSING front door or LEAK
+  (`config.php`, hub-shell, hello-world, the dev-only bin/public files).
 - Order: bump `RETROBB_VERSION` in `core/helpers.php` on `main`, commit,
-  push `main`, merge to `live`, push `live`, tag `v<version>`, push tag, then
-  run the script. GitHub pre-release = that tag, not a hand zip.
+  push `main` via PR, tag `v<version>` on the merged commit and push the tag,
+  `sh scripts/build-live.sh v<version>`, review `git diff --stat origin/live
+  live-build`, push `live-build:live`, then run the packager. `live` is
+  generated; never merge `main` into it. GitHub pre-release = that tag, not a hand zip.
 - Publish the pre-release with `gh` (tag + zip already exist — this only
   creates the Release object, no rebuild/re-tag/re-push):
   1. Verify: `git rev-parse v<ver>` equals `git rev-parse main`;
-     `ls -lh /tmp/retrobb-release/retrobb-<ver>.zip` (~170K);
+     `ls -lh /tmp/retrobb-release/retrobb-v<ver>.zip` (~170K);
      `python3 scripts/branchcheck.py --remote` holds;
      `gh release list | head` does NOT show the version yet.
   2. `gh release create v<ver> --prerelease --title "v<ver>" --notes "<one
-     line: what's in it + install via public/install.php>" /tmp/retrobb-release/retrobb-<ver>.zip`
+     line: what's in it + install via public/install.php>" /tmp/retrobb-release/retrobb-v<ver>.zip`
   3. Verify: `gh release view v<ver>` shows pre-release + the zip asset.
   4. Extend the upgrade matrix: append `v<ver>` to `scripts/upgrade-tags.txt`
      (oldest first, keep the two most recent tags — only tags whose release

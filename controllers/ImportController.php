@@ -7,6 +7,7 @@ use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Import\Guard as ImportGuard;
+use RetroBB\Core\Import\Sources;
 use RetroBB\Core\PostBody;
 use RetroBB\Core\Slug;
 use RetroBB\Core\View;
@@ -20,7 +21,7 @@ class ImportController
     /** @return \RetroBB\Core\Import\Base */
     private function reader(array $cfg, \PDO $src): object
     {
-        $cls = $cfg['source'] === 'smf' ? \RetroBB\Core\Import\Smf::class : \RetroBB\Core\Import\Phpbb::class;
+        $cls = Sources::reader((string) $cfg['source']);
         return new $cls($src, (string) ($cfg['prefix'] ?? ''), (string) $cfg['db']);
     }
 
@@ -36,8 +37,8 @@ class ImportController
         Guard::requireSuper();
         Guard::csrf('/admin/import');
         $source = (string) ($_POST['source'] ?? '');
-        if (!in_array($source, ['phpbb', 'smf'], true)) {
-            View::render('admin/import', ['stage' => 'form', 'error' => 'Pick phpBB or SMF.', 'pageTitle' => 'Import — AdminCP']);
+        if (!Sources::has($source)) {
+            View::render('admin/import', ['stage' => 'form', 'error' => Sources::pickPrompt(), 'pageTitle' => 'Import — AdminCP']);
             return;
         }
         $cfg = [
@@ -52,7 +53,7 @@ class ImportController
         try {
             $src = \RetroBB\Core\Import\Base::connect($cfg);
             $reader = $this->reader($cfg, $src);
-            $tables = $source === 'smf' ? \RetroBB\Core\Import\Smf::TABLES : \RetroBB\Core\Import\Phpbb::TABLES;
+            $tables = Sources::tables($source);
             $missing = $reader->missingTables($tables);
         } catch (\Throwable $t) {
             View::render('admin/import', ['stage' => 'form', 'error' => $t->getMessage(), 'pageTitle' => 'Import — AdminCP']);
@@ -157,24 +158,25 @@ class ImportController
                     }
                     $catMap[$c['old_id']] = $newId;
                 }
-                if (!$catMap) {
-                    // A board with forums but no categories still needs a home.
-                    // Keyed as source category 0 so a re-run reuses it.
-                    $fallbackCat = $this->guard->local('category', 0);
-                    if ($fallbackCat <= 0) {
+                // "Imported" is the home for forums with no category, created the
+                // first time one needs it. Keyed as source category 0 so a re-run reuses it.
+                $ensureImportedCat = function () use (&$n): int {
+                    $id = $this->guard->local('category', 0);
+                    if ($id <= 0) {
                         Db::pdo()->prepare('INSERT INTO categories (title, sort) VALUES (?,0)')->execute(['Imported']);
-                        $fallbackCat = (int) Db::pdo()->lastInsertId();
-                        $this->guard->put('category', 0, $fallbackCat);
+                        $id = (int) Db::pdo()->lastInsertId();
+                        $this->guard->put('category', 0, $id);
                         $n++;
                     }
-                } else {
-                    $fallbackCat = (int) reset($catMap);
-                }
+                    return $id;
+                };
+                // A board with forums but no categories still needs a home.
+                $fallbackCat = $catMap ? (int) reset($catMap) : $ensureImportedCat();
                 foreach ($forums as $f) {
                     if ($this->guard->local('forum', $f['old_id']) > 0) {
                         continue;
                     }
-                    $catId = $catMap[$f['catkey']] ?? $fallbackCat;
+                    $catId = !empty($f['uncategorised']) ? $ensureImportedCat() : ($catMap[$f['catkey']] ?? $fallbackCat);
                     Db::pdo()->prepare('INSERT INTO forums (category_id, name, slug, description, sort) VALUES (?,?,?,?,0)')
                         ->execute([$catId, $f['name'], Slug::make($f['name']), $f['desc']]);
                     $this->guard->put('forum', $f['old_id'], (int) Db::pdo()->lastInsertId());
@@ -220,6 +222,11 @@ class ImportController
             if (count($topics) === 200) {
                 $this->progress('recount', $next('recount', $offset + 200));
                 return;
+            }
+            if ($reader::RECOUNT_MEMBER_POSTS) {
+                foreach (array_chunk($this->guard->localIds('user'), self::CHUNK) as $ids) {
+                    \RetroBB\Models\Topic::recountUsers($ids);
+                }
             }
             foreach (Db::pdo()->query('SELECT id FROM forums')->fetchAll() as $f) {
                 \RetroBB\Models\Topic::recountForum((int) $f['id']);

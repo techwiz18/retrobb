@@ -1,0 +1,1 @@
+- A deleted topic no longer keeps a forum marked "new" for members who had not read it. Restoring it brings the marker back only if there are still unseen posts.

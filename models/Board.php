@@ -187,7 +187,10 @@ class Board
             );
             $st->execute($params);
             return $st->fetchAll();
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            // An un-migrated schema (files deployed, "Database updates" not
+            // run) lands here; say so rather than showing a silently empty board.
+            error_log('RetroBB forum list failed (run Maintenance > Database updates?): ' . $t->getMessage());
             return [];
         }
     }
@@ -226,11 +229,11 @@ class Board
         $pdo = Db::pdo();
         try {
             return [
-                'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users')->fetch()['c'],
+                'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql())->fetch()['c'],
                 'posts' => (int) $pdo->query('SELECT COUNT(*) c FROM posts WHERE deleted=0')->fetch()['c'],
                 'topics' => (int) $pdo->query('SELECT COUNT(*) c FROM topics WHERE deleted=0')->fetch()['c'],
-                'newest' => $pdo->query('SELECT username FROM users ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
-                'newest_id' => (int) ($pdo->query('SELECT id FROM users ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
+                'newest' => $pdo->query('SELECT username FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
+                'newest_id' => (int) ($pdo->query('SELECT id FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
             ];
         } catch (\Throwable) {
             return ['users' => 0, 'posts' => 0, 'topics' => 0, 'newest' => '—'];

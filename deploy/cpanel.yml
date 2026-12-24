@@ -1,0 +1,18 @@
+# cPanel Git deploy task. Copied to `.cpanel.yml` on the generated `live` branch
+# by scripts/build-live.sh; `live` already holds only the runtime set, so this
+# extracts HEAD whole and skips only what must never be overwritten.
+# Target docroot (confirm before pushing): /home/taylerseye/forum.techwiz.dad/
+#
+# Copy-only: no --delete, no rm. Files already in the docroot (uploads,
+# error_log, config.php, storage/) are never touched.
+#
+# The second task runs Database updates (bin/migrate.php, never --seed) after the
+# copy. It is best-effort: it always exits 0, so a failed migrate cannot fail the
+# file copy; output and a FAILED marker go to storage/deploy-migrate.log, and the
+# update closure + admin banner stay up until Database updates succeed (ADR 0007).
+# Take a database backup BEFORE deploying; rollback means restoring it.
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/taylerseye/forum.techwiz.dad/
+    - /bin/sh -c 'git archive HEAD | tar -x -C "$DEPLOYPATH" --exclude=config.php --exclude=storage --exclude=public/avatars --exclude=public/install.php --exclude=.cpanel.yml --exclude=DEPLOY.md --exclude=".git*"'
+    - /bin/sh -c 'echo "Reminder - take a database backup before each deploy."; cd "$DEPLOYPATH" && mkdir -p storage && { echo "== $(date -u +%FT%TZ) migrate"; php bin/migrate.php && echo "OK" || echo "FAILED (exit $?) - run Database updates from AdminCP or php bin/migrate.php"; } >> storage/deploy-migrate.log 2>&1; tail -n 3 storage/deploy-migrate.log; exit 0'

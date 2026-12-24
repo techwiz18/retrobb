@@ -5,12 +5,13 @@
 <?php $nowTs = time(); ?>
 <?php foreach ($bans as $b): ?>
 <?php
-$lifted = !empty($b['lifted_at']);
-$expired = !$lifted && !empty($b['expires_at']) && strtotime($b['expires_at']) <= $nowTs;
-$active = !$lifted && !$expired;
+$state = \RetroBB\Models\Moderation::banState($b, $nowTs);
+$lifted = $state === 'lifted';
+$expired = $state === 'expired';
+$active = $state === 'active';
 ?>
 <div class="recent-row"><span><b><?= username_html($b, false) ?></b> <?= $active ? '<b class="status-bad">[ACTIVE]</b>' : '<span class="muted">[ended]</span>' ?><?php if ($expired): ?> <span class="muted">(expired)</span><?php endif; ?><br>
-<small class="muted"><?= e($b['reason']) ?> · by <?= e($b['banned_by_name']) ?> · <?= $b['expires_at'] ? 'until ' . e($b['expires_at']) : 'permanent' ?></small></span>
+<small class="muted"><?= e($b['reason']) ?> · by <?= e($b['banned_by_name']) ?> · <?= ban_term_html($b, 'permanent') ?></small></span>
 <span><?php if ($active): ?><form method="post" action="<?= e(url('/admin/unban/' . (int) $b['id'])) ?>" style="white-space:nowrap"><?= \RetroBB\Core\Csrf::field() ?><input name="reason" maxlength="200" placeholder="Note (optional)" style="width:150px"> <button class="smallbtn">Unban</button></form><?php endif; ?></span></div>
 <?php endforeach; ?>
 <?php if (!$bans): ?><div class="empty">No bans on record.</div><?php endif; ?>

@@ -1,0 +1,1 @@
+- Self-service erasure: an account whose 14 days have passed is now erased by ordinary visits to the board, guests included (checked at most once an hour, after the page is sent). Before, it waited until that member tried to sign in or an admin opened AdminCP, Pending erasures. The wording on the pages and in the email now matches.

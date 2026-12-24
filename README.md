@@ -11,17 +11,17 @@ MIT licensed. Made with nostalgia by [techwiz.dad](https://techwiz.dad).
 
 ## 🚦 Status
 
-RetroBB is **beta** software. It can run a real board today, but it is still
-being hardened and has not reached 1.0 — the
-[v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
+RetroBB **1.0 is in release-candidate soak**: the v1.0 feature set is built
+and security-audited, and is being tried on a real board before the 1.0.0 tag.
+The [v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
 tracks what's left. Known gaps:
 
-- **Not built yet:** maintenance mode, per-forum permissions, mass moderation
-  actions, soft (recoverable) deletions, and sub-forums.
-- **Mobile** responsiveness is a work in progress
-  ([#1](https://github.com/techwiz18/retrobb/issues/1)).
-- **Importers** handle phpBB 3.x and SMF 2.x only (no MyBB). They flatten
-  sub-forums and skip polls, attachments, PMs, bans, avatars, and permissions.
+- **Open audit findings:** the low-severity items R-5 to R-12 in the
+  [1.0 security audit](docs/security/audit-1.0.md) are still open, as is
+  `HTTP_REFERER` handling ([#160](https://github.com/techwiz18/retrobb/issues/160)).
+- **Importers** handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten
+  sub-forums deeper than the board allows and skip polls, attachments, PMs,
+  bans, avatars, and permissions (the same for all three sources).
   Retries are safe: an import remembers what it already created, so re-running
   a stopped or finished import skips those rows.
 - **Avatars** need the GD extension to resize; without it, uploads that exceed
@@ -96,7 +96,8 @@ so copy it first.
 
 **Prefer the command line?** Copy `config.example.php` to `config.php` and fill
 in your MySQL details (or set the `RETROBB_MYSQL_*` environment variables),
-then run `php bin/migrate.php --seed`.
+then run `php bin/migrate.php --seed` (a git clone only: release zips leave out
+the demo seeder, `bin/seed.php`, so run `php bin/migrate.php` there).
 
 **Behind nginx or another reverse proxy?** See
 [docs/reverse-proxy.md](docs/reverse-proxy.md) for the trust model, the
@@ -114,6 +115,16 @@ then run `php bin/migrate.php --seed`.
    name in the top bar → *Edit profile* → Change password.
 2. **Make your boards.** AdminCP → **Structure**: add categories and forums,
    then order them with the ↑ ↓ buttons.
+   - **Staff-only posting** (an announcements forum everyone can read): in
+     Structure, edit the forum, choose **Permissions**, then press
+     **Staff-only posting**. It sets Member “Start topics” to Block and, where a
+     parent forum blocks Mod or Admin, sets theirs to Allow. Nothing else
+     changes, so a Block already set on this forum for Mod or Admin stays; the
+     page warns you, and you set theirs to Allow and save.
+     Members can still read and reply.
+   - That is different from a hidden forum, which a viewer may not view at
+     all: to hide one from guests and members, set View to Block for Guest and
+     Member.
 3. **Set your Board URL.** AdminCP → **Settings** → Board URL. Optional, but
    leave it blank and the dashboard nags you: it drives canonical links, the
    sitemap, and the fallback mail sender.
@@ -136,14 +147,21 @@ then run `php bin/migrate.php --seed`.
 
 MFA is optional per member and off board-wide until you change the policy. An
 account can enroll an authenticator-app (TOTP) credential, keep ten single-use
-recovery codes, and optionally add passkeys. Sign-in is still password plus a
-factor; passkeys are a second factor, not passwordless sign-in.
+recovery codes, and optionally add passkeys. Password sign-in is password plus
+a factor; a passkey can also sign you in on its own (see *Sign in with a
+passkey* below), and every account keeps its password.
 
 - **Enroll:** click your name → *Edit profile* → *Authenticator apps and
   recovery codes* → **Add authenticator app**. Scan the shown QR code with
   your app — or open *Can't scan? Enter this key* for the text key and
   `otpauth://` link — and confirm a live code. Ten recovery codes appear
   once — store them.
+- **Sign in with a passkey:** on a secure Board URL the login page has a
+  **Sign in with a passkey** button. Pick a passkey on your device; no
+  username, password or code follows, and it satisfies the two-step policy for
+  everyone, staff included. Passkeys you added before this feature work too,
+  if your device or password manager offers them. Lost your
+  device? Your password plus a recovery code still works.
 - **Sign in:** enter your password, then a code from your app, a recovery code,
   or an enrolled passkey. Five bad proofs in fifteen minutes pause the
   challenge for fifteen minutes.
@@ -179,10 +197,10 @@ it. No catch.
 **Do I need to know code?** No. If you can unzip a file and use cPanel, you can
 run RetroBB. The code part is only for people who want to build plugins.
 
-**Can I move my old phpBB/SMF/MyBB board over?** phpBB and SMF, yes —
-AdminCP → Import walks you through a test run before anything is written.
-MyBB is not supported yet; say so in
-[issues](https://github.com/techwiz18/retrobb/issues) if you need it.
+**Can I move my old phpBB/SMF/MyBB board over?** Yes —
+AdminCP → Import handles phpBB 3.x, SMF 2.x and MyBB 1.8, and walks you
+through a test run before anything is written. Polls, attachments, PMs, bans,
+avatars and permissions are not carried over.
 
 **Does it work on phones?** Partly. A mobile layout kicks in at 760px and
 covers the basics, but responsiveness is still being worked on — topic titles
@@ -246,6 +264,20 @@ Hooks::add_filter('post_body_html', fn($html) => $html); // transform post HTML
 // Batch-preload per-user data once per page (contexts: home, forum, topic,
 // members, search, messages) before the rows render:
 Hooks::add_action('page_users', function (string $context, array $userIds) { /* one query */ });
+// A member was erased (their account is already gone; $oldUserId is their former
+// id): purge whatever your plugin stored about them. Runs after the erasure has
+// committed; a callback that throws is logged and reported but cannot undo it
+// or stop other plugins' callbacks.
+Hooks::add_action('member_erased', function (int $oldUserId) { /* delete your rows */ });
+// A member downloads their data: add your own named section. $sections holds the
+// plugin sections so far (core's own are not editable here); return it with yours
+// added, as plain arrays/strings/numbers (it is written as JSON). A callback that
+// throws is skipped and listed under "skipped_plugins" in the file, by callback
+// name only.
+Hooks::add_filter('member_export', function (array $sections, int $userId): array {
+    $sections['my-plugin'] = ['favourites' => []]; // read your rows for $userId
+    return $sections;
+});
 ```
 
 `id` must match the folder name exactly; a renamed copy fails validation
@@ -255,6 +287,11 @@ before the next release. New folders stay disabled until a super administrator
 enables them in AdminCP, and a valid plugin's migrations still run while it is
 disabled, so enabling takes effect immediately. Existing plugins stay enabled
 after the one-time database backfill.
+
+A super administrator can also upload a plugin zip, or install and update from
+a catalog they add under AdminCP, Plugins; either way the plugin arrives
+disabled. Authors: see [docs/plugin-catalogs.md](docs/plugin-catalogs.md) for
+the zip layout, catalog format and how to compute the digest.
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.
@@ -295,12 +332,18 @@ scope, findings with status, residual risk and the go/no-go decision.
 - **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
   queue, mobile finish (360px, last-post cells), and the audit hardening
 
-**Current pre-release — `0.7.0-beta.3`**
+**Current pre-release — `1.0.0-rc.2`**
 
-Two-step verification, complete: authenticator apps, recovery codes, optional
-passkeys, step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP
-enrolment overview, `app_key` provisioning for existing boards, and the
-`off` / `admins` / `staff` / `everyone` policy.
+The 1.0 release candidate. It adds a security re-audit with fixes (remember-me
+and second factor, email changes, verification-mail limits, fail-closed
+permission checks), an upgrade fix for MyISAM-default hosts (common on cPanel),
+and a leaner release zip that leaves out dev-only files.
+
+It carries everything from the 0.7 betas. Two-step verification, complete:
+authenticator apps, recovery codes, optional passkeys, step-up on sensitive
+changes, scan-to-enrol QR codes, an AdminCP enrolment overview, `app_key`
+provisioning for existing boards, and the `off` / `admins` / `staff` /
+`everyone` policy.
 
 The v1.0 feature floor: email verification that gates posting, per-forum
 permissions by group, recoverable soft deletions, bulk moderation, maintenance
@@ -308,11 +351,13 @@ mode, sub-forums with inherited permissions, an optional homepage nav link, and
 imports that are safe to re-run. Drop-in upgrade — run the database updates
 from AdminCP after uploading.
 
-**Planned**
+**Next**
 
-- **v0.7** — platform: plugin directory, API, translations, post signatures
-- **v1.0** — appearance customization beyond the shipped skins, then the
-  stable, masses-ready release 🎉
+- **1.0.0** — the final tag, once the candidate has soaked and the UI pass
+  is clean 🎉
+- **After 1.0** — platform: plugin directory (zip upload and catalog install,
+  update and removal from AdminCP are built; an official hosted catalog is
+  not), API, translations, post signatures; appearance customization beyond the shipped skins
 
 Vote on features in [issues](https://github.com/techwiz18/retrobb/issues).
 

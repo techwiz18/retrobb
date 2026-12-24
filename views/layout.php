@@ -48,14 +48,14 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
         <?php if (\RetroBB\Core\Auth::isMod()): ?> <a class="smallbtn" href="<?= e(url('/mod')) ?>">ModCP</a><?php endif; ?>
         <form method="post" action="<?= e(url('/logout')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="linkbtn" type="submit">Log out</button></form>
       <?php else: ?>
-        <a href="<?= e(url('/login')) ?>">Log in</a> · <a href="<?= e(url('/register')) ?>"><b>Register</b></a>
+        <span class="guestauth"><a class="smallbtn" href="<?= e(url('/login')) ?>">Log in</a> <a class="smallbtn primary" href="<?= e(url('/register')) ?>">Register</a></span>
       <?php endif; ?>
       <?php \RetroBB\Core\Hooks::render_template_hook('userbox', ['user' => $user]); ?>
     </div>
   </div>
   <nav class="navrow"><?php if ($homeNav !== ''): ?><a href="<?= e($homeNav) ?>">Home</a> · <?php endif; ?><a href="<?= e(url('/')) ?>">Board Index</a> · <a href="<?= e(url('/members')) ?>">Members</a> · <a href="<?= e(url('/search')) ?>">Search</a> · <a href="<?= e(url('/sitemap.xml')) ?>">Sitemap</a><?php \RetroBB\Core\Hooks::render_template_hook('nav_links', []); ?>
     <?php if (\RetroBB\Core\Auth::isMod()): ?>
-      · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue<?php $qc = \RetroBB\Models\Report::openCount($user); if ($qc > 0): ?> (<?= $qc ?>)<?php endif; ?></b></a>
+      · <a href="<?= e(url('/mod/reports')) ?>"><b>Mod queue</b><?php $qc = \RetroBB\Models\Report::openCount($user); if ($qc > 0): ?> <span class="queuebadge" title="<?= $qc ?> open report<?= $qc === 1 ? '' : 's' ?>"><?= $qc ?></span><?php endif; ?></a>
     <?php endif; ?>
     <?php $allowedThemes = allowed_themes(); ?>
     <?php if (feature('skin_selector') || count($allowedThemes) > 1): ?>
@@ -77,7 +77,9 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
   <?php endif; ?>
 
   <?php if (!empty($_SESSION['flash_error'])): ?><div class="flash-error"><?= e($_SESSION['flash_error']); unset($_SESSION['flash_error']); ?></div><?php endif; ?>
+  <?php if (!empty($_SESSION['flash_ban'])): ?><div class="flash-error">Your account has been banned <?= ban_term_html($_SESSION['flash_ban']) ?>. Reason: <?= e($_SESSION['flash_ban']['reason']); unset($_SESSION['flash_ban']); ?></div><?php endif; ?>
   <?php if (!empty($_SESSION['flash_ok'])): ?><div class="flash-ok"><?= e($_SESSION['flash_ok']); unset($_SESSION['flash_ok']); ?></div><?php endif; ?>
+  <?php if ($user && $user['user_group'] === 'admin' && \RetroBB\Core\Migrator::pending()): ?><div class="flash-error">The database is behind these files, so forums may be missing. <a href="<?= e(url('/admin/maintenance')) ?>">Run Database updates</a>.</div><?php endif; ?>
   <?php if ($user && ($wc = \RetroBB\Models\Moderation::warningCount((int) $user['id'])) > 0): ?><div class="flash-error"><?= icon('hot') ?> You have <?= $wc ?> warning<?= $wc === 1 ? '' : 's' ?> on record. <a href="<?= e(\RetroBB\Core\Slug::memberUrl($user)) ?>">View your profile</a> for details.</div><?php endif; ?>
   <?php if (\RetroBB\Models\Mfa::enrollmentRequired($user)): ?><div class="flash-error"><?php if (\RetroBB\Models\Mfa::policy() === 'everyone'): ?>Two-step verification is required for every account. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep posting.<?php else: ?>Two-step verification is required for staff. <a href="<?= e(url('/settings/security')) ?>">Add an authenticator app</a> to keep your staff access.<?php endif; ?></div><?php endif; ?>
 

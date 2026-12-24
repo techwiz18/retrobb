@@ -75,6 +75,11 @@ def main():
     # unmerged branch
     git(repo, 'checkout', '-q', '-b', 'ticket/unmerged', 'main')
     commit(repo, 'unmerged')
+    # an old deploy-merge branch: only ever merged into live, never into main
+    git(repo, 'checkout', '-q', '-b', 'deploy/old', 'main')
+    commit(repo, 'deploy-old')
+    git(repo, 'push', '-q', 'origin', 'deploy/old:live')
+    git(repo, 'branch', 'live-build', 'deploy/old')
     git(repo, 'checkout', '-q', 'workspace')
     # land ticket/merged on origin/main (as a merged PR would), and an
     # unrelated worktree on a detached HEAD
@@ -119,6 +124,8 @@ def main():
     check('merged worktree removed', not os.path.exists(wt_merged))
     check('bare merged branch deleted', 'ticket/bare' not in left, left)
     check('unmerged branch kept', 'ticket/unmerged' in left, left)
+    check('branch merged only into origin/live is deleted', 'deploy/old' not in left, left)
+    check('live-build is protected', 'live-build' in left and 'skip   live-build: protected' in out, out)
     check('unmerged branch reported', 'skip   ticket/unmerged' in out, out)
     check('dirty worktree kept', os.path.isdir(wt_dirty) and 'ticket/dirty' in left, left)
     check('dirty worktree reported', 'skip   ticket/dirty' in out, out)

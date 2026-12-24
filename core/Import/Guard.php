@@ -37,6 +37,14 @@ final class Guard
         return (int) $st->fetchColumn();
     }
 
+    /** @return int[] every local id this source has mapped for an entity. */
+    public function localIds(string $entity): array
+    {
+        $st = Db::pdo()->prepare('SELECT local_id FROM import_links WHERE source=? AND entity=?');
+        $st->execute([$this->source, $entity]);
+        return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     /** Remember that a source row is now this local row. */
     public function put(string $entity, int $sourceId, int $localId, ?int $parentLocalId = null): void
     {

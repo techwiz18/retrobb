@@ -417,6 +417,36 @@ The findings were re-fixed and re-verified, not waived.
 - **Plugin code runs with full application privileges.** It is trusted once
   installed and enabled; the manifest check prevents a misnamed copy, not a
   malicious plugin. There is no plugin sandbox.
+- **Plugin install and update add a trust boundary (#68).** A super
+  administrator can put plugin code on disk from an uploaded zip or from an
+  operator-added catalog (`docs/plugin-catalogs.md`). Catalog URLs and zip
+  downloads must be HTTPS (redirects too), and a download is installed only if
+  its SHA-256 equals the catalog entry's. That protects against transit
+  tampering and corrupt or partial downloads. It does **not** protect against a
+  malicious or compromised catalog operator, who publishes both the zip and its
+  digest; this is why catalogs are added by the operator and none is
+  preconfigured. An uploaded zip has no digest: its trust is the super
+  administrator's own act. Mitigations that do hold: every new route is
+  super-only behind CSRF (matrix rows 71a-71f, each POST probed by `authzcheck`);
+  zips are unpacked to a staging folder under `storage/` with path-traversal,
+  symlink, entry-count and size checks and validated like a hand-copied plugin
+  before being moved in; install and update never enable, load or run the
+  plugin's code, so a staged plugin stays inert until the super administrator
+  enables it; installs, updates and refusals are mod-logged. Fetches are
+  time- and size-limited, and the board sends no member data to a catalog. The
+  remaining risk is the operator enabling code they have not read.
+- **Catalog and zip fetches are not SSRF-filtered beyond the scheme (#68).**
+  An `https://` catalog or zip URL that names localhost, a private range or a
+  cloud metadata address is not blocked, and DNS rebinding (a public name that
+  later resolves to a private address) is not defended against. A super
+  administrator who adds such a catalog gets a blind status oracle (the page
+  shows "reachable", an HTTP status or a parse error, never the response body).
+  Accepted: catalogs are added only by a super administrator, none is
+  preconfigured, and the same person can already run plugin code. The
+  `catalog_allow_http_private` config key additionally permits plain `http://`
+  to loopback and private literals; it is test-only, weakens this control, and
+  must never be set on a real board (`plugincheck` proves it is refused when
+  unset).
 - **The board trusts its database.** A SQL write primitive is game over; the
   application's controls assume the database content is what earlier versions
   of the app wrote.
@@ -439,6 +469,64 @@ The findings were re-fixed and re-verified, not waived.
   accepted for 1.0.
 
 ---
+
+## Re-audit 2026-12-14 — `f06a142` → `064d99b`
+
+**Delta:** 294 commits, 221 files (+18k/−2k), 27 new routes (130 total: 60 GET,
+70 POST; the matrix is current and `authzcheck` probes every POST). New surface
+the original audit never saw: TOTP/passkey MFA (`MfaController`, `Mfa`,
+`Totp`, `WebAuthn`, `Cbor`, `Crypto`, `AppKey`, migrations 021–023), per-forum
+permissions (`ForumAccess`, 025/027), email verification (026), soft deletion
+(028), bulk moderation, `ImageStore`/`ImagePolicy`, the importer guard,
+`ProxyTrust`, `Migrator`/`Bootstrap` and the theme/settings admin split.
+**Method:** two fresh-context read-only reviews (standards axis against this
+document and `CODING_STANDARDS.md`; spec axis against the audit claims, route
+matrix, changelog and issues). Findings are from code reading; none were
+reproduced against a running board. No Critical or High was found.
+
+**Prior findings:** H1, M1–M5, NEW-2, L1, L3, L4, L8 still hold; L2 is
+unchanged but costlier (registration now sends mail, see R-3); L5–L7, L9 and
+NEW-3 remain accepted. Stale citations: headers and `X-Powered-By` moved to
+`core/Bootstrap.php`, host trust to `core/ProxyTrust.php`, session options to
+`Auth::configureSession()`, `authzcheck` is `runtests.py:46`. The route counts
+quoted above (103 / 52) describe `f06a142` only; current counts are in the
+matrix.
+
+| ID | Severity | Status | Finding |
+|----|----------|--------|---------|
+| R-1 | Medium | **Fixed** | Remember-me cookie bypasses the second factor and survives MFA enrolment/reset (`Auth::rememberResume` → `login()`; `Mfa::resetForUser`/`activateTotp` never `RememberToken::revokeAll`). Makes the migration-023 claim in `docs/ops/mfa.md` false for remember-me cookies. |
+| R-2 | Medium | **Fixed** | Changing the email keeps `email_verified`, needs no current password; with forgot-password a hijacked session can take over the account (`User::updateProfile`). |
+| R-3 | Low–Medium | **Fixed** | Verification mail unthrottled (`EmailVerification::issue`, `resendVerification`); with R-2 it mails arbitrary addresses. |
+| R-4 | Medium | **Fixed** | MFA gate fails open on a DB error (`Mfa::hasAnyCredential` returns false in `catch Throwable`); violates "security defaults fail closed". `ForumAccess::load` likewise falls back to defaults (opens every forum). |
+| R-5 | Low | **Open** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. |
+| R-6 | Low | **Open** | MFA code attempts throttled per IP+account only; no per-account counter. |
+| R-7 | Low | **Open** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). |
+| R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. |
+| R-9 | Low | **Open** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. |
+| R-10 | Low | **Open** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). |
+| R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. |
+| R-12 | Low | Informational | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. |
+
+R-1 to R-4 were fixed after this review: `Mfa::resetForUser`/`activateTotp`/
+`addPasskey` revoke remember tokens and `Auth::rememberResume` refuses an
+enrolled account; an email change requires the current password, unverifies
+the address and mails a new link; `EmailVerification::issue` caps three per
+account per hour; `Mfa::credentialState()` is tri-state (sign-in refuses,
+enrolment is demanded, remember-me does not resume on an unknown answer) and
+`ForumAccess` hides every forum when its table cannot be read. Regression
+tests: `sessiontest` section 9 (R-1 verified to fail without the fix, R-2,
+R-3); the R-4 paths are covered by review only. R-5 to R-12 remain open.
+
+Also open and unrelated to the table: issue #160 (stop consulting
+`HTTP_REFERER`) is not implemented.
+
+**Verified clean:** every new POST has CSRF and a matching tier; prepared
+statements throughout; `Guard::localPath` covers every `next`/`return`
+target; WebAuthn origin/RP ID come from `board_url`, challenges are
+single-use, credential lookups are scoped by `user_id`; TOTP replay and
+recovery-code claims are conditional updates; tokens are hashed and
+single-use; theme values are validated; upload names are generated and types
+come from `getimagesize`.
 
 ## Go / no-go
 

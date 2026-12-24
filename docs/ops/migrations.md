@@ -14,6 +14,9 @@ each file must be safe to re-run.
   procedures, triggers and `DELIMITER`.
 - **Charset healing.** A new table must be added to the `$ours` whitelist in
   `core/Migrator.php`, or the utf8mb4 repair pass skips it.
+- **Reading `COLUMN_DEFAULT`.** MariaDB reports it as an SQL expression (`NULL`,
+  `'open'`), MySQL as the bare value. Go through `Migrator::columnDefault()`;
+  `scripts/mariadbdefaultstest.py` checks the result on a real MariaDB.
 - **Numbering.** The next file is the next free `NNN_name.sql`; check the
   branch (and open PRs) before picking a number, because `020`/`021` land
   together.

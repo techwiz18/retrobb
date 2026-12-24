@@ -10,6 +10,7 @@ ghosts, empty sources or prose.
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
@@ -21,7 +22,7 @@ def sql(q):
     return r.stdout.strip()
 
 def rebuild(*args):
-    cfg = os.path.join(ROOT, 'storage', 'test-config.php')
+    cfg = BOARD_CONFIG
     r = subprocess.run(
         ['docker', 'run', '--rm', '-v', ROOT + ':/app', '-v', cfg + ':/app/config.php',
          '-w', '/app', '--network', 'retrobb-net', 'retrobb-php',

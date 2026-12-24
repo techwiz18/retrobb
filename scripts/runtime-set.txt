@@ -1,0 +1,25 @@
+# The runtime set: the only files a forum needs to install and run.
+# Single source for scripts/package-release.sh (the zip), scripts/build-live.sh
+# (the generated `live` branch) and scripts/branchcheck.py. One path per line:
+#   include <path>   shipped
+#   exclude <path>   removed from inside an included directory
+# site/ (the project website, spec #218) is deliberately not listed: it ships
+# to GitHub Pages, never in the zip or on `live`.
+include public
+include core
+include controllers
+include models
+include views
+include migrations
+include plugins
+include bin
+include config.example.php
+include .htaccess
+include index.php
+include LICENSE
+# Dev-only or site-specific files that live inside the directories above.
+exclude plugins/hub-shell
+exclude plugins/hello-world
+exclude bin/seed.php
+exclude bin/import-sqlite.php
+exclude public/router.php

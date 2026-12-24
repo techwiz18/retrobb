@@ -8,3 +8,6 @@ One line per ADR, newest last.
 - [0004](0004-one-page-address-for-every-list.md) — every list pages through `?page=`, and a page past the end redirects to the last page.
 - [0005](0005-explicit-startup-graph.md) — one explicit startup graph, and web code never includes a CLI script.
 - [0006](0006-versioning.md) — versions are `0.MINOR.0-beta.N` until 1.0, then plain `MAJOR.MINOR.PATCH`; `RETROBB_VERSION` is the single source of truth.
+- [0007](0007-web-app-never-migrates.md) — the web app never runs Database updates; a behind core schema closes the board to non-staff and banners staff.
+- [0008](0008-erasure-keeps-contributions-anonymised.md) — erasure keeps contributions, re-attributed to one locked Deleted user; DMs, moderation records and an email-fingerprinted ban survive.
+- [0009](0009-passkey-sign-in-is-a-complete-login.md) — a user-verified discoverable passkey is a complete login for every account, staff included; the password and recovery routes stay.

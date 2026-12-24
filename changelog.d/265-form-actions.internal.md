@@ -1,0 +1,2 @@
+- Every POST form names its `action`, and `hygienecheck` fails on one that does not. `AuthController::registerSubmit()` reads the return path from a `next` field first, then from the query string, as sign-in does. New suite `formactiontest` submits forms where a browser would.
+- `mfatest` replays the code that was accepted instead of computing it again, which sent a new valid code when a 30-second step passed in between.

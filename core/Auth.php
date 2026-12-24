@@ -299,7 +299,12 @@ class Auth
         } catch (\Throwable) {
             return;
         }
-        if (!$fresh) {
+        if (!$fresh || $fresh['user_group'] === DeletedUser::GROUP) {
+            self::logout(true);
+            return;
+        }
+        // A Pending erasure (#189) locks the account: no session survives it.
+        if (!empty($fresh['erasure_requested_at'])) {
             self::logout(true);
             return;
         }
@@ -330,14 +335,18 @@ class Auth
         try {
             $ban = \RetroBB\Models\Moderation::activeBan($id);
         } catch (\Throwable) {
-            $ban = null;
+            // Cannot tell whether this member is banned: refuse, never skip.
+            // The users row just read fine, so this is a real fault, not a
+            // pre-install board.
+            self::logout();
+            $_SESSION['flash_error'] = 'Sign-in is temporarily unavailable. Try again shortly.';
+            return;
         }
         if ($ban) {
             \RetroBB\Models\RememberToken::revokeAll($id);
             self::logout(true);
-            $_SESSION['flash_error'] = 'Your account has been banned'
-                . (!empty($ban['expires_at']) ? ' until ' . $ban['expires_at'] : ' permanently')
-                . '. Reason: ' . $ban['reason'];
+            // Data, not a flash_error string: the layout renders the expiry as markup.
+            $_SESSION['flash_ban'] = ['expires_at' => $ban['expires_at'], 'reason' => $ban['reason']];
         }
     }
 
@@ -359,9 +368,20 @@ class Auth
             \RetroBB\Models\RememberToken::clearCookie();
             return false;
         }
-        if (!$user || $ban) {
+        if (!$user || $ban || $user['user_group'] === DeletedUser::GROUP || !empty($user['erasure_requested_at'])) {
             \RetroBB\Models\RememberToken::revokeAll($id);
             \RetroBB\Models\RememberToken::clearCookie();
+            return false;
+        }
+        // A token issued before a factor was enrolled must not skip it, and an
+        // unknown answer must not either (audit R-1/R-4).
+        $state = \RetroBB\Models\Mfa::credentialState($id);
+        if ($state === true) {
+            \RetroBB\Models\RememberToken::revokeAll($id);
+            \RetroBB\Models\RememberToken::clearCookie();
+            return false;
+        }
+        if ($state === null) {
             return false;
         }
         // login() snapshots group and super status from the live row and
