@@ -22,7 +22,8 @@ Usage:
   python3 scripts/doccheck.py --release  # also the release-time gate: CHANGELOG
                                          # [Unreleased] is empty and its newest
                                          # section is RETROBB_VERSION. Run by
-                                         # package-release.sh and on a live push.
+                                         # package-release.sh and on a live push
+                                         # built from a version tag.
 
 Exit 0 = claims consistent. Exit 1 = a claim contradicts source. Exit 2 = setup.
 """

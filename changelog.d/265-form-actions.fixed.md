@@ -1,0 +1,1 @@
+- Asking for a new password-reset link from an expired one now sends the mail. That form posted to the reset page itself, so it showed the "invalid or expired" message again and no link was ever issued.

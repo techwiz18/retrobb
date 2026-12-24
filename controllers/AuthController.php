@@ -101,7 +101,7 @@ class AuthController
             ? 'Account created. Check your email for the activation link — posting opens once you verify.'
             : 'Account created. Verify your email to post; ask the board admin if no link arrives.';
         // Local paths only: a control character or "//host" never redirects off-site.
-        redirect(Guard::localPath((string) ($_GET['next'] ?? '/')));
+        redirect(Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/')));
     }
 
     /**

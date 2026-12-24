@@ -925,7 +925,8 @@ try:
     check('an out-of-window code is refused', GENERIC in page)
     check('out-of-window counts against the MFA key only', mfa_attempts() == '2', mfa_attempts())
 
-    _, loc, _ = challenge_post(gate, {'code': totp(secret, offset=1)})
+    accepted = totp(secret, offset=1)
+    _, loc, _ = challenge_post(gate, {'code': accepted})
     check('a correct code signs in and follows next', loc.endswith('/alerts'), loc)
     check('the MFA throttle clears after a valid proof', mfa_attempts() == '0', mfa_attempts())
     _, _, alerts = get(gate, '/alerts')
@@ -936,9 +937,10 @@ try:
     _, loc, _ = login_gate(gate, PROBE, PASS, '/alerts')
     check('signing out requires the factor again', loc.endswith('/login/mfa'), loc)
 
-    replayed = totp(secret, offset=1)
+    # Replay the very code that was accepted: computing it again would yield a
+    # new, valid one if a 30-second step passed in between.
     before = step_of('Test phone')
-    _, _, page = challenge_post(gate, {'code': replayed})
+    _, _, page = challenge_post(gate, {'code': accepted})
     check('a replayed accepted code is refused', GENERIC in page)
     check('a replay does not advance the stored step', step_of('Test phone') == before,
           '%s -> %s' % (before, step_of('Test phone')))
