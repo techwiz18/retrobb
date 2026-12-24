@@ -217,7 +217,7 @@ page (or flashes and returns) and the action never runs.
   POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
   `/login/mfa` is public but needs an `mfa_pending` session;
   `POST /login/passkey` is public and the single-use challenge plus a
-  user-verified assertion from a stored discoverable credential is the
+  user-verified assertion from a stored credential, with its user handle, is the
   credential (every failure is one generic refusal, counted by the per-IP
   sign-in throttle); `/verify-email`
   is public and the single-use token is the credential.

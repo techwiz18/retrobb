@@ -41,8 +41,8 @@ _Avoid_: WebAuthn key, security key
 
 **Passkey sign-in**:
 Signing in from the login page with a passkey alone, no username, password or
-second-factor prompt. Only a passkey that can be found from the device (a
-discoverable one) can do it; an older passkey stays a second factor only.
+second-factor prompt. Only a passkey the device can find by itself (a
+discoverable one) can do it.
 _Avoid_: Passwordless login, passkey login
 
 **Recovery code**:
