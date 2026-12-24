@@ -651,7 +651,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
   <?= step_bar('database') ?>
   <div class="maintitle">Database</div>
   <?php foreach ($errors as $er): ?><div class="flash-error"><?= e($er) ?></div><?php endforeach; ?>
-  <form method="post" class="form">
+  <form method="post" action="install.php?step=database<?= $force ? '&force=1' : '' ?>" class="form">
     <?= \RetroBB\Core\Csrf::field() ?>
     <input type="hidden" name="form_step" value="database">
     <div class="admin-grid">
@@ -668,7 +668,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
   <?= step_bar('board') ?>
   <div class="maintitle">Board &amp; appearance</div>
   <?php foreach ($errors as $er): ?><div class="flash-error"><?= e($er) ?></div><?php endforeach; ?>
-  <form method="post" class="form">
+  <form method="post" action="install.php?step=board<?= $force ? '&force=1' : '' ?>" class="form">
     <?= \RetroBB\Core\Csrf::field() ?>
     <input type="hidden" name="form_step" value="board">
     <label>Board name<br><input name="board_name" value="<?= e($values['board_name']) ?>" required style="width:100%"></label><br><br>
@@ -700,7 +700,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
   <?= step_bar('features') ?>
   <div class="maintitle">Features</div>
   <p class="muted">Everything is on — uncheck anything you don't want. Core posting, registration and moderation stay on: they would break the board. Anything here can be re-enabled later in AdminCP → Features. Note: turning off Alerts also stops mention/reply/reaction notifications.</p>
-  <form method="post" class="form">
+  <form method="post" action="install.php?step=features<?= $force ? '&force=1' : '' ?>" class="form">
     <?= \RetroBB\Core\Csrf::field() ?>
     <input type="hidden" name="form_step" value="features">
     <label><input type="checkbox" name="feature_alerts" value="1" <?= $values['feature_alerts'] === '1' ? 'checked' : '' ?>> Alerts (mention / reply / reaction notifications)</label><br>
@@ -714,7 +714,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
   <?= step_bar('owner') ?>
   <div class="maintitle">Owner account</div>
   <?php foreach ($errors as $er): ?><div class="flash-error"><?= e($er) ?></div><?php endforeach; ?>
-  <form method="post" class="form">
+  <form method="post" action="install.php?step=owner<?= $force ? '&force=1' : '' ?>" class="form">
     <?= \RetroBB\Core\Csrf::field() ?>
     <input type="hidden" name="form_step" value="owner">
     <label>Username<br><input name="admin_user" value="<?= e($values['admin_user']) ?>" required></label><br><br>

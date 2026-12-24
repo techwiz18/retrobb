@@ -6,7 +6,7 @@
   <input type="text" name="q" value="<?= e($q) ?>" placeholder="Search by title…" style="width:60%">
   <button class="smallbtn" type="submit">Search</button>
 </form>
-<form method="post" onsubmit="return confirm('Merge this topic into the selected one? This topic will be removed.')">
+<form method="post" action="<?= e(url('/topic/' . (int) $topic['id'] . '/merge')) ?>" onsubmit="return confirm('Merge this topic into the selected one? This topic will be removed.')">
   <?= \RetroBB\Core\Csrf::field() ?>
   <div class="recent-list">
   <?php foreach ($candidates as $c): ?>
