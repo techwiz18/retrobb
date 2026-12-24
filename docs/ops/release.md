@@ -26,8 +26,10 @@ See `docs/adr/0006-versioning.md` and issue #32.
 ## README and CHANGELOG gate
 
 Run `python3 scripts/changelog.py assemble` first: it folds the `changelog.d/`
-fragments into `[Unreleased]`. Then `python3 scripts/doccheck.py --release` must pass before anything ships. It runs
-automatically in `package-release.sh` and on a push to `live` (pre-push hook).
+fragments into `[Unreleased]`. Then `python3 scripts/doccheck.py --release` must pass before a tagged release ships. It runs
+automatically in `package-release.sh` and when a `live` build of a `v*` tag is pushed (pre-push
+hook). An untagged build deployed between releases only needs the plain `doccheck`, because its
+changelog is not cut yet; the hook decides from the source commit `build-live.sh` records.
 It fails when:
 - `changelog.d/` still holds fragments, or `[Unreleased]` in CHANGELOG is not empty, or its newest section is not
   `RETROBB_VERSION`;

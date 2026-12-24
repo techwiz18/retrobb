@@ -1,1 +1,2 @@
 - `branchcheck.py --install-hook` installs thin wrappers around the new `scripts/pre-push.sh` and `scripts/pre-commit.sh`, so an installed hook can no longer go stale; `branchcheck` warns when one differs. Without the script in the checkout, a push to `live` or `main` is refused. Reinstall once to replace an old copy.
+- The pre-push hook requires `doccheck --release` only when the `live` build comes from a version tag; untagged builds between releases need the plain `doccheck`.
