@@ -36,8 +36,7 @@ plus a link here; do not restate them there.
 8. **Do not push** and do not open a PR unless the brief says to. The
    integrator merges the branch with `scripts/merge-ticket.sh`.
 9. **Changed `views/`, CSS or `forum.js`? Run the UI pass** in
-   `docs/ops/ui-pass.md` on a throwaway board, after the gate: the two share
-   `storage/test-config.php`.
+   `docs/ops/ui-pass.md` on a throwaway board; it can run beside a gate.
 10. **Tear down any board you started by hand**: `sh scripts/testenv.sh --down`.
    Leave the worktree in place for the integrator and leave `git status`
    clean.

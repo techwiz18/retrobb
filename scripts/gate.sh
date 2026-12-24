@@ -5,7 +5,7 @@
 #
 # The namespace derives the DB, board port and the install/bin ports
 # (see scripts/testenv.sh), so parallel worktrees cannot collide. The values
-# are written to storage/test.env and sourced here — never re-typed by hand,
+# are written to storage/test.env.retrobb-test-<ns> and sourced here — never re-typed by hand,
 # which is how a run once served retrobb_test while writing to retrobb_t0.
 set -e
 NS="${1:?usage: sh scripts/gate.sh <ns 0-99|auto> [suite ...]}"
@@ -63,23 +63,25 @@ if [ "$NS" = auto ]; then
     echo "gate: auto namespace ${NS}"
 fi
 
-RETROBB_TEST_NS="$NS" sh scripts/testenv.sh
+# The namespace alone names this board. A shell that sourced storage/test.env
+# exports another board's names, and testenv.sh lets those win: the gate would
+# rebuild, then remove, the board someone is looking at.
+unset RETROBB_TEST_BASE RETROBB_TEST_DB RETROBB_TEST_PORT RETROBB_TEST_NAME RETROBB_TEST_CONFIG \
+    RETROBB_INSTALL_DB RETROBB_INSTALL_NAME RETROBB_INSTALL_PORT RETROBB_BIN_NAME RETROBB_BIN_PORT
+RETROBB_TEST_GATE=1 RETROBB_TEST_NS="$NS" sh scripts/testenv.sh
 set -a
-. "${ROOT}/storage/test.env"
+. "${ROOT}/storage/test.env.retrobb-test-${NS}"
 set +a
 
 # The board is disposable. Stop the container this shell started when the run
 # ends unless the caller wants it kept for interactive reruns:
-# RETROBB_TEST_KEEP=1. Deliberately not `testenv.sh --down`:
-# storage/test.env can be rewritten by a concurrent gate in the same checkout,
-# and the teardown must never drop another run's database. So the databases
-# dropped are the ones this run's namespace derives, never a name read from the
-# environment; an explicit RETROBB_TEST_DB is left alone.
+# RETROBB_TEST_KEEP=1 (then: RETROBB_TEST_NS=<ns> sh scripts/testenv.sh --down).
 cleanup() {
     docker rm -f "${RETROBB_TEST_NAME}" >/dev/null 2>&1 || true
     docker exec retrobb-mysql mysql -uroot -proot -e \
         "DROP DATABASE IF EXISTS \`retrobb_${NS}\`; DROP DATABASE IF EXISTS \`retrobb_install_${NS}\`;" \
         >/dev/null 2>&1 || echo "gate: could not drop retrobb_${NS}" >&2
+    rm -f "${RETROBB_TEST_CONFIG}" "${ROOT}/storage/test.env.${RETROBB_TEST_NAME}"
 }
 if [ "${RETROBB_TEST_KEEP:-}" != "1" ]; then
     trap cleanup EXIT

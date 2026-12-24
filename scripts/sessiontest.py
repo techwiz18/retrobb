@@ -1,6 +1,7 @@
 import atexit, hashlib, os, re, subprocess, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
@@ -420,7 +421,7 @@ else:
         check('malformed remember cookie is cleared', cookie(cj7, REMEMBER) is None)
 
     # --- session lifetime actually matches the settings, and GC follows it ---
-    CFG = os.path.join(ROOT, 'storage', 'test-config.php')
+    CFG = BOARD_CONFIG
     ORIG_CFG = open(CFG).read() if os.path.isfile(CFG) else None
 
     def set_session_limits(idle, abs_):

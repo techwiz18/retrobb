@@ -3,6 +3,7 @@ PixelMod=2 (mod), dialup_dan=3 (member, the promoted one)."""
 import os, re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import BOARD_CONFIG
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 
@@ -104,7 +105,7 @@ import glob, shutil, subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
-TESTCFG = os.path.join(ROOT, 'storage', 'test-config.php')
+TESTCFG = BOARD_CONFIG
 
 # Every AdminCP GET page still resolves after the split by area (issue #47).
 # Ids come from the canonical seed, so a 404 would mean a lost route.
