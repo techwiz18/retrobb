@@ -61,19 +61,32 @@ class ErasureController
             Guard::flashThenReturn('/settings/erase', $res['error']);
         }
         $link = Mail::cancelErasureLink($res['token']);
-        $sent = $link !== '' && Mail::send(
-            (string) $user['email'],
-            'Erasure of your ' . board_name() . ' account',
-            "You asked to erase the account '" . $user['username'] . "' on " . board_name() . ".\n\n"
-            . 'It will be erased once ' . PendingErasure::DAYS . " days have passed. Until then you cannot post, and signing in only lets you cancel.\n\n"
-            . "TO KEEP YOUR ACCOUNT, open this link and confirm:\n\n"
-            . $link . "\n\n"
-            . "You can also sign in and press \"Cancel erasure and keep my account\".\n\n"
-            . "TO ERASE YOUR ACCOUNT NOW instead of waiting, open this link and confirm. This cannot be undone:\n\n"
-            . Mail::eraseNowLink($res['eraseToken']) . "\n\n"
-            . 'Both links stop working when you use either one, when you cancel, or when the ' . PendingErasure::DAYS . " days end.\n\n"
-            . "If you did not ask for this, cancel it now and change your password. Do not forward this email: anyone with these links can use them."
-        );
+        $days = PendingErasure::DAYS . ' days';
+        $sent = $link !== '' && Mail::sendMessage((string) $user['email'], 'Erasure of your ' . board_name() . ' account', [
+            'heading' => 'Your account is set to be erased',
+            'intro' => "You asked to erase the account '" . $user['username'] . "' on " . board_name() . ". It will be erased once $days have passed. "
+                . 'Until then you cannot post, and signing in only lets you cancel.',
+            'sections' => [
+                [
+                    'title' => 'Keep your account',
+                    'text' => 'Open this link and confirm. You can also sign in and press "Cancel erasure and keep my account".',
+                    'link' => $link,
+                    'button' => 'Keep my account',
+                ],
+                [
+                    'title' => 'Erase it now instead of waiting',
+                    'text' => 'Open this link and confirm.',
+                    'strong' => 'This cannot be undone.',
+                    'link' => Mail::eraseNowLink($res['eraseToken']),
+                    'button' => 'Erase my account now',
+                    'danger' => true,
+                ],
+            ],
+            'footer' => [
+                "Both links stop working when you use either one, when you cancel, or when the $days end.",
+                'If you did not ask for this, cancel it now and change your password. Do not forward this email: anyone with these links can use them.',
+            ],
+        ]);
         // The request already revoked every session, this one included.
         Auth::logout(true);
         $_SESSION['flash_ok'] = $sent

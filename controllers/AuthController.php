@@ -120,15 +120,15 @@ class AuthController
             error_log('RetroBB: activation mail not sent — set Board URL in AdminCP (a safe link needs it).');
             return false;
         }
-        return \RetroBB\Core\Mail::send(
-            (string) ($user['email'] ?? ''),
-            'Verify your email for ' . board_name(),
-            "Welcome to " . board_name() . ", '" . $user['username'] . "'.\n\n"
-            . "Open this link to verify your email address:\n\n"
-            . $link . "\n\n"
-            . "The link works once and expires in a day. You can sign in now; "
-            . "starting topics, replying and sending private messages need the verified address."
-        );
+        return \RetroBB\Core\Mail::sendMessage((string) ($user['email'] ?? ''), 'Verify your email for ' . board_name(), [
+            'heading' => 'Verify your email address',
+            'intro' => 'Welcome to ' . board_name() . ", '" . $user['username'] . "'. Open this link to verify your email address.",
+            'sections' => [['link' => $link, 'button' => 'Verify my email']],
+            'footer' => [
+                'The link works once and expires in a day.',
+                'You can sign in now; starting topics, replying and sending private messages need the verified address.',
+            ],
+        ]);
     }
 
     /** GET /verify-email: confirm button for a live link, or the resend page. */
@@ -367,13 +367,12 @@ class AuthController
                 if ($link === '') {
                     error_log('RetroBB: password reset not sent — set Board URL in AdminCP (a safe reset link needs it).');
                 } else {
-                    \RetroBB\Core\Mail::send(
-                        $user['email'],
-                        'Password reset for ' . board_name(),
-                        "Someone asked to reset the password for '" . $user['username'] . "' on " . board_name() . ".\n\n"
-                        . $link . "\n\n"
-                        . "The link works once and expires in an hour. Ignore this mail if it wasn't you."
-                    );
+                    \RetroBB\Core\Mail::sendMessage($user['email'], 'Password reset for ' . board_name(), [
+                        'heading' => 'Reset your password',
+                        'intro' => "Someone asked to reset the password for '" . $user['username'] . "' on " . board_name() . '. Open this link to choose a new one.',
+                        'sections' => [['link' => $link, 'button' => 'Choose a new password']],
+                        'footer' => ["The link works once and expires in an hour. Ignore this mail if it wasn't you."],
+                    ]);
                 }
             }
         }
