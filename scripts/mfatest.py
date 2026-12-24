@@ -1927,6 +1927,22 @@ try:
           'retrobb_remember' not in [c.name for c in jar_of(op)])
     logout(op)
 
+    # A temporary ban refuses the passkey with the password path's message,
+    # expiry timezone included (banexpirytest covers the other pages).
+    sql("INSERT INTO bans (user_id, banned_by, reason, expires_at, created_at)"
+        " VALUES (%s, 1, 'passkey ban probe', '2099-07-04 18:30:00', NOW())" % uid(PWLESS))
+    try:
+        auth_pl.count += 1
+        op = session()
+        status, _, body = passkeyless_signin(op, auth_pl)
+        text = re.sub(r'<[^>]+>', '', body)
+        check('a banned member\'s passkey is refused, naming the expiry and its timezone',
+              status == 200 and 'This account is banned until Jul 4, 2099, 6:30 PM UTC.'
+              ' Reason: passkey ban probe' in text, (status, text[-200:]))
+        check('a banned member\'s passkey starts no session', 'Log out' not in get(op, '/')[2])
+    finally:
+        sql("DELETE FROM bans WHERE reason='passkey ban probe'")
+
     # Refusals: one generic failure each, never a session, always counted.
     def pl_refused(label, build=None, user_auth=None, mutate=None):
         clear_passkeyless_attempts()
