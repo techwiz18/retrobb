@@ -1,0 +1,1 @@
+- A temporary ban's expiry is shown in the reader's own timezone and names it, on the sign-in and signed-out messages, the profile and both ban lists. Without JavaScript it shows the board's timezone, also named.

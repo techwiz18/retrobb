@@ -27,7 +27,7 @@ in the audit report, not here.
 
 | Value | Check | Used by |
 |---|---|---|
-| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 76 POST routes |
+| `session` | `Guard::csrf()` / `Guard::csrfThenReturn()` against `Csrf::token()` | 77 POST routes |
 | `anon` | `Csrf::verifyAnon()` against the `retrobb_csrf` double-submit cookie | `POST /skin/...`, `POST /theme/...` |
 | `—` | none | every GET |
 
@@ -36,9 +36,9 @@ page (or flashes and returns) and the action never runs.
 
 ## Coverage
 
-- **144 routes:** 66 GET, 78 POST.
-- **Tiers:** public 28, public/guest 2, member 39, staff 28, admin 24, super 23.
-- **CSRF:** 78/78 POST routes; 76 session tokens, 2 anonymous.
+- **146 routes:** 67 GET, 79 POST.
+- **Tiers:** public 30, public/guest 2, member 39, staff 28, admin 24, super 23.
+- **CSRF:** 79/79 POST routes; 77 session tokens, 2 anonymous.
 - **`authzcheck` column:** `yes` means `scripts/authzcheck.py` calls the
   pattern with no session, a member, a moderator, a non-super administrator
   and a super administrator, asserting the refusal or success at HTTP level
@@ -198,6 +198,8 @@ page (or flashes and returns) and the action never runs.
 | 142 | GET | `/login/passkey` | MfaController::passkeySignInOptions | public | — | — |
 | 143 | POST | `/login/passkey` | MfaController::passkeySignIn | public | session | yes |
 | 144 | POST | `/admin/forum/(\d+)/permissions/staff-only` | Admin\StructureAdminController::staffOnlyPosting | admin | session | yes |
+| 145 | GET | `/erase-account/now` | ErasureController::nowLinkPage | public | — | — |
+| 146 | POST | `/erase-account/now` | ErasureController::nowLinkSubmit | public | session | yes |
 
 ## Notes
 
@@ -206,9 +208,12 @@ page (or flashes and returns) and the action never runs.
   `/login/erasure` is public but needs the `erasure_cancel` session state that
   only a verified sign-in of a Pending erasure sets: password plus factor, or a
   passkey sign-in (both end in `AuthController::completeSignIn()`).
-  `/erase-account/cancel` is public and the single-use emailed token is the
-  credential (a GET only shows the confirm button); wrong tokens are throttled
-  per address. `GET /admin/erasures` is admin-tier and, as a side effect, erases
+  `/erase-account/cancel` and `/erase-account/now` are public and the single-use
+  emailed token is the credential (a GET only shows the confirm button); each
+  link has its own token and its own per-address throttle for wrong ones. Any
+  dispatched request may also, at most once an hour board-wide and after the
+  response, erase members whose 14 days have ended (`PendingErasure::sweep()`).
+  `GET /admin/erasures` is admin-tier and, as a side effect, erases
   members whose 14 days have ended; `Run now` on a staff member needs a super
   admin.
 
@@ -217,7 +222,7 @@ page (or flashes and returns) and the action never runs.
   POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
   `/login/mfa` is public but needs an `mfa_pending` session;
   `POST /login/passkey` is public and the single-use challenge plus a
-  user-verified assertion from a stored discoverable credential is the
+  user-verified assertion from a stored credential, with its user handle, is the
   credential (every failure is one generic refusal, counted by the per-IP
   sign-in throttle); `/verify-email`
   is public and the single-use token is the credential.

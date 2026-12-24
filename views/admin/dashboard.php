@@ -18,7 +18,7 @@
   <a class="dash-card" href="<?= e(url('/admin/bans')) ?>"><b><?= icon('folder') ?> Bans<?= $activeBans > 0 ? ' (' . $activeBans . ' active)' : '' ?></b><small>Ban list &amp; unban</small></a>
   <a class="dash-card" href="<?= e(url('/admin/users')) ?>"><b><?= icon('topic') ?> Users (<?= (int) $stats['users'] ?>)</b><small>Groups &amp; roles</small></a>
   <a class="dash-card" href="<?= e(url('/admin/modlog')) ?>"><b><?= icon('topic') ?> Mod log</b><small>Every moderation action</small></a>
-  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/import')) ?>"><b><?= icon('folder-new') ?> Import</b><small>From phpBB / SMF</small></a><?php endif; ?>
+  <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/import')) ?>"><b><?= icon('folder-new') ?> Import</b><small>From <?= e(\RetroBB\Core\Import\Sources::namesOr()) ?></small></a><?php endif; ?>
   <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/plugins')) ?>"><b><?= icon('pin') ?> Plugins</b><small>Enable / disable extensions</small></a><?php endif; ?>
   <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/maintenance')) ?>"><b><?= icon('pin') ?> Maintenance</b><small>Database updates, content rebuilds</small></a><?php endif; ?>
   <?php \RetroBB\Core\Hooks::render_template_hook('admin_dashboard', []); ?>

@@ -145,9 +145,11 @@ Durable facts:
   in `techwiz18/techwiz-dad-hub`. After a deploy, run
   `sh scripts/livecheck.sh`.
 - **`scripts/branchcheck.py` enforces the main/live invariant** (see
-  *Branch discipline* below). Run `--remote` after any push; a pre-push hook
-  is installed with `--install-hook`, which also installs a pre-commit hook that
-  refuses commits on `workspace`.
+  *Branch discipline* below). Run `--remote` after any push. `--install-hook`
+  installs thin wrappers around `scripts/pre-push.sh` and `scripts/pre-commit.sh`
+  (edit those, no reinstall needed; `branchcheck` warns when an installed hook
+  is not the current wrapper). The pre-commit one refuses commits on
+  `workspace`.
 
 ## Branch discipline
 

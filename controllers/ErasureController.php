@@ -15,7 +15,7 @@ use RetroBB\Models\User;
 /**
  * A member's own erasure (issue #189, spec #184): ask for it from account
  * settings, then cancel from the emailed link or from the one page a Pending
- * erasure can sign in to. The erasure itself is Erasure::run() (ADR 0008).
+ * erasure can sign in to, or cut the wait short from a second emailed link. The erasure itself is Erasure::run() (ADR 0008).
  */
 class ErasureController
 {
@@ -61,22 +61,37 @@ class ErasureController
             Guard::flashThenReturn('/settings/erase', $res['error']);
         }
         $link = Mail::cancelErasureLink($res['token']);
-        $sent = $link !== '' && Mail::send(
-            (string) $user['email'],
-            'Erasure of your ' . board_name() . ' account',
-            "You asked to erase the account '" . $user['username'] . "' on " . board_name() . ".\n\n"
-            . 'It will be erased in ' . PendingErasure::DAYS . " days. Until then you cannot post or sign in except to cancel.\n\n"
-            . "To keep your account, open this link and confirm:\n\n"
-            . $link . "\n\n"
-            . 'The link works once and stops working when the ' . PendingErasure::DAYS . " days end. "
-            . "You can also cancel by signing in with your password.\n\n"
-            . "If you did not ask for this, cancel it now and change your password."
-        );
+        $days = PendingErasure::DAYS . ' days';
+        $sent = $link !== '' && Mail::sendMessage((string) $user['email'], 'Erasure of your ' . board_name() . ' account', [
+            'heading' => 'Your account is set to be erased',
+            'intro' => "You asked to erase the account '" . $user['username'] . "' on " . board_name() . ". It will be erased once $days have passed. "
+                . 'Until then you cannot post, and signing in only lets you cancel.',
+            'sections' => [
+                [
+                    'title' => 'Keep your account',
+                    'text' => 'Open this link and confirm. You can also sign in and press "Cancel erasure and keep my account".',
+                    'link' => $link,
+                    'button' => 'Keep my account',
+                ],
+                [
+                    'title' => 'Erase it now instead of waiting',
+                    'text' => 'Open this link and confirm.',
+                    'strong' => 'This cannot be undone.',
+                    'link' => Mail::eraseNowLink($res['eraseToken']),
+                    'button' => 'Erase my account now',
+                    'danger' => true,
+                ],
+            ],
+            'footer' => [
+                "Both links stop working when you use either one, when you cancel, or when the $days end.",
+                'If you did not ask for this, cancel it now and change your password. Do not forward this email: anyone with these links can use them.',
+            ],
+        ]);
         // The request already revoked every session, this one included.
         Auth::logout(true);
         $_SESSION['flash_ok'] = $sent
-            ? 'Erasure requested. Check your email: the link there cancels it, and so does signing in within ' . PendingErasure::DAYS . ' days.'
-            : 'Erasure requested, but the email could not be sent. Sign in within ' . PendingErasure::DAYS . ' days to cancel it.';
+            ? 'Erasure requested. Your account is erased once ' . PendingErasure::DAYS . ' days have passed. We emailed you two links: one cancels, the other erases your account now. You can also sign in to cancel.'
+            : 'Erasure requested, but the email could not be sent. Your account is erased once ' . PendingErasure::DAYS . ' days have passed. To keep it, sign in before then and cancel.';
         redirect('/login');
     }
 
@@ -108,6 +123,37 @@ class ErasureController
         View::render('auth/erasure-cancel', [
             'pageTitle' => 'Cancel erasure — ' . board_name(),
             'token' => '', 'valid' => false, 'done' => $id !== null,
+        ]);
+    }
+
+    // --- erasing at once from the emailed link (public) --------------------
+
+    /** Mail scanners follow links: a GET only shows the confirm button. */
+    public function nowLinkPage(): void
+    {
+        $token = trim((string) ($_GET['token'] ?? ''));
+        $this->renderNow('confirm', $token, PendingErasure::eraseTokenUsername($token));
+    }
+
+    public function nowLinkSubmit(): void
+    {
+        Guard::csrf('/login');
+        $tkey = PendingErasure::tokenThrottleKey('erasure-now');
+        $state = 'dead';
+        if (!AuthController::loginBlocked($tkey, PendingErasure::MAX_BAD_TOKENS)) {
+            $state = PendingErasure::eraseWithToken(trim((string) ($_POST['token'] ?? '')));
+            if ($state === 'dead') {
+                AuthController::loginFailed($tkey);
+            }
+        }
+        $this->renderNow($state);
+    }
+
+    private function renderNow(string $state, string $token = '', ?string $username = null): void
+    {
+        View::render('auth/erasure-now', [
+            'pageTitle' => 'Erase my account now — ' . board_name(),
+            'state' => $state, 'token' => $token, 'username' => $username,
         ]);
     }
 

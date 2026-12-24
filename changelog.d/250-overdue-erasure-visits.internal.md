@@ -1,0 +1,1 @@
+- `PendingErasure::sweep()` runs from a shutdown function in `public/index.php`, claimed through the runtime settings row `erasure_sweep_at`. New helper `finish_response()`. `processAllDue()` takes an optional time budget and lock wait, `processIfDue()` an optional lock wait.

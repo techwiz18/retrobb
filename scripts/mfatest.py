@@ -658,6 +658,19 @@ def passkeyless_signin(op, auth, build=None, remember=False, next_path='/alerts'
     return post_noredirect(op, '/login/passkey', fields)
 
 
+def submit_password_form(op, page, page_url, login, password):
+    """Submit the page's password form where a browser would: to the form's
+    action, or to the page's own URL when it has none."""
+    form = next(f for f in re.findall(r'<form\b.*?</form>', page, re.S)
+                if 'name="password"' in f)
+    action = re.search(r'<form\b[^>]*\baction="([^"]*)"', form)
+    path = urllib.parse.urlsplit(action.group(1)).path if action else page_url
+    nxt = re.search(r'name="next" value="([^"]*)"', form)
+    return post_noredirect(op, path, {
+        'csrf': csrf(form), 'login': login, 'password': password,
+        'next': nxt.group(1) if nxt else '/'})
+
+
 def passkeyless_attempts():
     return sql("SELECT IFNULL(MAX(attempts),0) FROM login_attempts"
                " WHERE ip LIKE '%|passkey-signin'")
@@ -913,7 +926,8 @@ try:
     check('an out-of-window code is refused', GENERIC in page)
     check('out-of-window counts against the MFA key only', mfa_attempts() == '2', mfa_attempts())
 
-    _, loc, _ = challenge_post(gate, {'code': totp(secret, offset=1)})
+    accepted = totp(secret, offset=1)
+    _, loc, _ = challenge_post(gate, {'code': accepted})
     check('a correct code signs in and follows next', loc.endswith('/alerts'), loc)
     check('the MFA throttle clears after a valid proof', mfa_attempts() == '0', mfa_attempts())
     _, _, alerts = get(gate, '/alerts')
@@ -924,9 +938,10 @@ try:
     _, loc, _ = login_gate(gate, PROBE, PASS, '/alerts')
     check('signing out requires the factor again', loc.endswith('/login/mfa'), loc)
 
-    replayed = totp(secret, offset=1)
+    # Replay the very code that was accepted: computing it again would yield a
+    # new, valid one if a 30-second step passed in between.
     before = step_of('Test phone')
-    _, _, page = challenge_post(gate, {'code': replayed})
+    _, _, page = challenge_post(gate, {'code': accepted})
     check('a replayed accepted code is refused', GENERIC in page)
     check('a replay does not advance the stored step', step_of('Test phone') == before,
           '%s -> %s' % (before, step_of('Test phone')))
@@ -1626,7 +1641,7 @@ try:
     check('a passkey reported discoverable is stored with the flag set',
           passkey_flags(PASSKEY_PROBE) == ['1'], passkey_flags(PASSKEY_PROBE))
     check('the security page says which passkeys can sign you in',
-          'Can sign you in' in page and 'Second factor only' not in page)
+          'Can sign you in' in page and 'Not used to sign in yet' not in page)
     check('the migration leaves existing passkeys non-discoverable by default',
           sql("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS"
               " WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mfa_credentials'"
@@ -1635,8 +1650,8 @@ try:
     # second factor (the sign-in probes below) and be labelled as such.
     sql("UPDATE mfa_credentials SET discoverable=0 WHERE user_id=%s" % uid(PASSKEY_PROBE))
     _, _, page = get(pk_user, '/settings/security')
-    check('a passkey without the flag is shown as second factor only',
-          'Second factor only' in page and 'Can sign you in' not in page)
+    check('a passkey without the flag is shown as not used to sign in yet',
+          'Not used to sign in yet' in page and 'Can sign you in' not in page)
 
     # A code minted by the passkey path must sign in, not just be stored.
     pk_gate = gate_session()
@@ -1915,6 +1930,22 @@ try:
           'retrobb_remember' not in [c.name for c in jar_of(op)])
     logout(op)
 
+    # A temporary ban refuses the passkey with the password path's message,
+    # expiry timezone included (banexpirytest covers the other pages).
+    sql("INSERT INTO bans (user_id, banned_by, reason, expires_at, created_at)"
+        " VALUES (%s, 1, 'passkey ban probe', '2099-07-04 18:30:00', NOW())" % uid(PWLESS))
+    try:
+        auth_pl.count += 1
+        op = session()
+        status, _, body = passkeyless_signin(op, auth_pl)
+        text = re.sub(r'<[^>]+>', '', body)
+        check('a banned member\'s passkey is refused, naming the expiry and its timezone',
+              status == 200 and 'This account is banned until Jul 4, 2099, 6:30 PM UTC.'
+              ' Reason: passkey ban probe' in text, (status, text[-200:]))
+        check('a banned member\'s passkey starts no session', 'Log out' not in get(op, '/')[2])
+    finally:
+        sql("DELETE FROM bans WHERE reason='passkey ban probe'")
+
     # Refusals: one generic failure each, never a session, always counted.
     def pl_refused(label, build=None, user_auth=None, mutate=None):
         clear_passkeyless_attempts()
@@ -1980,16 +2011,17 @@ try:
     auth_old = SoftwareAuthenticator(rp_id, origin, discoverable=False)
     AUTHENTICATORS.append(auth_old)
     register_passkey(other, auth_old, 'Old passkey')
-    check('a non-discoverable passkey is stored second-factor only',
+    check('a passkey not reported discoverable is stored unflagged',
           passkey_flags(PWLESS_OLD) == ['0'])
     logout(other)
     # Literal on purpose: the handle format is a wire contract with every
     # passkey already registered, so the test must not follow WebAuthn::userHandle().
     auth_old.user_handle = b64u(('retrobb-user-%s' % uid(PWLESS_OLD)).encode())
-    pl_refused('a non-discoverable passkey cannot sign in',
-               user_auth=auth_old,
-               mutate=lambda p: dict(p, userHandle=auth_old.user_handle))
     pl_refused('a non-discoverable passkey without a handle cannot sign in', user_auth=auth_old)
+    pl_refused('an unflagged passkey with a bad signature is refused', user_auth=auth_old,
+               build=lambda c: dict(auth_old.assertion(c, corrupt=True),
+                                    userHandle=auth_old.user_handle))
+    check('a refused sign-in leaves the passkey unflagged', passkey_flags(PWLESS_OLD) == ['0'])
     pl_refused('a discoverable passkey with another member\'s handle is refused',
                mutate=lambda p: dict(p, userHandle=auth_old.user_handle))
     # ...but the pre-existing passkey still works as a second factor.
@@ -1999,6 +2031,41 @@ try:
     status, loc, _ = signin_passkey(gate_old, auth_old)
     check('a second-factor-only passkey still works after the password',
           status == 302 and loc.endswith('/alerts'), loc)
+    check('second-factor use alone does not flag a passkey for sign-in',
+          passkey_flags(PWLESS_OLD) == ['0'])
+    logout(gate_old)
+
+    # A passkey that predates the flag, or whose password manager did not
+    # report credProps.rk, is still offered by the picker. Answering an empty
+    # allow-list with the member's handle proves it is discoverable.
+    auth_old.count += 1
+    op = session()
+    status, loc, _ = passkeyless_signin(
+        op, auth_old, mutate=lambda p: dict(p, userHandle=auth_old.user_handle))
+    _, _, home = get(op, '/')
+    check('an unflagged passkey the picker offers signs its member in',
+          status == 302 and loc.endswith('/alerts') and 'Log out' in home, (status, loc))
+    check('that sign-in records the passkey as discoverable',
+          passkey_flags(PWLESS_OLD) == ['1'], passkey_flags(PWLESS_OLD))
+    logout(op)
+    clear_passkeyless_attempts()
+
+    # After a failed passkey attempt the page's URL is /login/passkey. The
+    # password form on it must still reach the password sign-in.
+    op = session()
+    _, _, body = passkeyless_signin(op, auth_pl, lambda c: auth_pl.assertion(c, corrupt=True),
+                                    next_path='/alerts')
+    status, loc, body = submit_password_form(op, body, '/login/passkey', PWLESS, PASS)
+    check('the password form works after a failed passkey sign-in',
+          status == 302 and loc.endswith('/login/mfa'), (status, loc))
+    check('that password attempt is not counted as a passkey failure',
+          passkeyless_attempts() == '1', passkeyless_attempts())
+    auth_pl.count += 1
+    status, loc, _ = signin_passkey(op, auth_pl)
+    check('the page to return to survives the failed passkey attempt',
+          status == 302 and loc.endswith('/alerts'), (status, loc))
+    logout(op)
+    clear_passkeyless_attempts()
 
     # A removed credential no longer signs in.
     auth_gone = SoftwareAuthenticator(rp_id, origin)

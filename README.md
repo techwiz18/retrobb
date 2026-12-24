@@ -159,8 +159,8 @@ passkey* below), and every account keeps its password.
 - **Sign in with a passkey:** on a secure Board URL the login page has a
   **Sign in with a passkey** button. Pick a passkey on your device; no
   username, password or code follows, and it satisfies the two-step policy for
-  everyone, staff included. Only passkeys added after this feature can sign
-  in; older ones stay second-factor only until you add them again. Lost your
+  everyone, staff included. Passkeys you added before this feature work too,
+  if your device or password manager offers them. Lost your
   device? Your password plus a recovery code still works.
 - **Sign in:** enter your password, then a code from your app, a recovery code,
   or an enrolled passkey. Five bad proofs in fifteen minutes pause the

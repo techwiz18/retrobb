@@ -1,0 +1,2 @@
+- Passkey sign-in no longer refuses a passkey your device offers. Passkeys added before the feature, and those from password managers that do not report themselves as discoverable, got "Invalid login."; they now sign you in without being added again, and the Security page then shows **Can sign you in**.
+- After a failed passkey sign-in, the password form on that page works again. It posted to the passkey route, so a correct password also got "Invalid login." The page you were heading to is kept too.

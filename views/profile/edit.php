@@ -3,7 +3,7 @@
 <h1 class="maintitle">Edit profile</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <div class="admin-grid">
-<form method="post" class="form">
+<form method="post" action="<?= e(url('/settings/profile')) ?>" class="form">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="profile">
   <label>Email<br><input type="email" name="email" value="<?= e($edituser['email']) ?>" required style="width:100%"></label><br><br>
@@ -12,7 +12,7 @@
   <button class="btn" type="submit">Save profile</button>
 </form>
 <?php if (feature('avatars_upload') || feature('avatars_link')): ?>
-<form method="post" class="form" enctype="multipart/form-data">
+<form method="post" action="<?= e(url('/settings/profile')) ?>" class="form" enctype="multipart/form-data">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="avatar">
   <h2 class="maintitle">Avatar</h2><br>
@@ -31,7 +31,7 @@
   <br><button class="btn" type="submit">Save avatar</button>
 </form>
 <?php endif; ?>
-<form method="post" class="form narrow">
+<form method="post" action="<?= e(url('/settings/profile')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="form" value="password">
   <label>Current password<br><input type="password" name="current" required></label><br><br>

@@ -102,15 +102,16 @@ throttle.
 When passkeys are available (secure Board URL, below) the login page also has a
 **Sign in with a passkey** button. It asks the device for a passkey with no
 username typed; the member is found from the user handle in the assertion. A
-verified, user-verified assertion from a stored discoverable passkey signs the
+verified, user-verified assertion from a stored passkey signs the
 member in completely, whatever `mfa_policy` says and for staff too: there is no
 password, no second-factor prompt and no enrollment redirect, and the
 ten-minute step-up window starts at sign-in. The remember-me checkbox beside
-the button sets the same cookie as the password form. Only passkeys registered
-as discoverable can sign in; passkeys registered before passkey sign-in existed keep working as a second
-factor and the Security page marks them second factor only until they are
-registered again. Every failure (unknown, removed or non-discoverable
-credential, wrong origin, stale or replayed challenge, counter regression, no
+the button sets the same cookie as the password form. Any stored passkey the
+device offers can sign in, including one registered before passkey sign-in
+existed. The Security page shows **Can sign you in** when the browser reported
+the passkey as discoverable or it has already signed the member in, and **Not
+used to sign in yet** otherwise. Every failure (unknown or removed credential,
+no user handle, wrong origin, stale or replayed challenge, counter regression, no
 user verification) shows the same "Invalid login." message and counts against
 the per-IP sign-in throttle. The password form, recovery codes and password
 reset are unchanged, so losing a device never locks a member out.
@@ -186,7 +187,8 @@ authenticator apps keep working — security is not all-or-nothing.
 The relying party is the Board URL's host and the origin is its full
 scheme://host[:port]; neither is taken from the request `Host`. Registration
 is requested with `residentKey: required`, and a credential is stored as
-discoverable only when the browser reports it so; a hardware key without
+discoverable when the browser reports it so, or at its first passkey sign-in; a
+hardware key without
 resident-key support cannot be registered as a passkey (use it with an
 authenticator app). Registration, second-factor use and passkey sign-in
 verify the single-use session challenge, client-data type and

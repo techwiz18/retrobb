@@ -2,7 +2,7 @@
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <a href="<?= e(url('/pm')) ?>">Messages</a> &raquo; New</div>
 <h1 class="maintitle">New private message</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
-<form method="post" class="form" data-compose-guard>
+<form method="post" action="<?= e(url('/pm/new')) ?>" class="form" data-compose-guard>
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="reply_to" value="<?= (int) $reply_to ?>">
   <label>To (username)<br><input name="to" value="<?= e($to) ?>" required style="width:100%"></label><br><br>

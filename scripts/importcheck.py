@@ -374,6 +374,14 @@ try:
 
     login(op, 'admin', 'admin123')
     _, _, form = get(op, '/admin/import')
+    # The dashboard card must promise the same sources the wizard offers.
+    _, _, dash = get(op, '/admin')
+    card = re.search(r'<a class="dash-card" href="[^"]*/admin/import">(.*?)</a>', dash, re.S)
+    offered = [re.sub(r' [\d.x]+$', '', o) for o in
+               re.findall(r'<option value="[^"]*" data-prefix[^>]*>([^<]*)</option>', form)]
+    check('the dashboard Import card names every source the wizard offers',
+          bool(card) and len(offered) >= 3 and all(o in card.group(1) for o in offered),
+          (offered, card.group(1) if card else 'no card'))
     check('import page documents safe retries',
           "Don't run twice" not in form and 'safe' in form.lower())
 

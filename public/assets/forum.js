@@ -344,3 +344,14 @@ document.addEventListener('submit', (ev) => {
     HTMLFormElement.prototype.submit.call(form);
   });
 }, true);
+// Exact times (local_time_html()): show them in the reader's own timezone,
+// naming it. The server text already names the board's, so it stays when the
+// date cannot be read. Runs at once: this script loads after the content.
+document.querySelectorAll('time[data-local-time]').forEach((el) => {
+  const when = new Date(el.dateTime);
+  if (Number.isNaN(when.getTime())) return;
+  el.textContent = when.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
+});

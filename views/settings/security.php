@@ -19,7 +19,7 @@
   <?php else: ?>
   <div class="recent-list">
   <?php foreach ($passkeys as $p): ?>
-  <div class="recent-row"><span><b><?= e($p['label']) ?></b> <span class="muted">(<?= !empty($p['discoverable']) ? 'Can sign you in' : 'Second factor only' ?>)</span></span><span class="recent-date">added <?= e(time_ago((string) $p['created_at'])) ?> · last used <?= $p['last_used_at'] ? e(time_ago((string) $p['last_used_at'])) : 'never' ?></span>
+  <div class="recent-row"><span><b><?= e($p['label']) ?></b> <span class="muted">(<?= !empty($p['discoverable']) ? 'Can sign you in' : 'Not used to sign in yet' ?>)</span></span><span class="recent-date">added <?= e(time_ago((string) $p['created_at'])) ?> · last used <?= $p['last_used_at'] ? e(time_ago((string) $p['last_used_at'])) : 'never' ?></span>
   <form method="post" action="<?= e(url('/settings/security/remove')) ?>">
     <?= \RetroBB\Core\Csrf::field() ?>
     <input type="hidden" name="credential" value="<?= (int) $p['id'] ?>">

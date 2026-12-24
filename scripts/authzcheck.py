@@ -1143,6 +1143,7 @@ try:
                                                'password2': 'zz13-newpass'}),
         ('verify email', '/verify-email', {'token': 'f' * 64}),
         ('cancel erasure link', '/erase-account/cancel', {'token': 'f' * 64}),
+        ('erase now link', '/erase-account/now', {'token': 'f' * 64}),
         ('cancel erasure sign-in', '/login/erasure', {}),
         ('logout', '/logout', {}),
     ):
