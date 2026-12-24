@@ -110,13 +110,12 @@ if ($needVerify && $verifiedAt <= time() - 900) {
                     $_SESSION['rb_reinstall_code'] = ['hash' => hash('sha256', $code), 'exp' => time() + 600, 'tries' => 0];
                     $_SESSION['rb_reinstall_sent'] = time();
                     try {
-                        \RetroBB\Core\Mail::send(
-                            $fresh['email'],
-                            'Reinstall confirmation for ' . board_name(),
-                            "Someone asked to re-run the installer on '" . board_name() . "'.\n\n"
-                            . 'Your confirmation code is: ' . $code . "\n\n"
-                            . "It expires in 10 minutes. If it wasn't you, change your password at once."
-                        );
+                        \RetroBB\Core\Mail::sendMessage($fresh['email'], 'Reinstall confirmation for ' . board_name(), [
+                            'heading' => 'Confirm the reinstall',
+                            'intro' => "Someone asked to re-run the installer on '" . board_name() . "'. Your confirmation code is:",
+                            'sections' => [['code' => $code]],
+                            'footer' => ["It expires in 10 minutes. If it wasn't you, change your password at once."],
+                        ]);
                     } catch (\Throwable) {
                         $vErrors[] = 'Could not send mail — check the board mail settings.';
                     }

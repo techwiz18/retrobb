@@ -16,6 +16,8 @@ back in `finally`.
 Self-contained: it makes its own members and content (tag `sx<stamp>`), and
 removes them, the demoted-admin trick and the mail files afterwards.
 """
+import email
+import email.policy
 import os
 import re
 import subprocess
@@ -349,6 +351,29 @@ try:
     check('only the hash of the erase-now token is stored',
           num("SELECT COUNT(*) FROM erasure_cancels WHERE user_id=%d AND erase_hash=SHA2('%s',256)" % (nid, now1)) == 1
           and now1 not in sql('SELECT * FROM erasure_cancels WHERE user_id=%d' % nid))
+    html = mail_text().rsplit('[html]', 1)[-1]
+    check('the formatted version links to both pages with the same tokens',
+          'href="%s/erase-account/cancel?token=%s"' % (BOARD_URL, keep1) in html
+          and 'href="%s/erase-account/now?token=%s"' % (BOARD_URL, now1) in html)
+    # The message as handed to sendmail, read back by a standard mail parser.
+    r = subprocess.run(
+        ['docker', 'exec', NAME, 'php', '-d', 'sendmail_path="cat 1>&2"', '-r',
+         'require "/app/core/Bootstrap.php"; \\RetroBB\\Core\\Bootstrap::cli("/app"); '
+         '\\RetroBB\\Core\\Mail::sendMessage("a@example.test", "Subj", ["heading" => "Hi", "intro" => "Plain <i>Zoë</i>", '
+         '"sections" => [["code" => "123456"], ["title" => "Go", "link" => "https://b.example/k?a=1&b=2", "button" => "Go on"]], '
+         '"footer" => ["Bye"]]);'],
+        capture_output=True)
+    msg = email.message_from_bytes(r.stderr, policy=email.policy.default)
+    parts = [(p.get_content_type(), p.get_content()) for p in msg.iter_parts()]
+    check('the mail carries plain text first, then HTML',
+          msg.get_content_type() == 'multipart/alternative' and [p[0] for p in parts] == ['text/plain', 'text/html'], r.stderr[:300])
+    check('both versions survive the trip with the same content, escaped in the HTML',
+          len(parts) == 2 and parts[0][1].split() == 'Plain <i>Zoë</i> 123456 GO https://b.example/k?a=1&b=2 Bye'.split()
+          and '&lt;i&gt;Zoë&lt;/i&gt;' in parts[1][1] and '>123456<' in parts[1][1]
+          and 'href="https://b.example/k?a=1&amp;b=2"' in parts[1][1] and 'Bye' in parts[1][1], parts)
+    out, err = php('echo json_encode(\\RetroBB\\Core\\Mail::html(["heading" => [], "intro" => ""]));')
+    check('an HTML version that cannot be rendered falls back to plain text, and is logged',
+          out.endswith('null') and 'not rendered' in err, out[-200:] + err[-200:])
     anon = session()
     status, _, page = get(anon, '/erase-account/now?token=' + now1)
     check('opening the erase-now link erases nothing', status == 200 and is_pending(nid))
