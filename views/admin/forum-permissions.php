@@ -12,18 +12,20 @@
 <form method="post" action="<?= e(url('/admin/forum/' . (int) $forum['id'] . '/permissions')) ?>" class="form">
 <?= \RetroBB\Core\Csrf::field() ?>
 <?php $effective = \RetroBB\Core\ForumAccess::matrix((int) $forum['id']); ?>
-<table class="recent-list" style="width:100%">
-  <tr class="recent-row"><th>Group</th><th>View</th><th>Reply</th><th>Start topics</th></tr>
+<?php $labels = ['view' => 'View', 'reply' => 'Reply', 'start' => 'Start topics']; ?>
+<table class="perm-matrix">
+  <tr class="perm-head"><th scope="col">Group</th><?php foreach (\RetroBB\Core\ForumAccess::ACTIONS as $action): ?><th scope="col"><?= e($labels[$action]) ?></th><?php endforeach; ?></tr>
   <?php foreach (\RetroBB\Core\ForumAccess::GROUPS as $group): ?>
-  <tr class="recent-row">
-    <td><b><?= e($group) ?></b></td>
+  <tr>
+    <th scope="row"><?= e($group) ?></th>
     <?php foreach (\RetroBB\Core\ForumAccess::ACTIONS as $action): ?>
     <?php $raw = $overrides[$group][$action] ?? null; ?>
-    <td><select name="perm_<?= e($group) ?>_<?= e($action) ?>">
-      <option value="" <?= $raw === null ? 'selected' : '' ?>>Inherit (<?= !empty($effective[$group][$action]) ? 'allow' : 'block' ?>)</option>
-      <option value="1" <?= $raw === true ? 'selected' : '' ?>>Allow</option>
-      <option value="0" <?= $raw === false ? 'selected' : '' ?>>Block</option>
-    </select></td>
+    <td><label class="perm-cell"><span class="perm-label"><span class="visually-hidden"><?= e($group) ?> </span><?= e($labels[$action]) ?></span>
+      <select name="perm_<?= e($group) ?>_<?= e($action) ?>">
+        <option value="" <?= $raw === null ? 'selected' : '' ?>>Inherit (<?= !empty($effective[$group][$action]) ? 'allow' : 'block' ?>)</option>
+        <option value="1" <?= $raw === true ? 'selected' : '' ?>>Allow</option>
+        <option value="0" <?= $raw === false ? 'selected' : '' ?>>Block</option>
+      </select></label></td>
     <?php endforeach; ?>
   </tr>
   <?php endforeach; ?>

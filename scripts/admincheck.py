@@ -283,6 +283,17 @@ check('forum edit links to its permission matrix',
 matrix = op.open(base + '/admin/forum/%d/permissions' % forum_id).read().decode()
 check('matrix page renders every built-in group',
       all(('name="perm_%s_view"' % g) in matrix for g in ('guest', 'member', 'mod', 'admin')))
+# Narrow widths lose the column headings, so each dropdown carries its own.
+labelled = [(g, ' '.join(re.sub(r'<[^>]+>', ' ', text).split()), name)
+            for g, text, name in re.findall(
+                r'<label class="perm-cell">\s*<span class="perm-label">'
+                r'<span class="visually-hidden">(\w+) </span>(.*?)</span>\s*'
+                r'<select name="(perm_\w+)"', matrix, re.S)]
+want = [(g, t, 'perm_%s_%s' % (g, a))
+        for g in ('guest', 'member', 'mod', 'admin')
+        for a, t in (('view', 'View'), ('reply', 'Reply'), ('start', 'Start topics'))]
+check('every matrix dropdown is labelled with its group and action',
+      labelled == want, labelled)
 # Issue #259: the page itself says how to set up staff-only posting.
 prose = ' '.join(html.unescape(re.sub(r'<[^>]+>', '', matrix)).split())
 check('matrix page explains how to make posting staff-only',
