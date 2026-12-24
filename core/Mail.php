@@ -65,4 +65,10 @@ class Mail
     {
         return canonical_absolute_url('/erase-account/cancel?token=' . $token);
     }
+
+    /** The "Erase my account now" link; '' when board_url is unset. */
+    public static function eraseNowLink(string $token): string
+    {
+        return canonical_absolute_url('/erase-account/now?token=' . $token);
+    }
 }

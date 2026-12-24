@@ -243,7 +243,8 @@ _Avoid_: Account deletion, hard delete, GDPR delete
 
 **Pending erasure**:
 The 14-day period after a member asks to erase their own account, during which
-they can only sign in to cancel. Admin-started erasure skips it.
+they can only sign in to cancel. It ends early if they cancel or confirm the
+emailed erase-now link. Admin-started erasure skips it.
 _Avoid_: Grace period, soft delete, deactivation
 
 **Deleted user**:

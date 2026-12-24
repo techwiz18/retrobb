@@ -61,6 +61,29 @@ function password_hash_safe(string $password): string
     return $hash;
 }
 
+/**
+ * Send the page to the visitor now, so slow work that follows does not hold it
+ * back. PHP-FPM and LiteSpeed close the connection; elsewhere the output is
+ * flushed. The session is written and unlocked first. Nothing may be printed
+ * or put in the session afterwards.
+ */
+function finish_response(): void
+{
+    ignore_user_abort(true);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    foreach (['fastcgi_finish_request', 'litespeed_finish_request'] as $finish) {
+        if (function_exists($finish)) {
+            $finish();
+            return;
+        }
+    }
+    while (ob_get_level() > 0 && @ob_end_flush()) {
+    }
+    flush();
+}
+
 function setting(string $key, string $default = ''): string
 {
     static $cache = null;
