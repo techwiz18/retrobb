@@ -25,7 +25,7 @@ function e(?string $s): string
     return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function redirect(string $url, int $code = 302): void
+function redirect(string $url, int $code = 302): never
 {
     // Choke point: never emit an off-site redirect, no matter what a caller
     // passes. Absolute URLs survive only when they point back at this host

@@ -14,6 +14,20 @@ printf '%s\n' "$php_files" | docker run --rm -i -v "${ROOT}:/app" -w /app php:8.
     done
     echo "lint: $n PHP files checked"
     exit $rc' || exit 1
+# php -l accepts a class used without its `use` line; PHPStan does not.
+# Pinned, in a throwaway container: the repo has no Composer.
+PHPSTAN="ghcr.io/phpstan/phpstan:2.4.1@sha256:2638ca54e6b9e2b78366cc9dedf6dd9d44c9e1a6135b3f2b11de2c2903d1083a"
+if docker image inspect "$PHPSTAN" >/dev/null 2>&1 || docker pull -q "$PHPSTAN" >/dev/null 2>&1; then
+    # One argument per file; the names in this repo hold no spaces.
+    # shellcheck disable=SC2086
+    docker run --rm -v "${ROOT}:/app:ro" -w /app "$PHPSTAN" analyse -c scripts/phpstan.neon \
+        --no-progress --error-format=raw --memory-limit=1G \
+        $(for f in $php_files; do [ -f "$f" ] && echo "$f"; done) || exit 1
+elif [ -n "${CI:-}" ]; then
+    echo "lint: could not pull PHPStan" >&2; exit 1
+else
+    echo "lint: could not pull PHPStan (offline?) - undefined classes NOT checked (CI will)" >&2
+fi
 # The client bundle has no other syntax check; a typo here breaks the composer silently.
 if command -v node >/dev/null 2>&1; then
     node --check public/assets/forum.js || exit 1
