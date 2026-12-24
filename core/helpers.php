@@ -474,6 +474,33 @@ function post_date(string $datetime): string
     return $t->format('D M d, Y g:i a');
 }
 
+/**
+ * An exact date and time as HTML: a <time> that forum.js rewrites in the
+ * reader's own timezone, with text naming the board's timezone for a reader
+ * without JavaScript. Stored stamps are in PHP's default timezone.
+ */
+function local_time_html(string $datetime): string
+{
+    $t = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $datetime);
+    if ($t === false) {
+        // Not a stamp (a hand edit or an import): there is no instant to convert.
+        return e($datetime);
+    }
+    $zone = $t->format('T');
+    if (preg_match('/^[+-]/', $zone) === 1) {
+        // Zones without an abbreviation format as a bare offset.
+        $zone = 'UTC' . $zone;
+    }
+    $utc = $t->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    return '<time datetime="' . $utc . '" data-local-time>' . e($t->format('M j, Y, g:i A') . ' ' . $zone) . '</time>';
+}
+
+/** How long a ban lasts, as HTML: "until <time>", or $permanent (plain text). */
+function ban_term_html(array $ban, string $permanent = 'permanently'): string
+{
+    return !empty($ban['expires_at']) ? 'until ' . local_time_html((string) $ban['expires_at']) : e($permanent);
+}
+
 /** Parse a php.ini shorthand byte value (128M, 8M, 512K). 0 = unlimited. */
 function php_shorthand_bytes(string $v): int
 {

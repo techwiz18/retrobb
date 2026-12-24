@@ -77,6 +77,7 @@ $homeNav = \RetroBB\Core\Settings::coerce('homepage_url', setting('homepage_url'
   <?php endif; ?>
 
   <?php if (!empty($_SESSION['flash_error'])): ?><div class="flash-error"><?= e($_SESSION['flash_error']); unset($_SESSION['flash_error']); ?></div><?php endif; ?>
+  <?php if (!empty($_SESSION['flash_ban'])): ?><div class="flash-error">Your account has been banned <?= ban_term_html($_SESSION['flash_ban']) ?>. Reason: <?= e($_SESSION['flash_ban']['reason']); unset($_SESSION['flash_ban']); ?></div><?php endif; ?>
   <?php if (!empty($_SESSION['flash_ok'])): ?><div class="flash-ok"><?= e($_SESSION['flash_ok']); unset($_SESSION['flash_ok']); ?></div><?php endif; ?>
   <?php if ($user && $user['user_group'] === 'admin' && \RetroBB\Core\Migrator::pending()): ?><div class="flash-error">The database is behind these files, so forums may be missing. <a href="<?= e(url('/admin/maintenance')) ?>">Run Database updates</a>.</div><?php endif; ?>
   <?php if ($user && ($wc = \RetroBB\Models\Moderation::warningCount((int) $user['id'])) > 0): ?><div class="flash-error"><?= icon('hot') ?> You have <?= $wc ?> warning<?= $wc === 1 ? '' : 's' ?> on record. <a href="<?= e(\RetroBB\Core\Slug::memberUrl($user)) ?>">View your profile</a> for details.</div><?php endif; ?>

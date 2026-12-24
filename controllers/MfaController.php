@@ -261,8 +261,7 @@ class MfaController
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
-            View::render('auth/login', ['pageTitle' => 'Log in',
-                'error' => AuthController::banMessage($ban)]);
+            View::render('auth/login', ['pageTitle' => 'Log in', 'ban' => $ban]);
             return;
         }
         AuthController::signInSucceeded($tkey);

@@ -1,4 +1,4 @@
-<?php /** @var string|null $error */ ?>
+<?php /** @var string|null $error */ /** @var array|null $ban active ban row that refused the sign-in */ ?>
 <?php
 // This page also renders at /login/passkey after a refusal, so each form names
 // its own action and the return path comes from the failed POST first.
@@ -7,6 +7,7 @@ $next = is_string($next) ? $next : '/';
 ?>
 <h1 class="maintitle">Log in</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
+<?php if (!empty($ban)): ?><div class="flash-error">This account is banned <?= ban_term_html($ban) ?>. Reason: <?= e($ban['reason']) ?></div><?php endif; ?>
 <form method="post" action="<?= e(url('/login')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
   <input type="hidden" name="next" value="<?= e($next) ?>">

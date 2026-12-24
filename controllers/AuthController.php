@@ -234,7 +234,7 @@ class AuthController
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
-            View::render('auth/login', ['pageTitle' => 'Log in', 'error' => self::banMessage($ban)]);
+            View::render('auth/login', ['pageTitle' => 'Log in', 'ban' => $ban]);
             return;
         }
         // The password is only the first factor. Hold the intent in the
@@ -269,14 +269,6 @@ class AuthController
     {
         return \RetroBB\Models\PendingErasure::isDue($user)
             && \RetroBB\Models\PendingErasure::processIfDue((int) $user['id']);
-    }
-
-    /** The login-page message for a banned member (ban row from Moderation::activeBan). */
-    public static function banMessage(array $ban): string
-    {
-        return 'This account is banned'
-            . ($ban['expires_at'] ? ' until ' . $ban['expires_at'] : ' permanently')
-            . '. Reason: ' . $ban['reason'];
     }
 
     /** A sign-in step passed: reset the session counter and the IP throttle row. */
