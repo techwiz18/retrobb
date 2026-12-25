@@ -197,7 +197,7 @@ class MfaController
     /**
      * POST /login/passkey: verify a discoverable assertion and start the
      * session. The member comes from the authenticator's user handle plus a
-     * stored discoverable credential, never from a typed username. A passkey
+     * credential stored for that member, never from a typed username. A passkey
      * is a complete login for every account and every mfa_policy value.
      * Every refusal shows the same generic failure and counts against the
      * passkey sign-in's own per-IP bucket (`ip|passkey-signin`, ADR 0009).
@@ -234,11 +234,17 @@ class MfaController
                 $reason = 'unknown-credential';
             }
             if ($credential !== null) {
-                if ((int) ($credential['discoverable'] ?? 0) !== 1) {
-                    $reason = 'not-discoverable';
-                } elseif (!self::checkAssertion($data, $credential, $challenge)) {
+                if (!self::checkAssertion($data, $credential, $challenge)) {
                     $reason = 'assertion-rejected';
                 } else {
+                    // The stored flag is a label, not a gate: a verified answer
+                    // to an empty allow-list that carries the member's handle
+                    // is itself proof that the passkey is discoverable. Older
+                    // rows and password managers that do not report credProps
+                    // are flagged here, on first use (ADR 0009).
+                    if ((int) ($credential['discoverable'] ?? 0) !== 1) {
+                        Mfa::markDiscoverable((int) $credential['id']);
+                    }
                     $user = \RetroBB\Models\User::find($userId);
                     $reason = 'user-missing';
                 }
@@ -255,8 +261,7 @@ class MfaController
         }
         $ban = \RetroBB\Models\Moderation::activeBan((int) $user['id']);
         if ($ban) {
-            View::render('auth/login', ['pageTitle' => 'Log in',
-                'error' => AuthController::banMessage($ban)]);
+            View::render('auth/login', ['pageTitle' => 'Log in', 'ban' => $ban]);
             return;
         }
         AuthController::signInSucceeded($tkey);
@@ -420,8 +425,9 @@ class MfaController
             ? B64::decode((string) ($data['attestationObject'] ?? '')) : null;
         // credProps.rk as reported by the browser (forwarded by
         // views/partials/webauthn_js.php, requested in
-        // WebAuthn::registrationOptions); anything but true is unset. Only a
-        // discoverable key can sign in (passkeySignIn()).
+        // WebAuthn::registrationOptions); anything but true is unset. Some
+        // password managers never report it: passkeySignIn() sets the flag
+        // when the passkey proves itself.
         $discoverable = is_array($data) && ($data['discoverable'] ?? null) === true;
         $result = ($challenge !== null && $clientData !== null && $attestation !== null)
             ? WebAuthn::verifyRegistration($clientData, $attestation, $challenge)

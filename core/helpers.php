@@ -25,7 +25,7 @@ function e(?string $s): string
     return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function redirect(string $url, int $code = 302): void
+function redirect(string $url, int $code = 302): never
 {
     // Choke point: never emit an off-site redirect, no matter what a caller
     // passes. Absolute URLs survive only when they point back at this host
@@ -59,6 +59,29 @@ function password_hash_safe(string $password): string
         $hash = (string) password_hash($password, PASSWORD_DEFAULT);
     }
     return $hash;
+}
+
+/**
+ * Send the page to the visitor now, so slow work that follows does not hold it
+ * back. PHP-FPM and LiteSpeed close the connection; elsewhere the output is
+ * flushed. The session is written and unlocked first. Nothing may be printed
+ * or put in the session afterwards.
+ */
+function finish_response(): void
+{
+    ignore_user_abort(true);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    foreach (['fastcgi_finish_request', 'litespeed_finish_request'] as $finish) {
+        if (function_exists($finish)) {
+            $finish();
+            return;
+        }
+    }
+    while (ob_get_level() > 0 && @ob_end_flush()) {
+    }
+    flush();
 }
 
 function setting(string $key, string $default = ''): string
@@ -472,6 +495,33 @@ function post_date(string $datetime): string
         return '';
     }
     return $t->format('D M d, Y g:i a');
+}
+
+/**
+ * An exact date and time as HTML: a <time> that forum.js rewrites in the
+ * reader's own timezone, with text naming the board's timezone for a reader
+ * without JavaScript. Stored stamps are in PHP's default timezone.
+ */
+function local_time_html(string $datetime): string
+{
+    $t = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $datetime);
+    if ($t === false) {
+        // Not a stamp (a hand edit or an import): there is no instant to convert.
+        return e($datetime);
+    }
+    $zone = $t->format('T');
+    if (preg_match('/^[+-]/', $zone) === 1) {
+        // Zones without an abbreviation format as a bare offset.
+        $zone = 'UTC' . $zone;
+    }
+    $utc = $t->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    return '<time datetime="' . $utc . '" data-local-time>' . e($t->format('M j, Y, g:i A') . ' ' . $zone) . '</time>';
+}
+
+/** How long a ban lasts, as HTML: "until <time>", or $permanent (plain text). */
+function ban_term_html(array $ban, string $permanent = 'permanently'): string
+{
+    return !empty($ban['expires_at']) ? 'until ' . local_time_html((string) $ban['expires_at']) : e($permanent);
 }
 
 /** Parse a php.ini shorthand byte value (128M, 8M, 512K). 0 = unlimited. */

@@ -149,8 +149,8 @@ final class WebAuthn
             ],
             // The browser reports whether the key is discoverable (rk). The
             // JS (views/partials/webauthn_js.php) forwards credProps.rk as
-            // `discoverable`, and MfaController::addPasskey stores it as the
-            // flag passkey sign-in requires: change the three together.
+            // `discoverable`, and MfaController::passkeyAdd stores it as the
+            // flag the Security page shows: change the three together.
             'extensions' => ['credProps' => true],
             'excludeCredentials' => $exclude,
         ]];
