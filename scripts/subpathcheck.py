@@ -169,6 +169,27 @@ try:
             check('subpath: 404 %s echoes the typed path' % typed,
                   ('<code>%s</code>' % (PREFIX + typed)) in page, typed)
 
+        # Login ?next= (#202): the stored destination is app-relative and the
+        # prefix is added once on the way out, so a guest sent from
+        # /forum/settings/profile lands back on /forum/settings/profile, never outside the proxy.
+        import http.cookiejar, re, urllib.parse
+        code, loc, _ = get(sub, PREFIX + '/settings/profile')
+        check('subpath: guest on /settings/profile is sent to the prefixed login',
+              code == 302 and loc == PREFIX + '/login?next=%2Fsettings%2Fprofile', '%s %s' % (code, loc))
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedir)
+        html = op.open(sub + PREFIX + '/login?next=%2Fsettings%2Fprofile').read().decode()
+        tok = re.search(r'name="csrf" value="([^"]+)"', html)
+        try:
+            r = op.open(urllib.request.Request(sub + PREFIX + '/login', data=urllib.parse.urlencode({
+                'csrf': tok.group(1) if tok else '', 'login': 'admin', 'password': 'admin123',
+                'next': '/settings/profile'}).encode()))
+            code, loc = r.code, r.headers.get('Location')
+        except urllib.error.HTTPError as e:
+            code, loc = e.code, e.headers.get('Location')
+        check('subpath: login with next=/settings/profile lands on /forum/settings/profile',
+              code == 302 and loc == PREFIX + '/settings/profile', '%s %s' % (code, loc))
+
     # The same page on a board at the domain root carries no prefix.
     code, _, page = get(BASE, '/nonexistent-page')
     check('root board: 404 title and typed path',
