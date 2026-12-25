@@ -234,12 +234,8 @@ $switcher = function (string $value, string $cookie, array $allowed, string $pic
     if (in_array($value, $allowed, true)) {
         setcookie($cookie, $value, time() + 86400 * 365, base_path() ?: '/');
     }
-    // Referer is client-controlled: only follow local paths, never "//host".
-    $back = $_SERVER['HTTP_REFERER'] ?? '/';
-    $bp = parse_url($back, PHP_URL_PATH) ?: '/';
-    if (!str_starts_with($bp, '/') || str_starts_with($bp, '//')) {
-        $bp = '/';
-    }
+    // Back to the page the click came from; Guard validates the referer path.
+    $bp = (string) parse_url(\RetroBB\Core\Guard::refererPath(), PHP_URL_PATH);
     // Tell the sync bridge (hub-shell) this landing carries a fresh explicit
     // choice: typed/bookmarked switcher URLs skip the click seeder, so the
     // bridge must trust the server here, not stale localStorage.
