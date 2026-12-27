@@ -1,0 +1,1 @@
+- `time_ago()` and `post_date()` are replaced by `time_html()` and `date_only_html()`; views emit that output as HTML instead of printing stored timestamps directly.

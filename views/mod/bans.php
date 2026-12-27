@@ -13,12 +13,12 @@ $active = $state === 'active';
 $span = '';
 if (!empty($b['expires_at']) && !empty($b['created_at'])) {
     $days = (int) floor((strtotime($b['expires_at']) - strtotime($b['created_at'])) / 86400);
-    $span = $days . 'd ban from ' . $b['created_at'];
+    $span = $days . 'd ban from ' . time_html((string) $b['created_at']);
 }
 ?>
 <div class="recent-row" style="align-items:flex-start"><span><b><?= username_html($b, false) ?></b>
 <?php if ($active): ?><b class="status-bad">[ACTIVE]</b>
-<?php elseif ($expired): ?><span class="muted">[expired — <?= e($span) ?>]</span>
+<?php elseif ($expired): ?><span class="muted">[expired — <?= $span ?>]</span>
 <?php else: ?><span class="muted">[ended]</span><?php endif; ?><br>
 <small class="muted"><?= e($b['reason']) ?> · by <?= e($b['banned_by_name']) ?> · <?= ban_term_html($b, 'permanent') ?></small></span>
 <span><?php if ($active): ?><form method="post" action="<?= e(url('/members/unban/' . (int) $b['id'])) ?>" style="white-space:nowrap"><?= \RetroBB\Core\Csrf::field() ?><input name="reason" maxlength="200" placeholder="Unban note (optional)" style="width:180px"> <button class="smallbtn">Unban</button></form><?php endif; ?></span></div>

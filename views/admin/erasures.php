@@ -6,7 +6,7 @@
 <?php foreach ($pending as $p): ?>
 <?php $due = \RetroBB\Models\PendingErasure::dueAt($p); ?>
 <div class="recent-row"><span><b><?= username_html($p, false) ?></b> <span class="group group-<?= e($p['user_group']) ?>"><?= e($p['user_group']) ?></span><br>
-<small class="muted">asked <?= e((string) $p['erasure_requested_at']) ?> · due <?= $due !== null ? e(date('Y-m-d H:i', $due)) : 'soon' ?></small></span>
+<small class="muted">asked <?= time_html((string) $p['erasure_requested_at']) ?> · due <?= $due !== null ? local_time_html(date('Y-m-d H:i:s', $due)) : 'soon' ?></small></span>
 <span><form method="post" action="<?= e(url('/admin/erasures/' . (int) $p['id'] . '/run')) ?>" style="white-space:nowrap"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn" title="Erase this member now, without waiting for the period to end">Run now</button></form></span></div>
 <?php endforeach; ?>
 <?php if (!$pending): ?><div class="empty">No erasures are pending.</div><?php endif; ?>
