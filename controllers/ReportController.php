@@ -72,9 +72,7 @@ class ReportController
         if (str_starts_with(Router::currentPath(), '/admin/')) {
             return true;
         }
-        $ref = $_SERVER['HTTP_REFERER'] ?? '';
-        $path = is_string($ref) && $ref !== '' ? (string) (parse_url($ref, PHP_URL_PATH) ?? '') : '';
-        return str_starts_with($path, '/admin/');
+        return str_starts_with((string) parse_url(Guard::refererPath(), PHP_URL_PATH), '/admin/');
     }
 
     /** Admin chrome only when the viewer can open the AdminCP links in it. */
@@ -96,7 +94,7 @@ class ReportController
         // else (same rule as the skin/theme switchers). Any /admin/* source
         // returns to the AdminCP queue (form pages resolve away, so only
         // the queue itself keeps its ?page=).
-        $parts = parse_url($_SERVER['HTTP_REFERER'] ?? '');
+        $parts = parse_url(Guard::refererPath());
         $path = is_array($parts) ? (string) ($parts['path'] ?? '') : '';
         $admin = str_starts_with($path, '/admin/');
         $onQueue = $path === '/admin/reports' || $path === '/mod/reports';
