@@ -36,4 +36,7 @@ migration and full contract are documented beside the plugin on `live`.
   `release_hook_announcements` with a unique key on `(repo, tag)`; the record
   and topic commit in one transaction, and the stored absolute `topic_url`
   keeps `409` links working after a topic is purged. No cascading FK ties the
-  record to the topic. Uninstalling the plugin is never an off switch.
+  record to the topic. Uninstalling the plugin is never an off switch. The
+  duplicate check precedes the flood window and is re-checked before reporting
+  `429`, so a concurrent winner still resolves racing calls as one `201` and
+  one `409`.

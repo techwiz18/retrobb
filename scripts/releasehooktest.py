@@ -1,17 +1,21 @@
-"""HTTP contract for the live-only release-hook plugin (spec #14, ticket #15).
+"""HTTP contract for the live-only release-hook plugin (spec #14, tickets #15/#16).
 
 The plugin ships only on the generated `live` branch, so this suite
 materialises `plugins/release-hook/` from `origin/live` into the test worktree
 for the run, enables it, runs Database updates to apply its migration, drives
-the route over HTTP, and removes the files and every row it made afterwards.
-When `origin/live` does not yet carry the plugin it prints a visible SKIP and
-exits 0 (the live-only commit precedes this main-branch suite in rollout).
+the route over HTTP (including transactional rollback and a real concurrent
+duplicate race on a multi-worker board), and removes the files and every row
+it made afterwards. When `origin/live` does not yet carry the plugin it prints
+a visible SKIP and exits 0 (the live-only commit precedes this main-branch
+suite in rollout).
 """
+import concurrent.futures
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -33,6 +37,14 @@ BOARD_URL = 'https://forum.test/forum'
 VALID_TAG = 'v0.0.15-test'
 VALID_TITLE = 'Beta v0.0.15 - test release'
 VALID_BBCODE = '[b]v0.0.15[/b] - test release notes and upgrade line.'
+RACE_TAG = 'v0.0.16-race-%d' % os.getpid()
+RACE_TITLE = 'Beta v0.0.16 race - test release'
+RACE_TRIGGER = 'rh_test_race_sleep_%d' % os.getpid()
+ATOMIC_TRIGGERS = (
+    'rh_test_topic_fail_%d' % os.getpid(),
+    'rh_test_record_insert_fail_%d' % os.getpid(),
+    'rh_test_record_update_fail_%d' % os.getpid(),
+)
 
 
 def live_ref_has_plugin():
@@ -82,14 +94,14 @@ def header(headers, name):
     return ''
 
 
-def hook(payload=None, raw=None, secret=None, method='POST'):
+def hook(payload=None, raw=None, secret=None, method='POST', base=BASE):
     headers = {'Content-Type': 'application/json'}
     if secret is not None:
         headers['X-Release-Hook-Secret'] = secret
     data = raw if raw is not None else json.dumps(payload).encode()
     if method == 'GET':
         data = None
-    req = urllib.request.Request(BASE + '/release-hook', data=data, headers=headers, method=method)
+    req = urllib.request.Request(base + '/release-hook', data=data, headers=headers, method=method)
     op = urllib.request.build_opener(NoRedirect)
     try:
         r = op.open(req, timeout=15)
@@ -98,8 +110,8 @@ def hook(payload=None, raw=None, secret=None, method='POST'):
         return e.code, dict(e.headers), e.read().decode()
 
 
-def json_call(payload=None, raw=None, secret=SECRET):
-    status, headers, body = hook(payload, raw=raw, secret=secret)
+def json_call(payload=None, raw=None, secret=SECRET, base=BASE):
+    status, headers, body = hook(payload, raw=raw, secret=secret, base=base)
     try:
         doc = json.loads(body)
     except ValueError:
@@ -180,11 +192,73 @@ def enable_plugin(admin):
     post(admin, '/admin/plugin/release-hook', {'csrf': csrf(page)})
 
 
+created_triggers = []
+
+
+def drop_trigger(name):
+    sql("DROP TRIGGER IF EXISTS %s" % name)
+
+
+def create_trigger(name, ddl):
+    drop_trigger(name)
+    sql(ddl)
+    exists = sql("SELECT COUNT(*) FROM information_schema.triggers "
+                 "WHERE trigger_schema=DATABASE() AND trigger_name='%s'" % q(name))
+    if exists != '1':
+        raise RuntimeError('could not create test trigger ' + name)
+    if name not in created_triggers:
+        created_triggers.append(name)
+
+
+def stop_worker_board(name):
+    if name:
+        subprocess.run(['docker', 'rm', '-f', name], capture_output=True, text=True)
+
+
+def start_worker_board():
+    """A second board container with PHP_CLI_SERVER_WORKERS so simultaneous
+    HTTP calls actually race instead of serialising in the single-process test
+    board."""
+    name = 'retrobb-rh-race-%d' % os.getpid()
+    stop_worker_board(name)
+    run = subprocess.run([
+        'docker', 'run', '-d', '--rm', '--name', name,
+        '-e', 'PHP_CLI_SERVER_WORKERS=4',
+        '-p', '127.0.0.1::8000',
+        '-v', ROOT + ':/app',
+        '-v', BOARD_CONFIG + ':/app/config.php',
+        '-w', '/app', '--network', 'retrobb-net', 'retrobb-php',
+        'php', '-d', 'opcache.enable=0', '-S', '0.0.0.0:8000',
+        '-t', 'public', 'public/router.php',
+    ], capture_output=True, text=True)
+    if run.returncode != 0:
+        raise RuntimeError('could not start multi-worker board: ' + run.stderr)
+    port_run = subprocess.run(['docker', 'port', name, '8000/tcp'],
+                              capture_output=True, text=True)
+    mappings = port_run.stdout.strip().splitlines()
+    if port_run.returncode != 0 or not mappings:
+        stop_worker_board(name)
+        raise RuntimeError('could not read multi-worker board port: ' + port_run.stderr)
+    port = mappings[0].rsplit(':', 1)[-1]
+    base = 'http://127.0.0.1:' + port
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(base + '/login', timeout=2) as r:
+                if r.status == 200:
+                    return name, base
+        except Exception:
+            time.sleep(0.1)
+    stop_worker_board(name)
+    raise RuntimeError('multi-worker board never became ready on ' + base)
+
+
 BASE_CFG = open(BOARD_CONFIG).read()
 created_topics = []
 before_board_url = setting_state('board_url')
 before_flood = setting_state('flood_seconds')
 admin = None
+worker_container = None
 
 try:
     materialize()
@@ -245,6 +319,10 @@ try:
                      "FROM information_schema.statistics WHERE table_schema=DATABASE() "
                      "AND table_name='%s' AND NON_UNIQUE=0 AND INDEX_NAME<>'PRIMARY'" % TABLE)
     check('record table has unique (repo, tag)', index_cols in ('repo,tag', 'tag,repo'), index_cols)
+    fk_count = sql("SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE "
+                   "WHERE table_schema=DATABASE() AND table_name='%s' "
+                   "AND REFERENCED_TABLE_NAME IS NOT NULL" % TABLE)
+    check('record table has no foreign key to topics', fk_count == '0', fk_count)
 
     # --- kill switchers: missing config / blank secret -> 404 HTML ----------
     write_config(omit=True)
@@ -330,6 +408,38 @@ try:
     check('invalid input is never shortened, guessed, or recorded',
           topic_count() == before_topics and record_count() == 0)
 
+    # --- record and topic commit or roll back together ----------------------
+    before_posts = int(sql("SELECT COUNT(*) FROM posts"))
+    atomic_cases = [
+        ('record insert failure', ATOMIC_TRIGGERS[1], 'v0.0.16-atomic-record-insert',
+         "CREATE TRIGGER %s BEFORE INSERT ON %s FOR EACH ROW "
+         "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'release-hook test forced insert failure'"
+         % (ATOMIC_TRIGGERS[1], TABLE)),
+        ('topic insert failure after record insert', ATOMIC_TRIGGERS[0], 'v0.0.16-atomic-topic-insert',
+         "CREATE TRIGGER %s BEFORE INSERT ON topics FOR EACH ROW "
+         "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'release-hook test forced topic failure'"
+         % ATOMIC_TRIGGERS[0]),
+        ('record update failure after topic insert', ATOMIC_TRIGGERS[2], 'v0.0.16-atomic-record-update',
+         "CREATE TRIGGER %s BEFORE UPDATE ON %s FOR EACH ROW "
+         "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'release-hook test forced update failure'"
+         % (ATOMIC_TRIGGERS[2], TABLE)),
+    ]
+    for label, trigger, tag, ddl in atomic_cases:
+        create_trigger(trigger, ddl)
+        try:
+            status, headers, body, doc = json_call(payload(tag=tag, title='Atomic rollback test'), secret=SECRET)
+            check('%s returns 500 server_error' % label,
+                  status == 500 and doc == {'ok': False, 'error': 'server_error'},
+                  '%s %s' % (status, body))
+            check('%s leaves neither topic nor record' % label,
+                  topic_count() == before_topics
+                  and int(sql("SELECT COUNT(*) FROM posts")) == before_posts
+                  and record_count() == 0
+                  and sql("SELECT COUNT(*) FROM %s WHERE repo='%s' AND tag='%s'"
+                          % (TABLE, q(REPO), q(tag))) == '0')
+        finally:
+            drop_trigger(trigger)
+
     # --- success, record, and idempotency -----------------------------------
     before_topics = topic_count()
     before_records = record_count()
@@ -397,6 +507,20 @@ try:
                                     'topic_id': topic_id, 'url': saved_url},
           '%s %s' % (status, body))
 
+    # Soft-deleted topic: record and stored URL still answer 409.
+    sql("UPDATE topics SET deleted=1 WHERE id=%d" % topic_id)
+    check('test topic is soft-deleted', sql("SELECT deleted FROM topics WHERE id=%d" % topic_id) == '1')
+    status, headers, body, doc = json_call(payload(), secret=SECRET)
+    check('soft-deleted topic still returns 409 with the stored URL',
+          status == 409 and doc == {'ok': False, 'error': 'already_announced',
+                                    'topic_id': topic_id, 'url': saved_url},
+          '%s %s' % (status, body))
+    check('soft-deleted repeat posts nothing and keeps one record',
+          topic_count() == before_topics + 1 and record_count() == before_records + 1
+          and sql("SELECT topic_id FROM %s WHERE repo='%s' AND tag='%s'"
+                  % (TABLE, q(REPO), q(VALID_TAG))) == str(topic_id))
+    sql("UPDATE topics SET deleted=0 WHERE id=%d" % topic_id)
+
     # Purged topic: record and stored URL still answer 409 with the link.
     sql("DELETE FROM posts WHERE topic_id=%d" % topic_id)
     sql("DELETE FROM topics WHERE id=%d" % topic_id)
@@ -425,11 +549,68 @@ try:
     check('pre-existing record posts no topic',
           topic_count() == before_topics)
 
+    # Concurrent same-release calls: a multi-worker board plus a BEFORE INSERT
+    # sleep trigger holds both transactions past the duplicate pre-check so the
+    # race exercises the duplicate-key insert path, not a sequential repeat.
+    race_before_topics = topic_count()
+    race_before_records = record_count()
+    worker_container, race_base = start_worker_board()
+    try:
+        create_trigger(
+            RACE_TRIGGER,
+            "CREATE TRIGGER %s BEFORE INSERT ON %s FOR EACH ROW "
+            "SET @rh_slept = SLEEP(IF(NEW.tag = '%s', 2.0, 0))"
+            % (RACE_TRIGGER, TABLE, q(RACE_TAG)))
+        race_payload = payload(tag=RACE_TAG, title=RACE_TITLE)
+        race_barrier = threading.Barrier(2)
+
+        def race_call():
+            race_barrier.wait()
+            return hook(race_payload, secret=SECRET, base=race_base)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(race_call) for _ in range(2)]
+            race_results = [f.result(timeout=30) for f in futures]
+        race_docs = []
+        for _, _, body in race_results:
+            try:
+                race_docs.append(json.loads(body))
+            except ValueError:
+                race_docs.append(None)
+        outcomes = sorted(status for status, _, _ in race_results)
+        check('concurrent same-release calls resolve as one 201 and one 409',
+              outcomes == [201, 409],
+              '%s %s' % (outcomes, [b for _, _, b in race_results]))
+        winners = [d for d in race_docs if isinstance(d, dict) and d.get('ok') is True]
+        dups = [d for d in race_docs
+                if isinstance(d, dict) and d.get('error') == 'already_announced']
+        check('concurrent duplicate returns the winning topic id and URL',
+              len(winners) == 1 and len(dups) == 1
+              and dups[0].get('topic_id') == winners[0].get('topic_id')
+              and dups[0].get('url') == winners[0].get('url')
+              and str(dups[0].get('url', '')).startswith(BOARD_URL.rstrip('/') + '/topic/'),
+              str(race_docs))
+        race_id = winners[0]['topic_id'] if len(winners) == 1 else 0
+        race_url = winners[0].get('url', '') if len(winners) == 1 else ''
+        if race_id > 0:
+            created_topics.append(race_id)
+        race_record = sql("SELECT topic_id, topic_url FROM %s WHERE repo='%s' AND tag='%s'"
+                          % (TABLE, q(REPO), q(RACE_TAG))).split('\t')
+        check('concurrent race leaves one topic and one matching record',
+              topic_count() == race_before_topics + 1
+              and record_count() == race_before_records + 1
+              and sql("SELECT COUNT(*) FROM topics WHERE title='%s'" % q(RACE_TITLE)) == '1'
+              and race_record == [str(race_id), race_url],
+              '%s %s' % (race_record, race_url))
+    finally:
+        drop_trigger(RACE_TRIGGER)
+
     # POST only.
     status, headers, body = hook(method='GET')
     check('GET /release-hook returns 404 HTML', is_html_404(status, headers, body),
           '%s %s' % (status, body[:120]))
 finally:
+    stop_worker_board(worker_container)
     try:
         with open(BOARD_CONFIG, 'w') as fh:
             fh.write(BASE_CFG)
@@ -438,6 +619,11 @@ finally:
     try:
         restore_setting('board_url', before_board_url)
         restore_setting('flood_seconds', before_flood)
+    except Exception:
+        pass
+    try:
+        for trigger in created_triggers + list(ATOMIC_TRIGGERS) + [RACE_TRIGGER]:
+            drop_trigger(trigger)
     except Exception:
         pass
     for tid in created_topics:
