@@ -19,6 +19,7 @@ include index.php
 include LICENSE
 # Dev-only or site-specific files that live inside the directories above.
 exclude plugins/hub-shell
+exclude plugins/release-hook
 exclude plugins/hello-world
 exclude bin/seed.php
 exclude bin/import-sqlite.php

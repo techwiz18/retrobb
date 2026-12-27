@@ -45,6 +45,7 @@ for f in public/install.php public/index.php index.php .htaccess config.example.
 done
 if [ -e /tmp/zipstage/chk/config.php ]; then echo "LEAK: config.php"; exit 1; fi
 if [ -e /tmp/zipstage/chk/plugins/hub-shell/bootstrap.php ]; then echo "LEAK: site-specific hub-shell in release"; exit 1; fi
+if [ -e /tmp/zipstage/chk/plugins/release-hook/bootstrap.php ]; then echo "LEAK: site-specific release-hook in release"; exit 1; fi
 if [ -e /tmp/zipstage/chk/plugins/hello-world/bootstrap.php ]; then echo "LEAK: example hello-world in release"; exit 1; fi
 for f in bin/seed.php bin/import-sqlite.php public/router.php; do
   if [ -e "/tmp/zipstage/chk/$f" ]; then echo "LEAK: dev-only $f in release"; exit 1; fi

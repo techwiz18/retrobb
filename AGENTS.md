@@ -141,7 +141,8 @@ Durable facts:
 - `live` is GENERATED, never merged into: `sh scripts/build-live.sh [ref]`
   builds the next commit from the runtime set (`scripts/runtime-set.txt`,
   shared with the release zip) plus site-only files (`.cpanel.yml` from
-  `deploy/cpanel.yml`, `DEPLOY.md`, `plugins/hub-shell/`), so cPanel never
+  `deploy/cpanel.yml`, `DEPLOY.md`, `plugins/hub-shell/`,
+  `plugins/release-hook/`), so cPanel never
   pulls agent notes, docs, scripts or tests. Deploy = push `live-build:live`,
   then cPanel **Update from Remote → Deploy**; the operator clicks that, not
   the agent.
@@ -167,7 +168,8 @@ into it and never commit product code on it. Two rules, both checked by
 1. **deploy** — live's runtime files equal `origin/main`'s. Advisory between
    releases: main is legitimately ahead until the next build.
 2. **lean** — every file on live is in the runtime set or the site-only list
-   (`.cpanel.yml`, `DEPLOY.md`, `plugins/hub-shell/`). Catches agent files or
+   (`.cpanel.yml`, `DEPLOY.md`, `plugins/hub-shell/`, `plugins/release-hook/`).
+   Catches agent files or
    dev tooling reaching what cPanel pulls.
 
 Integrate in a dedicated worktree (the `retrobb-integration` precedent), never
@@ -180,9 +182,10 @@ block the push.
 
 The pre-push hook checks the pushed commit on a `live` push against both rules;
 a `main` push only runs doccheck. Bypass one push with `--no-verify`. New
-site-only files under `plugins/hub-shell/` need no script edit; adding one
-elsewhere means adding it to `SITE_ONLY` and teaching `build-live.sh` to carry
-it. A new runtime directory goes in `scripts/runtime-set.txt` only.
+site-only files under `plugins/hub-shell/` or `plugins/release-hook/` need no
+script edit; adding one elsewhere means adding it to `SITE_ONLY` and teaching
+`build-live.sh` to carry it. A new runtime directory goes in
+`scripts/runtime-set.txt` only.
 
 ### If `live` has extra files or has drifted
 

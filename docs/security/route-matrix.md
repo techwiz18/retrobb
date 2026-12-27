@@ -258,7 +258,10 @@ page (or flashes and returns) and the action never runs.
 - **Plugin routes.** A plugin registers its own routes through the `routes`
   hook after the core table, and core wins collisions. The plugin owns its
   route's authorization; the plugin code is trusted once installed. A plugin
-  shipping a privileged route must document its own tier and test it.
+  shipping a privileged route must document its own tier and test it. The
+  live-only `plugins/release-hook/` route `POST /release-hook` uses a
+  shared-secret header instead of a session/CSRF token and fixed config author
+  and forums; see [release-hook.md](release-hook.md).
 - **Installer.** `public/install.php` is outside the front controller and
   deletes itself after a successful install. It is covered by
   `scripts/installcheck.py` and the audit's installer section, not by this

@@ -35,6 +35,7 @@ import sys
 # plumbing and site chrome. Anything else outside the runtime set is a leak.
 SITE_ONLY_PREFIXES = (
     "plugins/hub-shell/",
+    "plugins/release-hook/",
 )
 SITE_ONLY = {
     ".cpanel.yml",

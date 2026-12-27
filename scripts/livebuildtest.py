@@ -1,8 +1,9 @@
 """Tests scripts/build-live.sh and branchcheck's deploy/lean rules (static).
 
 Builds a bare "origin" plus a clone in a temp dir; no board needed. Covers:
-agent files kept off live, site-only files carried forward, dev-only files
-excluded, fast-forward history, idempotence, and the lean/deploy rules.
+agent files kept off live, site-only files carried forward (including the
+live-only release-hook plugin), dev-only files and runtime-set exclusions kept
+out, fast-forward history, idempotence, and the lean/deploy rules.
 """
 import os
 import subprocess
@@ -68,6 +69,12 @@ with tempfile.TemporaryDirectory() as tmp:
     git(work, 'commit', '-qm', 'site-only')
     git(work, 'push', '-q', 'origin', 'live')
     git(work, 'checkout', '-q', 'main')
+    # Present on main only in this fixture to prove the runtime-set exclusion
+    # keeps it out of a main-built live tree (the plugin belongs on live only).
+    write(work, 'plugins/release-hook/main-only.txt', 'main\n')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-qm', 'main marker')
+    git(work, 'push', '-q', 'origin', 'main')
 
     code, out = run(work, 'python3', BRANCHCHECK, '--remote', '--rule', 'lean')
     check('legacy full-copy live fails lean', code == 1 and 'AGENTS.md' in out, out)
@@ -86,6 +93,10 @@ with tempfile.TemporaryDirectory() as tmp:
         'plugins/hello-world/plugin.json')), str(files))
     check('site-only files carried forward', 'DEPLOY.md' in files
           and 'plugins/hub-shell/bootstrap.php' in files, str(files))
+    check('release-hook absent from live before its live-only commit is carried',
+          not any(f.startswith('plugins/release-hook/') for f in files), str(files))
+    check('runtime-set exclusion keeps release-hook out of a main-built tree',
+          'plugins/release-hook/main-only.txt' not in files, str(files))
     check('.cpanel.yml comes from deploy/cpanel.yml',
           git(work, 'show', 'live-build:.cpanel.yml') == 'deployment: {}', '')
     # scripts/pre-push.sh reads this line to tell a release build from an untagged one.
@@ -101,6 +112,37 @@ with tempfile.TemporaryDirectory() as tmp:
     check('rebuilt live passes deploy + lean', code == 0, out)
     code, out = run(work, 'sh', BUILD, 'origin/main')
     check('rebuild with no change is a no-op', code == 0 and 'up to date' in out, out)
+
+    # The live-only plugin commit lands on live, not main; the next build
+    # carries it forward and lean accepts it as site-only.
+    git(work, 'checkout', '-q', '-b', 'live-plugin', 'origin/live')
+    write(work, 'plugins/release-hook/plugin.json', '{"id":"release-hook"}\n')
+    write(work, 'plugins/release-hook/bootstrap.php', 'live release hook\n')
+    write(work, 'plugins/release-hook/migrations/001_announcements.sql', '-- live\n')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-qm', 'live-only release-hook')
+    git(work, 'push', '-q', 'origin', 'HEAD:live')
+    git(work, 'checkout', '-q', 'main')
+    git(work, 'fetch', '-q', 'origin')
+    write(work, 'core/B.php', 'main progress\n')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-qm', 'main progress')
+    git(work, 'push', '-q', 'origin', 'main')
+    code, out = run(work, 'sh', BUILD, 'origin/main')
+    files = git(work, 'ls-tree', '-r', '--name-only', 'live-build').split('\n')
+    check('build-live carries release-hook forward from live', code == 0 and all(
+        f in files for f in (
+            'plugins/release-hook/plugin.json',
+            'plugins/release-hook/bootstrap.php',
+            'plugins/release-hook/migrations/001_announcements.sql')), out + str(files))
+    check('live copy wins and main-only release-hook file stays out',
+          'plugins/release-hook/main-only.txt' not in files
+          and 'live release hook' in git(work, 'show', 'live-build:plugins/release-hook/bootstrap.php'),
+          str(files))
+    git(work, 'push', '-q', 'origin', 'live-build:live')
+    git(work, 'fetch', '-q', 'origin')
+    code, out = run(work, 'python3', BRANCHCHECK, '--remote')
+    check('lean accepts the site-only release-hook plugin', code == 0, out)
 
     write(work, 'core/A.php', 'changed\n')
     git(work, 'commit', '-qam', 'main 2')

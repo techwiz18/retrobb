@@ -101,10 +101,10 @@ Full details: [Admin changelog](https://github.com/techwiz18/retrobb/blob/v<vers
   (it refuses dirty worktrees unless passed `--worktree`). It allowlists
   the runtime set in `scripts/runtime-set.txt` via `git archive` (the same list
   `scripts/build-live.sh` uses for `live`), strips `plugins/hub-shell`,
-  `plugins/hello-world`, `bin/seed.php`, `bin/import-sqlite.php`,
-  `public/router.php` and `storage/*`, writes to
+  `plugins/release-hook`, `plugins/hello-world`, `bin/seed.php`,
+  `bin/import-sqlite.php`, `public/router.php` and `storage/*`, writes to
   `/tmp/retrobb-release/retrobb-v<ver>.zip`, and fails on MISSING front door or LEAK
-  (`config.php`, hub-shell, hello-world, the dev-only bin/public files).
+  (`config.php`, hub-shell, release-hook, hello-world, the dev-only bin/public files).
 - Order: bump `RETROBB_VERSION` in `core/helpers.php` on `main`, commit,
   push `main` via PR, tag `v<version>` on the merged commit and push the tag,
   `sh scripts/build-live.sh v<version>`, review `git diff --stat origin/live
