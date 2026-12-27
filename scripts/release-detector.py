@@ -33,12 +33,8 @@ def parse_time(value):
     return datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
 
 
-def release_key(release):
-    return (parse_time(release['published_at']), int(release['id']))
-
-
-def bookmark_key(bookmark):
-    return (parse_time(bookmark['published_at']), int(bookmark['id']))
+def sort_key(entry):
+    return (parse_time(entry['published_at']), int(entry['id']))
 
 
 def fetch_releases(repo):
@@ -73,7 +69,7 @@ def select_releases(releases, include_prereleases):
                 or not release['html_url']):
             raise RuntimeError('gh release entry is missing id, tag_name, html_url or published_at')
         matching.append(release)
-    matching.sort(key=release_key)
+    matching.sort(key=sort_key)
     return matching
 
 
@@ -117,7 +113,7 @@ def main():
         if not isinstance(bookmark, dict) or 'id' not in bookmark or not bookmark.get('published_at'):
             return fail('state.bookmarks[%s] must hold id and published_at' % repo)
         try:
-            bookmark_key(bookmark)
+            sort_key(bookmark)
         except (AttributeError, TypeError, ValueError):
             return fail('state.bookmarks[%s] has an invalid id or published_at' % repo)
 
@@ -141,7 +137,7 @@ def main():
         if bookmark is None:
             next_bookmarks[repo] = bookmark_for(matching[-1])
             continue
-        newer = [rel for rel in matching if release_key(rel) > bookmark_key(bookmark)]
+        newer = [rel for rel in matching if sort_key(rel) > sort_key(bookmark)]
         if not newer:
             continue
         pending_batches.append((repo, newer))
