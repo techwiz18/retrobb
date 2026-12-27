@@ -152,7 +152,6 @@ def write_config(release_hook=None, omit=False):
         text = BASE_CFG.replace('\n];', "\n    'release_hook' => " + php_value(release_hook) + ",\n];")
     with open(BOARD_CONFIG, 'w') as fh:
         fh.write(text)
-    time.sleep(0.05)
 
 
 def setting_state(key):
@@ -253,6 +252,10 @@ def start_worker_board():
     raise RuntimeError('multi-worker board never became ready on ' + base)
 
 
+def warn_cleanup(label, exc):
+    print('WARN releasehooktest cleanup: %s: %s' % (label, exc), file=sys.stderr)
+
+
 BASE_CFG = open(BOARD_CONFIG).read()
 created_topics = []
 before_board_url = setting_state('board_url')
@@ -290,6 +293,18 @@ try:
           '%s %s' % (status, body[:120]))
     check('disabled plugin leaves no topic', topic_count() == before_topics)
 
+    # --- migration applies while the plugin is still staged disabled -------
+    migrate(admin)
+    check('Database updates while disabled creates the record table', table_exists())
+    check('Database updates while disabled records the plugin migration',
+          sql("SELECT COUNT(*) FROM plugin_migrations WHERE plugin='release-hook' "
+              "AND file LIKE '%.sql'") == '1')
+    sql("DROP TABLE IF EXISTS %s" % TABLE)
+    sql("DELETE FROM plugin_migrations WHERE plugin='release-hook'")
+    check('reset removes record table and ledger for the missing-table check',
+          not table_exists()
+          and sql("SELECT COUNT(*) FROM plugin_migrations WHERE plugin='release-hook'") == '0')
+
     enable_plugin(admin)
     check('plugin enabled in AdminCP',
           sql("SELECT enabled FROM plugins WHERE name='release-hook'") == '1')
@@ -325,14 +340,20 @@ try:
     check('record table has no foreign key to topics', fk_count == '0', fk_count)
 
     # --- kill switchers: missing config / blank secret -> 404 HTML ----------
+    before_topics = topic_count()
+    before_records = record_count()
     write_config(omit=True)
     status, headers, body = hook(payload(), secret=SECRET)
     check('missing release_hook config returns 404 HTML', is_html_404(status, headers, body),
           '%s %s' % (status, body[:120]))
+    check('missing release_hook config creates no topic or record',
+          topic_count() == before_topics and record_count() == before_records)
     write_config({'secret': '', 'author': AUTHOR, 'forums': {REPO: forum_id}})
     status, headers, body = hook(payload(), secret=SECRET)
     check('blank release_hook secret returns 404 HTML', is_html_404(status, headers, body),
           '%s %s' % (status, body[:120]))
+    check('blank release_hook secret creates no topic or record',
+          topic_count() == before_topics and record_count() == before_records)
     write_config(valid_cfg)
 
     # --- setup-first checks (before body parse and secret compare) ----------
@@ -475,6 +496,17 @@ try:
     check('valid call created exactly one topic and one record',
           topic_count() == before_topics + 1 and record_count() == before_records + 1)
 
+    # Removing config after a successful post is an immediate kill switch.
+    kill_before_topics = topic_count()
+    kill_before_records = record_count()
+    write_config(omit=True)
+    status, headers, body = hook(payload(tag=VALID_TAG + '-disabled'), secret=SECRET)
+    check('removing release_hook after use returns 404 HTML immediately',
+          is_html_404(status, headers, body), '%s %s' % (status, body[:120]))
+    check('immediate kill switch creates no topic or record',
+          topic_count() == kill_before_topics and record_count() == kill_before_records)
+    write_config(valid_cfg)
+
     # Immediate repeat with different copy: 409, no edit, no second topic.
     repeat = payload(title='A different title', bbcode='A different body')
     status, headers, body, doc = json_call(repeat, secret=SECRET)
@@ -614,31 +646,41 @@ finally:
     try:
         with open(BOARD_CONFIG, 'w') as fh:
             fh.write(BASE_CFG)
-    except OSError:
-        pass
-    try:
-        restore_setting('board_url', before_board_url)
-        restore_setting('flood_seconds', before_flood)
-    except Exception:
-        pass
-    try:
-        for trigger in created_triggers + list(ATOMIC_TRIGGERS) + [RACE_TRIGGER]:
-            drop_trigger(trigger)
-    except Exception:
-        pass
-    for tid in created_topics:
+    except OSError as exc:
+        warn_cleanup('restore config.php', exc)
+    for key, state in (('board_url', before_board_url), ('flood_seconds', before_flood)):
         try:
-            sql("DELETE FROM posts WHERE topic_id=%d" % tid)
-            sql("DELETE FROM topics WHERE id=%d" % tid)
-        except Exception:
-            pass
-    try:
-        sql("DROP TABLE IF EXISTS %s" % TABLE)
-        sql("DELETE FROM plugin_migrations WHERE plugin='release-hook'")
-        sql("DELETE FROM plugins WHERE name='release-hook'")
-        sql("DELETE FROM users WHERE username='%s'" % q(AUTHOR))
-    except Exception:
-        pass
+            restore_setting(key, state)
+        except Exception as exc:
+            warn_cleanup('restore setting ' + key, exc)
+    dropped = set()
+    for trigger in created_triggers + list(ATOMIC_TRIGGERS) + [RACE_TRIGGER]:
+        if trigger in dropped:
+            continue
+        dropped.add(trigger)
+        try:
+            drop_trigger(trigger)
+        except Exception as exc:
+            warn_cleanup('drop trigger ' + trigger, exc)
+    for tid in created_topics:
+        for label, statement in (
+            ('delete posts for topic %d' % tid, "DELETE FROM posts WHERE topic_id=%d" % tid),
+            ('delete topic %d' % tid, "DELETE FROM topics WHERE id=%d" % tid),
+        ):
+            try:
+                sql(statement)
+            except Exception as exc:
+                warn_cleanup(label, exc)
+    for label, statement in (
+        ('drop record table', "DROP TABLE IF EXISTS %s" % TABLE),
+        ('delete plugin migration', "DELETE FROM plugin_migrations WHERE plugin='release-hook'"),
+        ('delete plugin row', "DELETE FROM plugins WHERE name='release-hook'"),
+        ('delete fixture author', "DELETE FROM users WHERE username='%s'" % q(AUTHOR)),
+    ):
+        try:
+            sql(statement)
+        except Exception as exc:
+            warn_cleanup(label, exc)
     shutil.rmtree(PLUGIN_DIR, ignore_errors=True)
 
 finish()
