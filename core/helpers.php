@@ -464,6 +464,10 @@ function canonical_absolute_url(string $path): string
  */
 function time_html(string $datetime): string
 {
+    $datetime = trim($datetime);
+    if ($datetime === '') {
+        return '';
+    }
     try {
         $t = new DateTime($datetime);
     } catch (Throwable) {
@@ -491,6 +495,10 @@ function time_html(string $datetime): string
 /** A calendar date without a time, for facts such as Joined ("Oct 11, 2026"). */
 function date_only_html(string $datetime): string
 {
+    $datetime = trim($datetime);
+    if ($datetime === '') {
+        return '';
+    }
     try {
         $t = new DateTime($datetime);
     } catch (Throwable) {

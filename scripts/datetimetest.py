@@ -19,6 +19,9 @@ NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 TAG = 'zz205' + str(int(time.time()))
 PASSWORD = 'password123'
 
+# #205 requires the exact <time datetime="...Z" data-local-time> markup
+# contract, emitted by core/helpers.php local_time_html() and rewritten by
+# public/assets/forum.js, so these locks are deliberate and mirror that emitter.
 OLD = '2001-02-03 04:05:06'
 OLD_INSTANT = '2001-02-03T04:05:06Z'
 OLD_TEXT = 'Feb 3, 2001, 4:05 AM UTC'
@@ -121,6 +124,16 @@ try:
     banned_id = mkuser(banned_name, JOINED_STAMP)
     author = session()
     login(author, author_name, PASSWORD)
+
+    future_stamp, future_instant, _ = stamp(-3600)
+    future_html = php('echo time_html("%s");' % future_stamp)
+    check('future stamp uses exact <time>, never relative',
+          ('<time datetime="%s" data-local-time>' % future_instant) in future_html
+          and 'just now' not in future_html and 'ago' not in future_html,
+          future_html)
+    check('empty timestamp renders nothing', php('echo time_html("");') == '')
+    check('empty date-only timestamp renders nothing', php('echo date_only_html("");') == '')
+    check('stray timestamp is not echoed', php('echo time_html("<i>NULL");') == '')
 
     recent_stamp, _, _ = stamp(3 * 3600 + 60)
     edited_recent, _, _ = stamp(2 * 3600 + 60)
