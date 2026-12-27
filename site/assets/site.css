@@ -2,33 +2,68 @@
    scripts/build-site.py from public/assets/style-retro.css; reuse them
    (var(--panel), var(--border), ...) rather than hard-coding colours. */
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); font:15px/1.55 Tahoma, Verdana, Arial, sans-serif; color:var(--text); }
+body { margin:0; background-color:var(--bg); background-image:radial-gradient(color-mix(in srgb, var(--border) 30%, transparent) 1px, transparent 1.4px); background-size:14px 14px; font:15px/1.6 Tahoma, Verdana, Arial, sans-serif; color:var(--text); }
 a { color:var(--link); }
-.page-wrap { max-width:880px; margin:12px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px var(--panel) inset, 3px 3px 0 rgba(0,0,0,.35); }
-.topbar { display:flex; align-items:center; gap:12px; padding:14px 16px; background:var(--header-bg); color:var(--header-text); flex-wrap:wrap; box-shadow:inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35); }
+.page-wrap { max-width:1040px; margin:20px auto; border:1px solid var(--border); background:var(--panel); box-shadow:0 0 0 1px var(--panel) inset, 4px 4px 0 rgba(0,0,0,.32); }
+.topbar { display:flex; align-items:center; gap:12px; padding:13px 18px; background:linear-gradient(180deg, color-mix(in srgb, var(--header-bg) 76%, var(--title-b)), var(--header-bg)); color:var(--header-text); flex-wrap:wrap; box-shadow:inset 0 1px 0 rgba(255,255,255,.18), inset 0 -1px 0 rgba(0,0,0,.35); }
 .topbar a { color:var(--header-text); text-decoration:none; }
-.logo { flex:1 1 auto; }
-.logo a { font-size:18px; font-weight:bold; letter-spacing:.5px; }
-.floppy { width:22px; height:22px; vertical-align:-4px; }
-.tagline { font-size:12px; margin-left:8px; }
-.navrow { padding:6px 12px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12px; }
-.navrow a { margin-right:12px; }
-.navrow a[aria-current="page"] { font-weight:bold; text-decoration:none; color:var(--text); }
-main { padding:12px; }
-.maintitle { font-weight:bold; font-size:18px; line-height:1.3; padding:4px 0 6px; border-bottom:2px solid var(--border); margin:8px 0; }
-.cat-row { background:var(--cat); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); color:var(--strong-text); font-weight:bold; font-size:13px; padding:6px 10px; margin:14px 0 0; border:1px solid var(--border); }
-.panel { border:1px solid var(--border); border-top:0; padding:10px; background:var(--row); }
-.statstrip { display:flex; flex-wrap:wrap; gap:16px; padding:6px 10px; background:var(--sub-bg); color:var(--sub-text); border:1px solid var(--border); border-top:0; font-size:12px; }
-.sectionlist { list-style:none; margin:0; padding:0; }
-.sectionlist li { padding:5px 0; border-bottom:1px dotted var(--border); }
-.sectionlist li:last-child { border-bottom:0; }
-.sectionlist a { font-weight:bold; }
-.sectionlist span { color:var(--muted); font-size:13px; }
-.sitefoot { padding:8px 12px; border-top:1px solid var(--border); background:var(--bar-bg); color:var(--muted); font-size:12px; }
+.logo { flex:1 1 auto; min-width:0; }
+.logo a { font:700 22px/1.2 "Trebuchet MS", Tahoma, Verdana, sans-serif; letter-spacing:.2px; }
+.floppy { width:26px; height:26px; vertical-align:-5px; }
+.tagline { font-size:12px; margin-left:10px; opacity:.92; }
+.release { font-size:11px; padding:2px 8px; border:1px solid color-mix(in srgb, var(--header-text) 45%, transparent); white-space:nowrap; }
+.navrow { display:flex; flex-wrap:wrap; align-items:center; gap:0 2px; padding:6px 14px; background:var(--bar-bg); border-bottom:1px solid var(--border); font-size:12.5px; line-height:1.7; }
+.navrow a { display:inline-block; padding:2px 6px; text-decoration:none; }
+.navrow a:hover { text-decoration:underline; background:var(--sub-bg); }
+.navrow a[aria-current="page"] { font-weight:bold; text-decoration:none; color:var(--text); box-shadow:inset 0 -2px 0 var(--title-b); }
+.navrow .skinswitch { order:2; margin-left:auto; padding:2px 0 2px 10px; color:var(--muted); line-height:1.7; }
+main { padding:18px 20px 24px; }
+.maintitle { font:700 24px/1.2 "Trebuchet MS", Tahoma, Verdana, sans-serif; letter-spacing:-.2px; padding:0 0 8px; border-bottom:2px solid var(--border); margin:2px 0 14px; color:var(--text); }
+.cat-row { background:var(--cat); box-shadow:inset 0 1px 0 rgba(255,255,255,.28); color:var(--strong-text); font-weight:bold; font-size:13px; padding:6px 12px; margin:18px 0 0; border:1px solid var(--border); }
+.panel { border:1px solid var(--border); border-top:0; padding:12px 14px; background:var(--row); }
+.panel > :first-child { margin-top:0; }
+.panel > :last-child { margin-bottom:0; }
+.panel > :is(p, ul, ol) { max-width:78ch; }
+.statstrip { display:flex; flex-wrap:wrap; padding:0; background:var(--sub-bg); color:var(--sub-text); border:1px solid var(--border); font-size:12px; margin:14px 0; }
+.statstrip span { padding:7px 14px; border-right:1px solid var(--border); }
+.statstrip span:last-child { border-right:0; }
+.statstrip strong { color:var(--text); }
+.sectionlist { list-style:none; margin:0; padding:0; max-width:none !important; }
+.sectionlist li { padding:8px 2px; border-bottom:1px dotted var(--border); }
+.sectionlist li:last-child { border-bottom:0; padding-bottom:2px; }
+.sectionlist a { font-weight:bold; text-decoration:none; }
+.sectionlist a:hover { text-decoration:underline; }
+.sectionlist span { display:block; color:var(--muted); font-size:12.5px; line-height:1.45; }
+.sitefoot { padding:10px 18px; border-top:1px solid var(--border); background:var(--bar-bg); color:var(--muted); font-size:12px; }
 :focus-visible { outline:2px solid var(--link); outline-offset:2px; }
-.doc h2 { font-size:16px; border-bottom:1px solid var(--border); margin:18px 0 6px; }
-.doc h3 { font-size:14px; margin:14px 0 4px; }
+
+/* Home: framed product shot as the hero, then the board-index link columns. */
+.hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:28px; align-items:center; margin:-18px -20px 0; padding:24px 20px 26px; background:linear-gradient(180deg, color-mix(in srgb, var(--panel) 55%, var(--bg)), var(--panel)); }
+.hero-copy h1 { font:700 clamp(30px, 4.2vw, 44px)/1.06 "Trebuchet MS", Tahoma, Verdana, sans-serif; letter-spacing:-.6px; margin:0 0 12px; }
+.hero-copy .lede { font-size:16px; line-height:1.55; margin:0 0 16px; max-width:44ch; }
+.hero-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 12px; }
+.bigbtn { display:inline-block; padding:9px 18px; font:700 15px/1.2 "Trebuchet MS", Tahoma, Verdana, sans-serif; text-decoration:none; color:var(--accent-text); background:var(--accent); border:1px solid var(--border); box-shadow:inset 1px 1px 0 rgba(255,255,255,.55), inset -1px -1px 0 rgba(0,0,0,.25), 2px 2px 0 rgba(0,0,0,.22); }
+.bigbtn:hover { filter:brightness(1.06); }
+.bigbtn:active { transform:translate(1px, 1px); box-shadow:inset 1px 1px 0 rgba(0,0,0,.25), inset -1px -1px 0 rgba(255,255,255,.55); }
+.bigbtn.alt { color:var(--btn-text); background:var(--btn-b); }
+.hero-note { margin:0; font-size:12px; color:var(--muted); }
+.hero-shot { margin:0; min-width:0; }
+.hero-shot a { display:block; text-decoration:none; }
+.shot-frame { border:1px solid var(--border); background:var(--row2); box-shadow:3px 3px 0 rgba(0,0,0,.22); }
+.shot-bar { display:flex; justify-content:space-between; gap:10px; padding:5px 9px; background:linear-gradient(180deg, var(--cat), var(--title-a)); color:var(--strong-text); font:700 12px/1.4 "Trebuchet MS", Tahoma, Verdana, sans-serif; border-bottom:1px solid var(--border); text-shadow:0 1px 1px rgba(0,0,0,.3); }
+.shot-frame img { display:block; width:100%; height:auto; }
+.hero-shot a:hover .shot-frame { box-shadow:3px 3px 0 rgba(0,0,0,.22), inset 0 0 0 1px var(--title-b); }
+.hero + .statstrip { margin:0 -20px 20px; border-left:0; border-right:0; }
+.home-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:18px; align-items:stretch; }
+.home-col { display:flex; flex-direction:column; min-width:0; }
+.home-grid .cat-row { margin:0; }
+.home-col .panel { flex:1; }
+
+/* Docs and long-form pages stay at a readable line length inside the wider frame. */
+.doc h2 { font:700 17px/1.3 "Trebuchet MS", Tahoma, Verdana, sans-serif; border-bottom:1px solid var(--border); margin:20px 0 8px; }
+.doc h3 { font:700 15px/1.3 "Trebuchet MS", Tahoma, Verdana, sans-serif; margin:16px 0 6px; }
 .doc h4, .doc h5, .doc h6 { font-size:13px; margin:10px 0 4px; }
+.doc p, .doc li { max-width:78ch; }
 .doc pre { overflow-x:auto; padding:8px 10px; background:var(--bg); border:1px solid var(--border); font-size:13px; }
 .doc code { font-family:Consolas, "Courier New", monospace; font-size:13px; }
 .doc table { border-collapse:collapse; display:block; overflow-x:auto; }
@@ -42,21 +77,31 @@ main { padding:12px; }
 .shot { margin:0; border:1px solid var(--border); background:var(--row2); }
 .shot img { display:block; width:100%; height:auto; }
 .shot figcaption { padding:4px 8px; font-size:12px; background:var(--sub-bg); color:var(--sub-text); border-top:1px solid var(--border); }
-.shothead { font-size:14px; margin:12px 0 0; }
+.shothead { font:700 15px/1.3 "Trebuchet MS", Tahoma, Verdana, sans-serif; margin:12px 0 0; }
 .shotnav { font-size:13px; }
 
 .skinswitch { font-size:12px; }
 
+@media (max-width:860px) {
+  .hero { grid-template-columns:1fr; gap:18px; }
+  .home-grid { grid-template-columns:1fr; }
+}
+
 /* Mobile pass (760px and narrower): no horizontal page scroll in any skin. */
 @media (max-width:760px) {
   .page-wrap { margin:0; border-left:0; border-right:0; box-shadow:none; max-width:100%; }
-  main { padding:8px; overflow-wrap:anywhere; }
+  main { padding:10px; overflow-wrap:anywhere; }
   .topbar { padding:10px 12px; }
   .tagline { display:block; margin:2px 0 0; }
-  .navrow { display:flex; flex-wrap:wrap; gap:4px 14px; padding:6px 10px; font-size:13px; }
-  .navrow a { margin-right:0; padding:4px 0; }
-  .navrow .skinswitch { flex-basis:100%; }
-  .statstrip { gap:4px 14px; }
+  .navrow { display:flex; flex-wrap:wrap; align-items:center; gap:0 2px; padding:6px 10px; font-size:13px; }
+  .navrow a { margin-right:0; padding:4px 6px; }
+  .navrow .skinswitch { flex-basis:100%; margin:4px 0 0; padding:4px 0 2px; }
+  .hero { margin:-10px -10px 0; padding:16px 12px 18px; }
+  .hero-copy .lede { max-width:none; }
+  .hero + .statstrip { margin:0 -10px 14px; }
+  .home-grid { gap:14px; }
+  .statstrip { gap:0; }
+  .statstrip span { padding:5px 10px; }
   .sectionlist span { display:block; }
   .doc pre, .doc table, pre { max-width:100%; overflow-x:auto; }
   .doc pre { white-space:pre; }
