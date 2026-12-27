@@ -1,0 +1,1 @@
+- Add `scripts/release-detector.py`, the offline-tested decision script that compares GitHub Releases bookmarks for RetroBB and OpenCredits, batches pending releases oldest-first into one session prompt, and outputs the next state without committing it until the prompt send is accepted.
