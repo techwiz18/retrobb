@@ -2388,9 +2388,12 @@ try:
           by_id.get(member_id, {}).get('group') == 'member')
     stored_last = sql('SELECT IFNULL(MAX(last_used_at), "") FROM mfa_credentials'
                       ' WHERE user_id=%d' % enrolled_id)
+    last_cell = by_id.get(enrolled_id, {}).get('last_used') or ''
     check('the overview shows the stored last-used time',
-          by_id.get(enrolled_id, {}).get('last_used') == stored_last,
-          '%s != %s' % (by_id.get(enrolled_id, {}).get('last_used'), stored_last))
+          bool(stored_last) and stored_last not in last_cell
+          and ('<time datetime=' in last_cell
+               or re.fullmatch(r'(just now|\d+ (?:min|hr|days?) ago)', last_cell) is not None),
+          '%s != %s' % (last_cell, stored_last))
     check('the overview shows no last-used time before enrollment',
           by_id.get(member_id, {}).get('last_used') == '—')
     check('the overview links the reset at the existing per-user action',

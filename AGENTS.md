@@ -4,6 +4,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 
 ## Where things live
 
+- **Working a ticket: read `docs/agents/ticket-worker.md` first.** It is the single source for worktree creation (`scripts/ticket-worktree.sh`), changelog fragments, commit trailers, gate cadence, the UI pass and done criteria.
 - **Repo root is the directory containing this file.** Never use the old nested
   path inside RandomProjects.
 - **Start from `origin/main`.** Fetch first; the workspace can open detached
@@ -14,9 +15,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   `git merge --ff-only origin/main`. Do ticket work in a worktree cut from
   `origin/main`, never by checking a PR branch out in the main checkout: PR
   branches are deleted when their PR closes and strand the checkout on a dead
-  branch. A skill that says "commit to the current branch" still gets a
-  worktree: `workspace` stays commit-free. Local `main` cannot be used here;
-  another worktree holds it.
+  branch. `workspace` stays commit-free; ticket work belongs in a worktree (see
+  `docs/agents/ticket-worker.md`). Local `main` cannot be used here; another
+  worktree holds it.
 - Confirm with `pwd` and `git remote -v` (must be techwiz18/retrobb) before any
   git operation. The parent RandomProjects dir is a different repo: never
   stage or commit outside this one.
@@ -50,6 +51,9 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   Defaults (no NS) are `retrobb_test` on :8081. Suites use `scripts/_harness.py`
   for PASS/FAIL + exit codes. This never touches the dev board (:8080) or
   `retrobb_live`.
+- **Searching:** `storage/` holds throwaway boards and the upgrade cache; use
+  the ripgrep-backed grep tool or exclude `storage/` in shell searches (`.ignore`
+  covers ripgrep).
 - **Start MySQL first:** `sh scripts/mysql-up.sh` (idempotent). Without it
   `gate.sh` and `testenv.sh` fail confusingly.
 - **Gate lifecycle.** `gate.sh` removes its container and databases when it ends
@@ -78,7 +82,7 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
   drop), `retrobb` (scratch for backend tests), `retrobb_wipe` (empty
   staging for installer tests).
 - **cPanel parity:** `sh scripts/cpanel-bench.sh auto` runs Apache + the real `.htaccess` + the `deploy/cpanel.yml` copy (`docs/ops/cpanel-bench.md`). Run it after touching `.htaccess`, `deploy/`, the runtime set or `bin/migrate.php`.
-- **UI changes:** run the browser pass in `docs/ops/ui-pass.md` ("run the UI pass").
+- **UI changes:** run `sh scripts/gate.sh auto uipass` (the automated pass in `docs/ops/ui-pass.md`; CI also runs it).
 - Test creds: admin/admin123; seeded members use password123.
 - MySQL dev creds: host `retrobb-mysql`, user/pass `retrobb`/`retrobb`.
 - `sh scripts/testenv.sh --down` removes the board in `storage/test.env` (container,

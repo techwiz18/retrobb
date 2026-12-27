@@ -28,9 +28,11 @@ parseable JSON.
 
 A test that parses generated markup asserts the property a user observes —
 area painted, text present, a field's value — not the exact serialisation of
-it. Locking a format is a last resort: say why in the test, and keep the
-assertion beside the emitter it mirrors. (Issue #87: a QR test rebuilt the
-matrix from the path text and passed while the code rendered blank.)
+it. Locking a format is a last resort: when the markup is a contract consumed
+elsewhere (for example `<time data-local-time>` rewritten by `forum.js`), say
+why in the test and name the emitter and consumer beside the assertion.
+(Issue #87: a QR test rebuilt the matrix from the path text and passed while the
+code rendered blank.)
 
 A static seam guard is the exception: it scans source text, so its assertion
 names the token it forbids. The scan is the subject, not a serialisation —

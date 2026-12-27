@@ -49,7 +49,7 @@
 <td><?= username_html($row) ?></td>
 <td><span class="group group-<?= e($row['user_group']) ?>"><?= e($row['user_group']) ?></span></td>
 <td class="mfa-enrolled"><?= (int) $row['credential_count'] > 0 ? 'Yes' : 'No' ?></td>
-<td class="mfa-lastused"><?= $row['last_used_at'] ? e((string) $row['last_used_at']) : '—' ?></td>
+<td class="mfa-lastused"><?= $row['last_used_at'] ? time_html((string) $row['last_used_at']) : '—' ?></td>
 <td><?php if ($iAmSuper && (int) $row['id'] !== (int) ($me['id'] ?? 0)): ?><form method="post" action="<?= e(url('/admin/user/' . (int) $row['id'] . '/mfa-reset')) ?>" style="display:inline"><?= \RetroBB\Core\Csrf::field() ?><button class="smallbtn" title="Clear this member's authenticator apps and recovery codes">Reset</button></form><?php endif; ?></td>
 </tr>
 <?php endforeach; ?>

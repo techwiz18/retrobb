@@ -381,6 +381,59 @@ def form_source_files():
     return sorted(p for p in out.splitlines() if os.path.isfile(os.path.join(ROOT, p)))
 
 
+# --- Stored timestamps use the shared display renderers (issue #205) --------
+# Views may only print a stored *_at/user_since value through time_html(),
+# date_only_html(), local_time_html() or ban_term_html(). The scan reads source
+# text, so it names the forbidden shapes; it does not prove the chosen renderer
+# rendered the right value (datetimetest does that).
+STAMP_KEY = re.compile(r"\[['\"](?:[a-z0-9_]*_at|user_since)['\"]\]")
+STAMP_RENDERER = re.compile(r'\b(?:time_html|date_only_html|local_time_html|ban_term_html)\s*\(')
+STAMP_DOUBLE_ESCAPE = re.compile(
+    r'\be\(\s*(?:time_html|date_only_html|local_time_html|ban_term_html)\s*\(')
+OBSOLETE_TIME_CALL = re.compile(r'\b(?:time_ago|post_date)\s*\(')
+SHORT_ECHO = re.compile(r'<\?=(.*?)\?>', re.S)
+RAW_STAMP_CASES = [
+    ('escaped raw timestamp', "<?= e($row['created_at']) ?>", True),
+    ('bare raw timestamp', "<?= $post['last_post_at'] ?>", True),
+    ('date truncation in a view', "<?= substr($profile['created_at'], 0, 10) ?>", True),
+    ('escaped helper markup', "<?= e(time_html($p['created_at'])) ?>", True),
+    ('obsolete time_ago call', "<?= time_ago($when) ?>", True),
+    ('shared timestamp renderer', "<?= time_html((string) $p['created_at']) ?>", False),
+    ('date-only renderer', "<?= date_only_html((string) $u['user_since']) ?>", False),
+    ('non-timestamp field', "<?= e($row['slug']) ?>", False),
+    ('commented raw example', "<?php // <?= e($row['created_at']) ?>\n<?= time_html($x) ?>", False),
+]
+
+
+def stamp_output_problem(expr):
+    """Whether one output expression prints a stored stamp outside a renderer."""
+    expr = re.sub(r'\b(?:empty|isset)\s*\([^)]*\)', '', expr)
+    if STAMP_DOUBLE_ESCAPE.search(expr) or OBSOLETE_TIME_CALL.search(expr):
+        return True
+    if not STAMP_KEY.search(expr) or STAMP_RENDERER.search(expr):
+        return False
+    stripped = expr.strip()
+    return bool(
+        re.match(r'e\s*\(', stripped)
+        or re.match(r'(?:\((?:string|int)\)\s*)?\$[\w]+(?:\s*(?:\[[^\]]+\]|->\w+))+', stripped)
+        or re.match(r'(?:substr|date|gmdate|strftime)\s*\(', stripped))
+
+
+def raw_stamp_prints(text):
+    """Line numbers of views printing stored stamps outside the shared renderers."""
+    masked = mask_comments(text)
+    hits = set()
+    for match in SHORT_ECHO.finditer(masked):
+        if stamp_output_problem(match.group(1)):
+            hits.add(masked.count('\n', 0, match.start()) + 1)
+    for match in re.finditer(r'\b(?:echo|print)\s+([^;]+);', masked):
+        if stamp_output_problem(match.group(1)):
+            hits.add(masked.count('\n', 0, match.start()) + 1)
+    for match in OBSOLETE_TIME_CALL.finditer(masked):
+        hits.add(masked.count('\n', 0, match.start()) + 1)
+    return sorted(hits)
+
+
 # --- Design guard (spec #125, issue #131) ------------------------------------
 # Five static rules over the shipped files. The guard reads source text; it is
 # not a browser, so it proves the contract is written down consistently, not
@@ -1105,6 +1158,26 @@ def main():
     check('every POST form names its action',
           len(sources) > 0 and not missing,
           'no action: ' + ', '.join(missing) if missing else '%d files' % len(sources))
+
+    wrong = [label for label, snippet, want in RAW_STAMP_CASES
+             if bool(raw_stamp_prints(snippet)) != want]
+    check('the raw-stamp view rule bites (planted snippets)',
+          not wrong, 'mismatched: ' + ', '.join(wrong) if wrong else
+          '%d cases' % len(RAW_STAMP_CASES))
+    stamp_files = sorted(
+        os.path.relpath(path, ROOT).replace(os.sep, '/')
+        for path in glob.glob(os.path.join(ROOT, 'views', '**', '*.php'), recursive=True))
+    stamp_leaks = ['%s:%d' % (rel, n) for rel in stamp_files for n in raw_stamp_prints(read_rel(rel))]
+    check('views print stored timestamps only through the shared renderers',
+          len(stamp_files) > 0 and not stamp_leaks,
+          'raw stamp: ' + ', '.join(stamp_leaks[:8]) if stamp_leaks else
+          '%d templates' % len(stamp_files))
+    helpers_text = read_rel('core/helpers.php')
+    obsolete_helpers = re.search(r'\bfunction\s+(?:time_ago|post_date)\s*\(', helpers_text)
+    check('obsolete date helpers stay removed',
+          obsolete_helpers is None,
+          'time_ago/post_date remain in core/helpers.php' if obsolete_helpers else
+          'time_ago/post_date absent')
 
     chrome = design_chrome_files()
     leaks = ['%s: %s' % (rel, ''.join(emoji_leaks(rel, read_rel(rel)))) for rel in chrome

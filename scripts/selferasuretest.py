@@ -566,8 +566,9 @@ try:
     _, _, listing = get(admin, '/admin/erasures')
     check('loading the AdminCP page erases a due member',
           num('SELECT COUNT(*) FROM users WHERE id=%d' % page_due_id) == 0 and erased_count() == before + 1)
+    pending_row = next((block for block in listing.split('<div class="recent-row"') if early in block), '')
     check('it lists who is pending and since when',
-          early in listing and sql('SELECT erasure_requested_at FROM users WHERE id=%d' % early_id)[:10] in listing)
+          early in listing and 'asked 3 days ago' in pending_row and '<time' in pending_row)
     check('it does not list the member it just erased', page_due not in listing)
     check('a member of the board cannot open the page',
           get(member_session('sxm' + STAMP), '/admin/erasures')[0] == 403)

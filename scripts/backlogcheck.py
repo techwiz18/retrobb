@@ -260,8 +260,13 @@ try:
     alert_rows = sql("SELECT created_at FROM notifications WHERE user_id=%d"
                      " ORDER BY id DESC LIMIT 25 OFFSET %d"
                      % (ai, (alert_pages - 1) * 25)).splitlines()
-    rendered_times = re.findall(r'<br><small class="muted">([^<]+)</small>', last_alerts)
-    check('alerts last page shows its rows', bool(alert_rows) and rendered_times == alert_rows,
+    rendered_times = re.findall(r'<br><small class="muted">(.*?)</small>', last_alerts)
+    rows_ok = len(rendered_times) == len(alert_rows) and all(
+        raw not in cell for raw, cell in zip(alert_rows, rendered_times))
+    rows_ok = rows_ok and all(
+        'Jan 1, 2001' in cell
+        for raw, cell in zip(alert_rows, rendered_times) if raw.startswith('2001-01-01'))
+    check('alerts last page shows its rows', bool(alert_rows) and rows_ok,
           (rendered_times, alert_rows))
 
     # 13. Report queue: pager stays on the queue; out-of-range lands on its last page.
