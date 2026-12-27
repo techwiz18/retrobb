@@ -117,7 +117,7 @@ def prerelease_claims(readme: str) -> list[str]:
     phrase: a greedy version of this regex once reached into a later paragraph
     and reported whichever backticked token it found there.
     """
-    return re.findall(r"Current pre-release[^\n]*?`([^`]+)`", readme)
+    return re.findall(r"Current (?:pre-release|release)[^\n]*?`([^`]+)`", readme)
 
 
 def check_version_agreement(readme: str) -> None:
