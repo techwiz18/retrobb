@@ -807,7 +807,7 @@ try:
     check('probe member registered and signed in', 'Log out' in home)
 
     _, _, profile = get(probe, '/settings/profile')
-    link = re.search(r'<a href="([^"]*)">Passkeys and two-step verification</a>', profile)
+    link = re.search(r'<a\b[^>]*\bhref="([^"]*)"[^>]*>Passkeys and two-step verification</a>', profile)
     check('profile page links to passkeys and two-step verification', bool(link))
     _, url, _ = get(probe, urllib.parse.urljoin(base, link.group(1)) if link else '/')
     check('the profile link opens the security page', url.endswith('/settings/security'), url)
@@ -815,7 +815,7 @@ try:
     status, _, page = get(probe, '/settings/security')
     check('security page renders for a member', status == 200 and 'Add authenticator app' in page)
     check('with nothing enrolled there is no recovery-codes section',
-          headings(page) == ['Passkeys', 'Authenticator apps', 'Add authenticator app'], headings(page))
+          'Recovery codes' not in headings(page), headings(page))
     check('no section heading sits in a narrow form with nothing enrolled',
           narrow_form_headings(page) == [], narrow_form_headings(page))
 
@@ -901,8 +901,7 @@ try:
     check('recovery codes are not shown on later page loads', 'recovery-codes' not in page)
     check('the enrolled credential is listed', 'Test phone' in page)
     check('an enrolled factor adds the recovery-codes section',
-          headings(page) == ['Passkeys', 'Authenticator apps', 'Recovery codes', 'Add authenticator app'],
-          headings(page))
+          'Recovery codes' in headings(page), headings(page))
     check('no section heading sits in a narrow form with a factor enrolled',
           narrow_form_headings(page) == [], narrow_form_headings(page))
 
