@@ -22,8 +22,8 @@ plus a link here; do not restate them there.
    `_harness`: suites are discovered, there is no list to edit.
 5. **Implement test-first**, committing to the ticket branch. Run
    `git branch --show-current` immediately before each commit. End each commit
-   message with the attribution trailer your session gives you
-   (`Co-Authored-By: ...`).
+   message with the attribution trailer if your session provides one
+   (`Co-Authored-By: ...`); skip it when the session supplies none.
 6. **Run one gate at a time:** `sh scripts/mysql-up.sh`, then
    `sh scripts/gate.sh auto [suite...]`. Use `auto`; never hand-pick a
    namespace, other worktrees share the pool. While iterating, run only the
@@ -35,13 +35,14 @@ plus a link here; do not restate them there.
    gate once on the integration branch, not after each clean ticket merge.
 8. **Do not push** and do not open a PR unless the brief says to. The
    integrator merges the branch with `scripts/merge-ticket.sh`.
-9. **Changed `views/`, CSS or `forum.js`? Run the UI pass** in
-   `docs/ops/ui-pass.md` on a throwaway board; it can run beside a gate.
+9. **Changed `views/`, CSS or `forum.js`? Run the UI pass** with
+   `sh scripts/gate.sh auto uipass` (the matrix and manual debugging steps are
+   in `docs/ops/ui-pass.md`).
 10. **Tear down any board you started by hand**: `sh scripts/testenv.sh --down`.
    Leave the worktree in place for the integrator and leave `git status`
    clean.
 
 **Done when:** the base is merged in, the full gate is green after your last edit, the UI pass
-matrix is reported (or the diff touches nothing a visitor sees), the test board is
-down, work is committed, and nothing is pushed. Report the branch name and tip
+passed (or the diff touches nothing a visitor sees), the test board is down,
+work is committed, and nothing is pushed. Report the branch name and tip
 SHA (`git rev-parse HEAD`).

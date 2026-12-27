@@ -45,6 +45,11 @@ jobs:
       - name: Lint (PHP, JS, Python)
         run: sh scripts/lint.sh
 
+      - name: Install Playwright Chromium (UI pass)
+        run: |
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install --with-deps chromium
+
       - name: Build test PHP image (retrobb-php)
         run: docker build -t retrobb-php -f docker/Dockerfile.cli-mysql .
 

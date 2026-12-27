@@ -5,7 +5,22 @@ sees. Ticket briefs can just say "run the UI pass". It exists because manual
 browser criteria were left unverified on spec #125, and a later pass found
 post lines of about 89 characters against a limit of 80.
 
-## 1. Start a throwaway board
+## Automated pass
+
+The matrix is checked by `scripts/uipass.py` as part of the gate:
+
+```sh
+sh scripts/gate.sh auto uipass
+```
+
+It drives Chromium across 1280, 760 and 360px in light and dark for Classic and
+Midnight, checks the snippets below, and fails on any bad cell. CI installs
+Playwright and runs it with the full gate. The manual steps below remain the
+reference for diagnosing a failure or checking another board by hand.
+
+## Manual pass
+
+### 1. Start a throwaway board
 
 From the repo root, with a namespace no other worktree holds (see AGENTS.md):
 
@@ -16,7 +31,7 @@ RETROBB_TEST_NS=37 sh scripts/testenv.sh     # board on http://localhost:81<ns>
 Seeded: admin / admin123, topic `/topic/welcome-to-retrobb-read-this-first.t1`.
 It never touches `retrobb_live` or the dev board on :8080.
 
-## 2. The matrix
+### 2. The matrix
 
 Check every snippet at **1280, 760 and 360px** wide, in **light and dark**, for
 the **default skin and one other** (for example Classic and Midnight). Switch
@@ -29,7 +44,7 @@ document.body.className   // e.g. "skin-classic theme-light"
 Do not assume the starting state: a browser keeps its skin and theme between
 boards. Reload after resizing. Run the snippets on the topic page above.
 
-## 3. Snippets
+### 3. Snippets
 
 Paste into the page console; each returns a JSON string.
 
@@ -115,13 +130,13 @@ JSON.stringify([...document.querySelectorAll('.skinswitch .switchbtn')].map(b =>
 }))
 ```
 
-## 4. Report
+### 4. Report
 
 Quote each snippet's output in the PR, with the viewport and
 `document.body.className` it was run under. Say which cells of the matrix you
 did not run.
 
-## 5. Tear down
+### 5. Tear down
 
 ```sh
 sh scripts/testenv.sh --down
