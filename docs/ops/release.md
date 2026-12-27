@@ -93,6 +93,14 @@ PHP 8.1+ and MySQL 8+ (or MariaDB 10.6+), with InnoDB.
 Full details: [Admin changelog](https://github.com/techwiz18/retrobb/blob/v<version>/CHANGELOG.md) · [Developer changelog](https://github.com/techwiz18/retrobb/blob/v<version>/DEVELOPER_CHANGELOG.md)
 ```
 
+## Announcing the release
+
+The RetroBB session announces published releases through the site-only
+`release-hook` plugin; the copy rules, hook request and retry matrix, failure
+reporting, recovery and off-switch runbook are in
+[docs/ops/release-announcements.md](release-announcements.md). Publishing the
+GitHub release is the only step here; the announcement follows it.
+
 ## Packaging rules
 
 - ONLY build with `sh scripts/package-release.sh v<version>` (with the `v`: the
