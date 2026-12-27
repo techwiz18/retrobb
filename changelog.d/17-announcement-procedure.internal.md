@@ -1,0 +1,1 @@
+- New `docs/ops/release-announcements.md` is the procedure for announcing RetroBB and OpenCredits releases: house style and BBCode rules, caps and condensation, posting through the live-only `release-hook` plugin and its retry matrix, failure issues and manual recovery, and the rollout, probes, secret rotation and off-switch runbook, including the route's security posture.
