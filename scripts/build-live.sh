@@ -10,8 +10,10 @@
 # Output: local branch `live-build`; push it yourself:
 #         git push origin live-build:live
 #
-# Site-only files: DEPLOY.md and plugins/hub-shell/ are carried forward from the
-# current origin/live; .cpanel.yml comes from deploy/cpanel.yml on the ref.
+# Site-only files: DEPLOY.md, plugins/hub-shell/ and plugins/release-hook/ are
+# carried forward from the current origin/live; .cpanel.yml comes from
+# deploy/cpanel.yml on the ref. A site-only path not yet on live is skipped, so
+# a freshly added live-only plugin does not block builds before its commit.
 set -e
 REF="${1:-origin/main}"
 . "$(dirname "$0")/runtime-set.sh"
@@ -30,7 +32,16 @@ done
 git archive --format=tar "$SHA" $PRESENT $(runtime_pathspec_excludes) | tar -x -C "$TMP/tree"
 git archive --format=tar "$SHA" deploy/cpanel.yml | tar -x -C "$TMP"
 mv "$TMP/deploy/cpanel.yml" "$TMP/tree/.cpanel.yml"
-git archive --format=tar origin/live DEPLOY.md plugins/hub-shell | tar -x -C "$TMP/tree"
+SITE_ONLY=""
+for p in DEPLOY.md plugins/hub-shell plugins/release-hook; do
+  if [ -n "$(git ls-tree --name-only origin/live -- "$p")" ]; then
+    SITE_ONLY="$SITE_ONLY $p"
+  fi
+done
+if [ -n "$SITE_ONLY" ]; then
+  # shellcheck disable=SC2086
+  git archive --format=tar origin/live $SITE_ONLY | tar -x -C "$TMP/tree"
+fi
 # Build the commit with a throwaway index; the working tree is never touched.
 export GIT_INDEX_FILE="$TMP/index"
 git --work-tree="$TMP/tree" add -A
