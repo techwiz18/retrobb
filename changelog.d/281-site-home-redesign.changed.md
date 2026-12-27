@@ -1,0 +1,1 @@
+- Project website: the home page opens with a framed board screenshot and Download / See it live actions, followed by a three-column board-index link grid in a wider 1040px frame with a single-line nav; all three skins and light/dark/auto themes still work (#281).
