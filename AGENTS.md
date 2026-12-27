@@ -194,11 +194,11 @@ with `sh scripts/package-release.sh v<version>` from a clean tree.
 
 ### Skills
 
-The `mattpocock-skills` plugin is enabled in `.claude/settings.json`. Use its
-skills instead of improvising: `tdd`, `diagnosing-bugs`, `code-review` before
-integrating, `domain-modeling` for `GLOSSARY.md`/ADR edits,
-`resolving-merge-conflicts`. If one isn't listed, search for it via
-ToolSearch before assuming it is missing.
+Use the matching skill instead of improvising: `tdd` for features/fixes
+test-first, `diagnosing-bugs` for anything broken or slow, `code-review`
+before integrating, `domain-modeling` for `GLOSSARY.md`/ADR edits,
+`resolving-merge-conflicts` mid-merge. If a skill you expect isn't listed,
+search for it before assuming it is missing.
 
 ### Issue tracker
 
