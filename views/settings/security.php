@@ -48,17 +48,17 @@
 </div>
 <?php endif; ?>
 <?php if ($hasAny): ?>
+<h2 class="maintitle">Recovery codes</h2>
 <form method="post" action="<?= e(url('/settings/security/regenerate')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
-  <h2 class="maintitle">Recovery codes</h2><br>
   <small class="muted">Your current unused codes stop working the moment new ones are generated.</small><br><br>
   <button class="btn" type="submit">Generate new recovery codes</button>
 </form>
 <?php endif; ?>
 <?php if ($keyReady): ?>
+<h2 class="maintitle">Add authenticator app</h2>
 <form method="post" action="<?= e(url('/settings/security/enroll')) ?>" class="form narrow">
   <?= \RetroBB\Core\Csrf::field() ?>
-  <h2 class="maintitle">Add authenticator app</h2><br>
   <label>Label (so you can tell your devices apart)<br><input type="text" name="label" maxlength="64" placeholder="Authenticator app"></label><br><br>
   <button class="btn" type="submit">Add authenticator app</button>
 </form>

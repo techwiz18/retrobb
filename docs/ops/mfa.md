@@ -54,7 +54,7 @@ evict live sessions): AdminCP → Dashboard ("Database updates"), or
 ## Enrolling factors (members)
 
 The member entry point is **your name in the top bar → Edit profile →
-Authenticator apps and recovery codes**, or `/settings/security` directly.
+Passkeys and two-step verification**, or `/settings/security` directly.
 
 1. **Add authenticator app** (label is optional). The next page shows a QR
    code first: point the app's camera at it and the account is added. The

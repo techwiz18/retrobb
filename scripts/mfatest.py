@@ -110,6 +110,18 @@ def post(op, path, fields):
     return r.url, r.read().decode()
 
 
+def headings(html):
+    """Text of every section heading (h2) on the page, in order."""
+    return [re.sub(r'<[^>]+>', '', h).strip()
+            for h in re.findall(r'<h2\b[^>]*>(.*?)</h2>', html, re.S)]
+
+
+def narrow_form_headings(html):
+    """Headings inside a width-capped form, where the underline stops short."""
+    forms = re.findall(r'<form\b[^>]*class="[^"]*\bnarrow\b[^"]*"[^>]*>(.*?)</form>', html, re.S)
+    return [h for form in forms for h in headings(form)]
+
+
 def csrf(html):
     return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
 
@@ -795,10 +807,17 @@ try:
     check('probe member registered and signed in', 'Log out' in home)
 
     _, _, profile = get(probe, '/settings/profile')
-    check('profile page links to the security page', '/settings/security' in profile)
+    link = re.search(r'<a\b[^>]*\bhref="([^"]*)"[^>]*>Passkeys and two-step verification</a>', profile)
+    check('profile page links to passkeys and two-step verification', bool(link))
+    _, url, _ = get(probe, urllib.parse.urljoin(base, link.group(1)) if link else '/')
+    check('the profile link opens the security page', url.endswith('/settings/security'), url)
 
     status, _, page = get(probe, '/settings/security')
     check('security page renders for a member', status == 200 and 'Add authenticator app' in page)
+    check('with nothing enrolled there is no recovery-codes section',
+          'Recovery codes' not in headings(page), headings(page))
+    check('no section heading sits in a narrow form with nothing enrolled',
+          narrow_form_headings(page) == [], narrow_form_headings(page))
 
     secret, page = enroll(probe)
     check('enrollment shows a base32 secret', bool(re.fullmatch(r'[A-Z2-7]{16,64}', secret)), secret[:8])
@@ -881,6 +900,10 @@ try:
     check('otpauth URI is not shown on later page loads', 'otpauth://' not in page)
     check('recovery codes are not shown on later page loads', 'recovery-codes' not in page)
     check('the enrolled credential is listed', 'Test phone' in page)
+    check('an enrolled factor adds the recovery-codes section',
+          'Recovery codes' in headings(page), headings(page))
+    check('no section heading sits in a narrow form with a factor enrolled',
+          narrow_form_headings(page) == [], narrow_form_headings(page))
 
     # --- adding another credential reuses enrollment ------------------------
     reset_step('Test phone')
