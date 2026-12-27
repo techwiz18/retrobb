@@ -38,6 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
+DEVELOPER_CHANGELOG = ROOT / "DEVELOPER_CHANGELOG.md"
 HELPERS = ROOT / "core" / "helpers.php"
 
 # Backticked tokens that legitimately name something with no repo path:
@@ -344,6 +345,21 @@ def check_release_ready() -> None:
         fail(f"newest CHANGELOG section is [{newest}], RETROBB_VERSION is {version}")
     else:
         ok(f"newest CHANGELOG section is [{version}]")
+
+    dev_text = read(DEVELOPER_CHANGELOG) if DEVELOPER_CHANGELOG.exists() else ""
+    if not dev_text:
+        fail("DEVELOPER_CHANGELOG.md is missing")
+    else:
+        dev_sections = list(re.finditer(r"^## \[([^\]]+)\][^\n]*\n", dev_text, re.M))
+        if not dev_sections or dev_sections[0].group(1).lower() != "unreleased":
+            fail("DEVELOPER_CHANGELOG has no [Unreleased] section at the top")
+        else:
+            dev_unreleased = dev_text[dev_sections[0].end():
+                                     dev_sections[1].start() if len(dev_sections) > 1 else len(dev_text)]
+            if dev_unreleased.strip():
+                fail("DEVELOPER_CHANGELOG [Unreleased] is not empty: move it under the release being cut")
+            else:
+                ok("DEVELOPER_CHANGELOG [Unreleased] is empty")
 
 
 def php_int(src: str, const: str) -> int | None:

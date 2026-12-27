@@ -33,7 +33,8 @@ DOCS = [
     ('docs/mfa.html', 'docs/ops/mfa.md', 'Multi-factor authentication'),
     ('docs/privacy.html', 'docs/privacy.md', 'Privacy: what the board keeps'),
     ('docs/security.html', 'docs/security/audit-1.0.md', 'Security audit summary'),
-    ('docs/changelog.html', 'CHANGELOG.md', 'Changelog'),
+    ('docs/changelog.html', 'CHANGELOG.md', 'Admin changelog'),
+    ('docs/developer-changelog.html', 'DEVELOPER_CHANGELOG.md', 'Developer changelog'),
 ]
 DESCRIPTIONS = {
     'docs/install.html': 'Shared hosting, a local test drive, or the command line.',
@@ -44,7 +45,8 @@ DESCRIPTIONS = {
     'docs/privacy.html': 'What is kept about members, and what erasure and export do.',
     'docs/security.html': 'The 1.0 audit in brief: method, outcome and residual risk.',
     'docs/design-decisions.html': 'Why the board behaves the way it does (the ADRs).',
-    'docs/changelog.html': 'Every release, newest first.',
+    'docs/changelog.html': 'What changed for board administrators, release by release.',
+    'docs/developer-changelog.html': 'Internal changes for developers and contributors, release by release.',
     'docs/plugin-hooks.html': 'Where the plugin API and hooks are documented.',
 }
 SECURITY_URL = 'docs/security.html'
@@ -406,7 +408,7 @@ def _index_page(urls):
         ('Run a board', ['docs/install.html', 'docs/upgrade.html', 'docs/migrations.html',
                          'docs/reverse-proxy.html']),
         ('Members and security', ['docs/mfa.html', 'docs/privacy.html', 'docs/security.html']),
-        ('About the project', [ADR_URL, 'docs/changelog.html', PLUGIN_URL]),
+        ('About the project', [ADR_URL, 'docs/changelog.html', 'docs/developer-changelog.html', PLUGIN_URL]),
     ]
     grouped = {url for _, members in groups for url in members}
     # A DOCS row nobody grouped must still be listed, never silently dropped.

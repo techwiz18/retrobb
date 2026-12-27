@@ -38,25 +38,28 @@ security-audited. Known gaps:
 
 **The modern comforts**
 - SEO-friendly URLs (`/topic/welcome-to-retrobb.t1`) that survive renames
-- Quiet by default: fast pages, no tracking, no ads, mobile-friendly basics
-  (a 760px layout — still improving, see [#1](https://github.com/techwiz18/retrobb/issues/1))
+- Quiet by default: fast pages, no tracking, no ads, and a 760px mobile layout
 - Alerts, mentions, reactions, and private messages (with drafts, trash,
   and reply threading) — every one toggleable board-wide in AdminCP → Features
 - Opt-in **Remember me** (30 days, sliding) for your own device; ordinary
   sessions keep their configured idle and absolute limits
 - Real "new post" markers: per-user read tracking, not just recent activity
-- Search across titles and bodies; importers from phpBB and SMF
+- Search across titles and bodies; importers from phpBB 3.x, SMF 2.x and
+  MyBB 1.8, safe to re-run
 - Forgot-password flow, user post deletes (configurable window), bare URLs link themselves
 - Two-step verification (MFA): authenticator apps (enrollment shows a QR
-  code) with recovery codes, optional passkeys, and an opt-in enforcement
-  policy for staff or the whole board — see
+  code) with recovery codes, passkeys (which can also sign you in on their
+  own), and an opt-in enforcement policy for staff or the whole board — see
   [docs/ops/mfa.md](docs/ops/mfa.md)
+- Account erasure with a 14-day cancel window, and a JSON download of your
+  own data (members can also be erased from AdminCP)
 - Registration spam protection: invisible honeypot, built-in human check,
   or plug in Cloudflare Turnstile / hCaptcha / reCAPTCHA
 - Moderation done right: reports + mod queue, warnings, temp/perm bans,
   move/split/merge topics, full mod log
-- Community plugins via a simple hooks system (see `plugins/hello-world/` in
-  the repo — the example is not included in release zips)
+- Plugins: community hooks (see `plugins/hello-world/` in the repo — the
+  example is not included in release zips), or upload a zip and install and
+  update from HTTPS catalogs in AdminCP
 
 ---
 
@@ -199,10 +202,8 @@ AdminCP → Import handles phpBB 3.x, SMF 2.x and MyBB 1.8, and walks you
 through a test run before anything is written. Polls, attachments, PMs, bans,
 avatars and permissions are not carried over.
 
-**Does it work on phones?** Partly. A mobile layout kicks in at 760px and
-covers the basics, but responsiveness is still being worked on — topic titles
-can run too wide on narrow screens
-([#1](https://github.com/techwiz18/retrobb/issues/1)).
+**Does it work on phones?** Yes. A 760px mobile layout covers the board and
+AdminCP.
 
 **Will members stay signed in?** Ordinary sessions last the configured idle
 window (30 minutes by default) and never longer than the absolute limit
@@ -278,17 +279,19 @@ Hooks::add_filter('member_export', function (array $sections, int $userId): arra
 ```
 
 `id` must match the folder name exactly; a renamed copy fails validation
-instead of loading twice. A manifest without `id` is accepted for one release
-only, uses the folder name and is flagged as legacy in AdminCP — add the field
-before the next release. New folders stay disabled until a super administrator
-enables them in AdminCP, and a valid plugin's migrations still run while it is
-disabled, so enabling takes effect immediately. Existing plugins stay enabled
-after the one-time database backfill.
+instead of loading twice. A manifest without `id` still loads, uses the folder
+name and is flagged as legacy in AdminCP — add the field. New folders stay
+disabled until a super administrator enables them in AdminCP, and a valid
+plugin's migrations still run while it is disabled, so enabling takes effect
+immediately.
 
 A super administrator can also upload a plugin zip, or install and update from
 a catalog they add under AdminCP, Plugins; either way the plugin arrives
 disabled. Authors: see [docs/plugin-catalogs.md](docs/plugin-catalogs.md) for
 the zip layout, catalog format and how to compute the digest.
+
+Administrator-facing changes are listed in [CHANGELOG.md](CHANGELOG.md);
+internal developer changes in [DEVELOPER_CHANGELOG.md](DEVELOPER_CHANGELOG.md).
 
 **Contributing:** bug reports and pull requests welcome. PHP 8.1+ (tested on
 8.1 and 8.3). The `scripts/` folder has the regression suites; `vulntest.py` covers 48 security checks.
@@ -303,8 +306,9 @@ python3 scripts/runtests.py  # every suite, in any order; exit 1 on failure
 `testenv.sh` rebuilds a throwaway `retrobb_test` database (migrate + seed) and
 leaves your real boards alone; point the suites elsewhere with
 `RETROBB_TEST_BASE` (and `RETROBB_TEST_DB` for the DB-truth checks). CI
-(`.github/workflows/ci.yml`) runs the same suite plus PHP lint, the docs check,
-and the main/live branch invariant on every push and pull request.
+(`.github/workflows/ci.yml`) runs the same suite plus PHP/Python lint and
+static checks, the docs check, the website check, and the upgrade suite on
+every push and pull request.
 
 Every route is classified by who may reach it in the
 [route and authorization matrix](docs/security/route-matrix.md). A new route
@@ -317,42 +321,24 @@ scope, findings with status, residual risk and the go/no-go decision.
 
 ## 🗺 What's next
 
-**Shipped**
-
-- **v0.4** — search across titles and bodies, phpBB 3.x / SMF 2.x importers,
-  forgot-password account recovery
-- **v0.5** — moderation & admin: ModCP bans page, staff shields, super-admin
-  tier, unban notes, ban expiry states; avatars (upload or link, admin caps,
-  auto-resize); subpath deployment behind a reverse proxy; security pass
-  (installer hardening, login throttle, secure session cookies, single redirect
-  choke point); version stamp + update check; mobile wrapping fixes
-- **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
-  queue, mobile finish (360px, last-post cells), and the audit hardening
-
 **Current release — `1.0.0`**
 
-The first stable release. It adds account erasure and personal-data export,
-the MyBB 1.8 importer, plugin installation and updates from catalogs, sign-in
-with a discoverable passkey, the project website, and date/time formatting
-across the board. It carries everything from the 0.7 betas, including the 1.0
-release candidates' security re-audit and MyISAM upgrade fix. Two-step
-verification, complete:
-authenticator apps, recovery codes, optional passkeys, step-up on sensitive
-changes, scan-to-enrol QR codes, an AdminCP enrolment overview, `app_key`
-provisioning for existing boards, and the `off` / `admins` / `staff` /
-`everyone` policy.
+The first stable release. Two-step verification is complete: authenticator
+apps, recovery codes, passkeys (including signing in with a passkey on its
+own), step-up on sensitive changes, scan-to-enrol QR codes, an AdminCP
+enrolment overview, `app_key` provisioning, and the `off` / `admins` / `staff`
+/ `everyone` policy. Also included: account erasure and personal-data export;
+phpBB 3.x, SMF 2.x and MyBB 1.8 importers that are safe to re-run; plugin
+upload and catalog install/update; email verification; per-forum permissions
+by group; recoverable soft deletions; bulk moderation; maintenance mode;
+sub-forums with inherited permissions; and the project website.
 
-The v1.0 feature floor: email verification that gates posting, per-forum
-permissions by group, recoverable soft deletions, bulk moderation, maintenance
-mode, sub-forums with inherited permissions, an optional homepage nav link, and
-imports that are safe to re-run. Drop-in upgrade — run the database updates
-from AdminCP after uploading.
+Drop-in upgrade — run the database updates from AdminCP after uploading.
 
 **Next**
 
-- **After 1.0** — platform: plugin directory (zip upload and catalog install,
-  update and removal from AdminCP are built; an official hosted catalog is
-  not), API, translations, post signatures; appearance customization beyond the shipped skins
+- **After 1.0** — API, translations, post signatures, an official hosted plugin
+  catalog, and appearance customization beyond the shipped skins
 
 Vote on features in [issues](https://github.com/techwiz18/retrobb/issues).
 
@@ -364,8 +350,8 @@ MIT — see [LICENSE](LICENSE).
 
 RetroBB is human-directed and human-reviewed: the design calls, the scope, and
 every merge decision are mine. Most of the code, docs, and test coverage were
-pair-programmed with AI assistants through [OpenCode](https://opencode.ai) —
-primarily **Muse Spark**, with other models used for audit and review passes.
+pair-programmed with AI assistants through [OpenCode](https://opencode.ai),
+with other models used for audit and review passes.
 
 That makes it a young project, so treat it like one: review what changes before
 you trust it, keep backups, and report what breaks.

@@ -242,7 +242,8 @@ class SiteTest(unittest.TestCase):
 
     HOME_SECTIONS = ('features.html', 'gallery.html', 'download.html', 'install.html',
                      'docs/index.html', 'help.html', 'status.html', 'roadmap.html',
-                     'docs/changelog.html', 'docs/design-decisions.html')
+                     'docs/changelog.html', 'docs/developer-changelog.html',
+                     'docs/design-decisions.html')
 
     def test_home_links_every_section_and_the_live_board(self):
         home = self.html('index.html')

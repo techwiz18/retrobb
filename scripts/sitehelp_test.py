@@ -55,7 +55,7 @@ class HelpPagesTest(unittest.TestCase):
 
     def test_roadmap_lists_the_readme_milestones(self):
         text = self.text('roadmap.html')
-        for item in ('v0.4', 'v0.5', 'v0.6', board_version(), '1.0.0', 'After 1.0'):
+        for item in (board_version(), '1.0.0', 'After 1.0'):
             self.assertIn(item, text)
 
     def test_nav_links_to_the_three_pages(self):

@@ -15,7 +15,9 @@ indented continuation lines). Cutting a release assembles them:
     python3 scripts/changelog.py check       # validate the fragments (hygienecheck runs it)
     python3 scripts/changelog.py assemble    # fold them into [Unreleased], delete the files
 
-Fragments sit above the bullets already under each heading, newest issue first.
+`internal` fragments are assembled into DEVELOPER_CHANGELOG.md; every other
+category goes into CHANGELOG.md (the admin changelog). Fragments sit above the
+bullets already under each heading, newest issue first.
 """
 import os
 import re
@@ -24,13 +26,29 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAGMENT_DIR = os.path.join(ROOT, 'changelog.d')
 CHANGELOG = os.path.join(ROOT, 'CHANGELOG.md')
+DEVELOPER_CHANGELOG = os.path.join(ROOT, 'DEVELOPER_CHANGELOG.md')
 # Canonical order of the `### ` headings inside a section.
 CATEGORIES = ['added', 'changed', 'fixed', 'security', 'removed', 'internal', 'upgrading']
 NAME_RE = re.compile(r'^(\d+)-([a-z0-9-]+)\.(%s)\.md$' % '|'.join(CATEGORIES))
 
 
-def list_fragments(directory=FRAGMENT_DIR):
+def target_file(name):
+    """internal fragments go to the developer changelog; everything else to the admin one."""
+    m = NAME_RE.match(name)
+    return DEVELOPER_CHANGELOG if m and m.group(3) == 'internal' else CHANGELOG
+
+
+def split_fragments(fragments):
+    """{changelog path: [(name, text)]} for assemble."""
+    out = {CHANGELOG: [], DEVELOPER_CHANGELOG: []}
+    for name, text in fragments:
+        out[target_file(name)].append((name, text))
+    return out
+
+
+def list_fragments(directory=None):
     """[(filename, text)] for every file under changelog.d except README.md."""
+    directory = FRAGMENT_DIR if directory is None else directory
     if not os.path.isdir(directory):
         return []
     out = []
@@ -119,10 +137,13 @@ def main(argv):
         if not frags:
             print('no fragments to assemble')
             return 0
-        with open(CHANGELOG, encoding='utf-8') as fh:
-            text = fh.read()
-        with open(CHANGELOG, 'w', encoding='utf-8') as fh:
-            fh.write(assemble_text(text, frags))
+        for path, group in split_fragments(frags).items():
+            if not group:
+                continue
+            with open(path, encoding='utf-8') as fh:
+                text = fh.read()
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(assemble_text(text, group))
         for name, _ in frags:
             os.remove(os.path.join(FRAGMENT_DIR, name))
         print('assembled %d fragment(s) into [Unreleased]' % len(frags))
