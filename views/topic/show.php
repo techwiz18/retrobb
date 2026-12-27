@@ -36,7 +36,7 @@
   <?php $me = \RetroBB\Core\Auth::user(); ?>
   <div class="posthead">
     <a class="postnum" href="#p<?= (int) $p['id'] ?>">#<?= (($page->page() - 1) * $perPage) + $i + 1 ?></a>
-    <span class="postdate"><?= e($p['created_at']) ?> (<?= e(time_ago($p['created_at'])) ?>)</span>
+    <span class="postdate"><?= time_html((string) $p['created_at']) ?></span>
     <?php if ($me): ?>
     <span class="postactions">
       <button type="button" class="smallbtn quotebtn" data-post="<?= (int) $p['id'] ?>">Quote</button>
@@ -58,9 +58,9 @@
       <b class="postuser"><?= username_html($p) ?></b>
       <span class="group group-<?= e($p['user_group']) ?>"><?= e($p['user_group']) ?></span>
       <?php \RetroBB\Core\Hooks::render_template_hook('postbit_user', ['post' => $p]); ?>
-      <small class="postmeta"><?= (int) $p['user_posts'] ?> posts<br>Joined <?= e(substr($p['user_since'], 0, 10)) ?></small>
+      <small class="postmeta"><?= (int) $p['user_posts'] ?> posts<br>Joined <?= date_only_html((string) $p['user_since']) ?></small>
     </div>
-    <div class="postright"><?= \RetroBB\Core\PostBody::display($p['body_bbcode'], $p['body_html']) ?><?php $editedTs = strtotime((string) ($p['edited_at'] ?? '')); ?><?php if ($editedTs > 0): ?><div class="editedmark">Edited <?= e(time_ago($p['edited_at'])) ?></div><?php endif; ?></div>
+    <div class="postright"><?= \RetroBB\Core\PostBody::display($p['body_bbcode'], $p['body_html']) ?><?php $editedTs = strtotime((string) ($p['edited_at'] ?? '')); ?><?php if ($editedTs > 0): ?><div class="editedmark">Edited <?= time_html((string) $p['edited_at']) ?></div><?php endif; ?></div>
   </div>
   <?php if ($me && feature('reactions')): ?>
   <?php $rc = $reactions[(int) $p['id']] ?? []; ?>

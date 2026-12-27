@@ -7,7 +7,7 @@ require_once __DIR__ . '/ProxyTrust.php';
 // Global helpers (no namespace for brevity in views).
 
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
-const RETROBB_VERSION = '1.0.0-rc.2';
+const RETROBB_VERSION = '1.0.0';
 
 /**
  * Inline SVG icon from the layout sprite. Decorative by default; pass $label
@@ -458,8 +458,16 @@ function canonical_absolute_url(string $path): string
     return canonical_url($path);
 }
 
-function time_ago(string $datetime): string
+/**
+ * One display rule for stored timestamps: past stamps under 30 days read
+ * relative, while older and future/deadline stamps render as exact local time.
+ */
+function time_html(string $datetime): string
 {
+    $datetime = trim($datetime);
+    if ($datetime === '') {
+        return '';
+    }
     try {
         $t = new DateTime($datetime);
     } catch (Throwable) {
@@ -468,33 +476,35 @@ function time_ago(string $datetime): string
         return '';
     }
     $diff = time() - $t->getTimestamp();
-    if ($diff < 60) {
-        return 'just now';
-    }
-    if ($diff < 3600) {
-        $m = (int) floor($diff / 60);
-        return $m . ' min ago';
-    }
-    if ($diff < 86400) {
-        $h = (int) floor($diff / 3600);
-        return $h . ' hr ago';
-    }
-    if ($diff < 86400 * 30) {
+    if ($diff >= 0 && $diff < 86400 * 30) {
+        if ($diff < 60) {
+            return 'just now';
+        }
+        if ($diff < 3600) {
+            return (int) floor($diff / 60) . ' min ago';
+        }
+        if ($diff < 86400) {
+            return (int) floor($diff / 3600) . ' hr ago';
+        }
         $d = (int) floor($diff / 86400);
         return $d . ' day' . ($d > 1 ? 's' : '') . ' ago';
     }
-    return $t->format('M j, Y g:ia');
+    return local_time_html($datetime);
 }
 
-/** Absolute post date for last-post cells ("Sat Nov 07, 2026 6:00 pm"). */
-function post_date(string $datetime): string
+/** A calendar date without a time, for facts such as Joined ("Oct 11, 2026"). */
+function date_only_html(string $datetime): string
 {
+    $datetime = trim($datetime);
+    if ($datetime === '') {
+        return '';
+    }
     try {
         $t = new DateTime($datetime);
     } catch (Throwable) {
         return '';
     }
-    return $t->format('D M d, Y g:i a');
+    return e($t->format('M j, Y'));
 }
 
 /**
