@@ -53,8 +53,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 'core/A.php', 'bin/migrate.php', 'bin/seed.php',
                 'bin/import-sqlite.php', 'public/index.php', 'public/router.php',
                 'plugins/hello-world/plugin.json',
-                'AGENTS.md', 'CLAUDE.md', 'docs/x.md', 'scripts/s.sh',
-                '.claude/settings.json', '.github/workflows/ci.yml'):
+                'AGENTS.md', 'docs/x.md', 'scripts/s.sh',
+                '.opencode/settings.json', '.github/workflows/ci.yml'):
         write(work, rel)
     write(work, 'deploy/cpanel.yml', 'deployment: {}\n')
     git(work, 'add', '-A')
@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check('runtime files present', all(f in files for f in (
         'index.php', 'core/A.php', 'bin/migrate.php', 'public/index.php')), str(files))
     check('agent files and dev tooling absent', not any(
-        f.split('/')[0] in ('AGENTS.md', 'CLAUDE.md', 'docs', 'scripts', '.claude',
+        f.split('/')[0] in ('AGENTS.md', 'docs', 'scripts', '.opencode',
                             '.github', 'deploy') for f in files), str(files))
     check('dev-only files absent', not any(f in files for f in (
         'bin/seed.php', 'bin/import-sqlite.php', 'public/router.php',
