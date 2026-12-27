@@ -37,8 +37,8 @@ class DocsSectionTest(unittest.TestCase):
     def tree_copy(self):
         """A copy of everything the build reads, so a test can add files without touching the repo."""
         root = os.path.join(self.tmp, 'tree')
-        for rel in ('README.md', 'CHANGELOG.md', 'core/helpers.php', 'public/assets/style-retro.css',
-                    'docs', 'site'):
+        for rel in ('README.md', 'CHANGELOG.md', 'DEVELOPER_CHANGELOG.md', 'core/helpers.php',
+                    'public/assets/style-retro.css', 'docs', 'site'):
             src, dst = os.path.join(ROOT, rel), os.path.join(root, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.isdir(src):
@@ -66,7 +66,8 @@ class DocsSectionTest(unittest.TestCase):
         home = read_text(self.page())
         self.assertIn('docs/index.html', home)
         for name in ('index', 'upgrade', 'mfa', 'migrations', 'reverse-proxy', 'privacy',
-                     'install', 'security', 'design-decisions', 'changelog', 'plugin-hooks'):
+                     'install', 'security', 'design-decisions', 'changelog',
+                     'developer-changelog', 'plugin-hooks'):
             self.assertTrue(os.path.isfile(self.page('docs/%s.html' % name)), name)
         self.assertEqual(self.check().returncode, 0)
 

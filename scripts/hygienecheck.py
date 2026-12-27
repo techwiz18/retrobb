@@ -767,6 +767,7 @@ def design_chrome_files():
 
 
 CHANGELOG_PATH = 'CHANGELOG.md'
+DEVELOPER_CHANGELOG_PATH = 'DEVELOPER_CHANGELOG.md'
 
 
 def changelog_sections(text):
@@ -1189,9 +1190,10 @@ def main():
     cl_wrong = [label for label, ok in cl_fix if not ok]
     check('the changelog rule bites (clean and deliberately bad fixtures)',
           not cl_wrong, 'mismatched: ' + ', '.join(cl_wrong) if cl_wrong else '%d fixtures' % len(cl_fix))
-    cl_problems = changelog_problems(read_rel(CHANGELOG_PATH))
-    check('CHANGELOG release sections hold no duplicated bullet or repeated ### heading',
-          not cl_problems, '; '.join(cl_problems[:4]) if cl_problems else 'Unreleased and newest release')
+    for rel in (CHANGELOG_PATH, DEVELOPER_CHANGELOG_PATH):
+        cl_problems = changelog_problems(read_rel(rel))
+        check('%s release sections hold no duplicated bullet or repeated ### heading' % rel,
+              not cl_problems, '; '.join(cl_problems[:4]) if cl_problems else 'Unreleased and newest release')
 
     import changelog as _cl
     frag_problems = _cl.problems(_cl.list_fragments())

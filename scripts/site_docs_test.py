@@ -100,7 +100,7 @@ class GenerateTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix='sitedocs-')
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         # A copy of the real docs inputs, so tests can add files without touching the repo.
-        for rel in ['README.md', 'CHANGELOG.md', 'docs']:
+        for rel in ['README.md', 'CHANGELOG.md', 'DEVELOPER_CHANGELOG.md', 'docs']:
             src = os.path.join(ROOT, rel)
             dst = os.path.join(self.tmp, rel)
             if os.path.isdir(src):
@@ -116,7 +116,7 @@ class GenerateTest(unittest.TestCase):
         for url in ['docs/index.html', 'docs/upgrade.html', 'docs/mfa.html', 'docs/migrations.html',
                     'docs/reverse-proxy.html', 'docs/privacy.html', 'docs/install.html',
                     'docs/security.html', 'docs/design-decisions.html', 'docs/changelog.html',
-                    'docs/plugin-hooks.html']:
+                    'docs/developer-changelog.html', 'docs/plugin-hooks.html']:
             self.assertIn(url, pages)
         self.assertIn('data-source="docs/ops/upgrade.md"', pages['docs/upgrade.html'].body)
         self.assertEqual([p.nav for p in pages.values() if p.nav], ['Docs'])
@@ -167,6 +167,9 @@ class GenerateTest(unittest.TestCase):
     def test_changelog_and_adrs_render(self):
         pages = self.pages()
         self.assertIn('Unreleased', pages['docs/changelog.html'].body)
+        self.assertIn('Unreleased', pages['docs/developer-changelog.html'].body)
+        self.assertIn('href="developer-changelog.html"', pages['docs/changelog.html'].body)
+        self.assertIn('href="changelog.html"', pages['docs/developer-changelog.html'].body)
         numbers = [site_docs.ADR_PATTERN.match(p).group(1) for p in site_docs._adr_files(self.tmp)]
         self.assertTrue(numbers)
         for n in numbers:
