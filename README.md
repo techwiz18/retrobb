@@ -151,8 +151,8 @@ recovery codes, and optionally add passkeys. Password sign-in is password plus
 a factor; a passkey can also sign you in on its own (see *Sign in with a
 passkey* below), and every account keeps its password.
 
-- **Enroll:** click your name → *Edit profile* → *Authenticator apps and
-  recovery codes* → **Add authenticator app**. Scan the shown QR code with
+- **Enroll:** click your name → *Edit profile* → *Passkeys and
+  two-step verification* → **Add authenticator app**. Scan the shown QR code with
   your app — or open *Can't scan? Enter this key* for the text key and
   `otpauth://` link — and confirm a live code. Ten recovery codes appear
   once — store them.

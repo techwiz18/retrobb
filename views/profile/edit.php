@@ -48,7 +48,7 @@
 </form>
 <div class="form narrow">
   <h2 class="maintitle">Security</h2>
-  <p><a href="<?= e(url('/settings/security')) ?>">Authenticator apps and recovery codes</a></p>
+  <p><a href="<?= e(url('/settings/security')) ?>">Passkeys and two-step verification</a></p>
   <p><a href="<?= e(url('/settings/erase')) ?>">Erase my account</a></p>
 </div>
 </div>
