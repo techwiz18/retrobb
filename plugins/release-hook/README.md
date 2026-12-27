@@ -47,7 +47,9 @@ with the shared secret in `X-Release-Hook-Secret`.
 - **Durable record.** Migration `001_announcements.sql` creates
   `release_hook_announcements` with a unique key on `(repo, tag)`, written in
   the same transaction as the topic; it has no cascading FK to topics and
-  stores `topic_url` so a purged topic still answers 409 with a link.
+  stores `topic_url` so a purged topic still answers 409 with a link. The
+  duplicate check precedes the flood window and is re-checked before a `429`,
+  so racing calls resolve as one `201` and one `409`.
 - **Escaping.** BBCode goes through RetroBB's normal `Topic::create()` path;
   returned titles/URLs are stored and returned as JSON, never interpolated raw
   into HTML by the plugin.

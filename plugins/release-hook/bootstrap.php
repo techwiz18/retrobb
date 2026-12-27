@@ -155,6 +155,16 @@ Hooks::add_action('routes', static function ($r): void {
                 'url' => (string) $row['topic_url'],
             ]);
         };
+        $sendIfDuplicate = static function () use ($find, $repo, $tag, $already): bool {
+            $find->execute([$repo, $tag]);
+            $row = $find->fetch();
+            if ($row === false) {
+                return false;
+            }
+            $already($row);
+            return true;
+        };
+
         // Duplicate check comes before the flood window: a quick retry is 409.
         if ($existing !== false) {
             $already($existing);
@@ -163,6 +173,11 @@ Hooks::add_action('routes', static function ($r): void {
 
         $wait = Topic::floodWait($userId, false);
         if ($wait > 0) {
+            // A concurrent winner can commit between the duplicate check and
+            // the flood query; report that as 409, not 429.
+            if ($sendIfDuplicate()) {
+                return;
+            }
             $send(429, ['ok' => false, 'error' => 'rate_limited', 'retry_after' => $wait],
                 ['Retry-After' => (string) $wait]);
             return;
@@ -200,6 +215,9 @@ Hooks::add_action('routes', static function ($r): void {
         } catch (\Throwable $e) {
             $wait = Topic::floodWait($userId, false);
             if ($wait > 0) {
+                if ($sendIfDuplicate()) {
+                    return;
+                }
                 $send(429, ['ok' => false, 'error' => 'rate_limited', 'retry_after' => $wait],
                     ['Retry-After' => (string) $wait]);
                 return;
@@ -210,10 +228,7 @@ Hooks::add_action('routes', static function ($r): void {
         }
 
         if ($duplicate || $result === null) {
-            $find->execute([$repo, $tag]);
-            $existing = $find->fetch();
-            if ($existing !== false) {
-                $already($existing);
+            if ($sendIfDuplicate()) {
                 return;
             }
             error_log('release-hook: duplicate record disappeared after insert conflict');
