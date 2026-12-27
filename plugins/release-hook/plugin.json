@@ -1,0 +1,7 @@
+{
+  "id": "release-hook",
+  "name": "release-hook",
+  "version": "1.0.0",
+  "description": "Site-specific release announcement hook (POST /release-hook). Deployed to the live board only; excluded from release zips.",
+  "author": "techwiz.dad"
+}
