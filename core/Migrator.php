@@ -214,7 +214,7 @@ final class Migrator
         //   through a BLOB so UTF-8 content is reinterpreted, never re-encoded).
         //   The app has always spoken utf8mb4 on the wire, so stored bytes
         //   already are UTF-8 and survive the trip byte-identical.
-        $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens', 'erasure_cancels'];
+        $ours = ['users', 'categories', 'forums', 'topics', 'posts', 'settings', 'plugins', 'reports', 'warnings', 'bans', 'modlog', 'notifications', 'post_reactions', 'pms', 'pm_drafts', 'topic_reads', 'password_resets', 'mfa_credentials', 'mfa_recovery_codes', 'import_links', 'forum_permissions', 'email_verifications', 'login_attempts', 'plugin_migrations', 'remember_tokens', 'erasure_cancels', 'release_hook_announcements'];
         try {
             $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
             $nonMb4 = $pdo->query(
