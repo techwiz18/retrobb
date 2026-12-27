@@ -23,6 +23,13 @@ Hooks::add_action('routes', static function ($r): void {
             }
             echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         };
+        $invalid = static function (string $field) use ($send): void {
+            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => $field]);
+        };
+        $rateLimited = static function (int $wait) use ($send): void {
+            $send(429, ['ok' => false, 'error' => 'rate_limited', 'retry_after' => $wait],
+                ['Retry-After' => (string) $wait]);
+        };
 
         // Kill switch: no settings block or no secret means the route does not
         // exist (the same 404 HTML a disabled plugin produces).
@@ -34,56 +41,62 @@ Hooks::add_action('routes', static function ($r): void {
 
         // Setup-first: fail closed before reading the request or checking the
         // secret, so the rollout probes prove the hook is fully installed.
-        $authorName = is_string($settings['author'] ?? null) ? trim($settings['author']) : '';
-        $author = $authorName !== '' ? User::findByUsername($authorName) : null;
-        if ($author === null || (string) ($author['user_group'] ?? '') === 'deleted') {
-            error_log('release-hook: configured author is missing or invalid');
-            $send(500, ['ok' => false, 'error' => 'server_error']);
-            return;
-        }
-        $userId = (int) $author['id'];
-
         try {
-            Db::pdo()->query('SELECT 1 FROM release_hook_announcements LIMIT 1');
-        } catch (\Throwable) {
-            error_log('release-hook: record table is missing; run database updates');
-            $send(500, ['ok' => false, 'error' => 'server_error']);
-            return;
-        }
-
-        if (canonical_absolute_url('/') === '') {
-            error_log('release-hook: board_url is missing or not absolute');
-            $send(500, ['ok' => false, 'error' => 'server_error']);
-            return;
-        }
-
-        $forums = $settings['forums'] ?? null;
-        $forumIds = [];
-        $forumsOk = is_array($forums) && $forums !== [];
-        if ($forumsOk) {
-            $forumCheck = Db::pdo()->prepare('SELECT id FROM forums WHERE id=?');
-            foreach ($forums as $repoKey => $forumId) {
-                if (!is_string($repoKey) || trim($repoKey) === '') {
-                    $forumsOk = false;
-                    break;
-                }
-                $fid = is_int($forumId)
-                    ? $forumId
-                    : (is_string($forumId) && ctype_digit($forumId) ? (int) $forumId : 0);
-                if ($fid <= 0) {
-                    $forumsOk = false;
-                    break;
-                }
-                $forumCheck->execute([$fid]);
-                if ($forumCheck->fetchColumn() === false) {
-                    $forumsOk = false;
-                    break;
-                }
-                $forumIds[$repoKey] = $fid;
+            $authorName = is_string($settings['author'] ?? null) ? trim($settings['author']) : '';
+            $author = $authorName !== '' ? User::findByUsername($authorName) : null;
+            if ($author === null || (string) ($author['user_group'] ?? '') === 'deleted') {
+                error_log('release-hook: configured author is missing or invalid');
+                $send(500, ['ok' => false, 'error' => 'server_error']);
+                return;
             }
-        }
-        if (!$forumsOk) {
-            error_log('release-hook: a configured forum is missing');
+            $userId = (int) $author['id'];
+
+            try {
+                Db::pdo()->query('SELECT 1 FROM release_hook_announcements LIMIT 1');
+            } catch (\Throwable) {
+                error_log('release-hook: record table is missing; run database updates');
+                $send(500, ['ok' => false, 'error' => 'server_error']);
+                return;
+            }
+
+            if (canonical_absolute_url('/') === '') {
+                error_log('release-hook: board_url is missing or not absolute');
+                $send(500, ['ok' => false, 'error' => 'server_error']);
+                return;
+            }
+
+            $forums = $settings['forums'] ?? null;
+            $forumIds = [];
+            $forumsOk = is_array($forums) && $forums !== [];
+            if ($forumsOk) {
+                $forumCheck = Db::pdo()->prepare('SELECT id FROM forums WHERE id=?');
+                foreach ($forums as $repoKey => $forumId) {
+                    if (!is_string($repoKey) || trim($repoKey) === '') {
+                        $forumsOk = false;
+                        break;
+                    }
+                    $fid = is_int($forumId)
+                        ? $forumId
+                        : (is_string($forumId) && ctype_digit($forumId) ? (int) $forumId : 0);
+                    if ($fid <= 0) {
+                        $forumsOk = false;
+                        break;
+                    }
+                    $forumCheck->execute([$fid]);
+                    if ($forumCheck->fetchColumn() === false) {
+                        $forumsOk = false;
+                        break;
+                    }
+                    $forumIds[$repoKey] = $fid;
+                }
+            }
+            if (!$forumsOk) {
+                error_log('release-hook: a configured forum is missing');
+                $send(500, ['ok' => false, 'error' => 'server_error']);
+                return;
+            }
+        } catch (\Throwable $e) {
+            error_log('release-hook: setup failed: ' . $e->getMessage());
             $send(500, ['ok' => false, 'error' => 'server_error']);
             return;
         }
@@ -109,37 +122,37 @@ Hooks::add_action('routes', static function ($r): void {
 
         $repo = property_exists($in, 'repo') ? $in->repo : null;
         if (!is_string($repo) || $repo === '' || !array_key_exists($repo, $forumIds)) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'repo']);
+            $invalid('repo');
             return;
         }
         $tag = property_exists($in, 'tag') ? $in->tag : null;
         if (!is_string($tag)) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'tag']);
+            $invalid('tag');
             return;
         }
         $tag = trim($tag);
         if ($tag === '' || mb_strlen($tag) > 100) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'tag']);
+            $invalid('tag');
             return;
         }
         $title = property_exists($in, 'title') ? $in->title : null;
         if (!is_string($title)) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'title']);
+            $invalid('title');
             return;
         }
         $title = trim($title);
         if (mb_strlen($title) < 3 || mb_strlen($title) > 120) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'title']);
+            $invalid('title');
             return;
         }
         $bbcode = property_exists($in, 'bbcode') ? $in->bbcode : null;
         if (!is_string($bbcode)) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'bbcode']);
+            $invalid('bbcode');
             return;
         }
         $bbcode = trim($bbcode);
         if (mb_strlen($bbcode) < 2 || mb_strlen($bbcode) > 20000) {
-            $send(422, ['ok' => false, 'error' => 'invalid_input', 'field' => 'bbcode']);
+            $invalid('bbcode');
             return;
         }
 
@@ -178,8 +191,7 @@ Hooks::add_action('routes', static function ($r): void {
             if ($sendIfDuplicate()) {
                 return;
             }
-            $send(429, ['ok' => false, 'error' => 'rate_limited', 'retry_after' => $wait],
-                ['Retry-After' => (string) $wait]);
+            $rateLimited($wait);
             return;
         }
 
@@ -213,16 +225,15 @@ Hooks::add_action('routes', static function ($r): void {
                 return ['topic_id' => $topicId, 'url' => $topicUrl];
             });
         } catch (\Throwable $e) {
+            error_log('release-hook: post failed: ' . $e->getMessage());
             $wait = Topic::floodWait($userId, false);
             if ($wait > 0) {
                 if ($sendIfDuplicate()) {
                     return;
                 }
-                $send(429, ['ok' => false, 'error' => 'rate_limited', 'retry_after' => $wait],
-                    ['Retry-After' => (string) $wait]);
+                $rateLimited($wait);
                 return;
             }
-            error_log('release-hook: post failed: ' . $e->getMessage());
             $send(500, ['ok' => false, 'error' => 'server_error']);
             return;
         }
