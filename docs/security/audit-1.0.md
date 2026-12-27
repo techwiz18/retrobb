@@ -517,8 +517,8 @@ enrolment is demanded, remember-me does not resume on an unknown answer) and
 tests: `sessiontest` section 9 (R-1 verified to fail without the fix, R-2,
 R-3); the R-4 paths are covered by review only. R-5 to R-12 remain open.
 
-Also open and unrelated to the table: issue #160 (stop consulting
-`HTTP_REFERER`) is not implemented.
+Fixed after this review: issue #160 (stop consulting `HTTP_REFERER`) now reads
+the header through one blessed `Guard::refererPath()` helper.
 
 **Verified clean:** every new POST has CSRF and a matching tier; prepared
 statements throughout; `Guard::localPath` covers every `next`/`return`

@@ -20,6 +20,7 @@ CASES = [
     ('later backticks are not captured',
      'Current pre-release: `0.7.0-beta.3`\n\nSee `core/helpers.php` and `README.md`.\n',
      ['0.7.0-beta.3']),
+    ('stable line', 'Current release — `1.0.0`', ['1.0.0']),
     ('missing line claims nothing',
      'No release claimed. `core/helpers.php`.', []),
 ]

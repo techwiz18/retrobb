@@ -1,1 +1,0 @@
-- `time_ago()` and `post_date()` are replaced by `time_html()`; `date_only_html()` replaces the inline Joined date truncation in the profile and post author views. Views emit that output as HTML instead of printing stored timestamps directly.

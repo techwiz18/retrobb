@@ -1,1 +1,0 @@
-- `PendingErasure::request()` also returns `eraseToken`; new `eraseTokenUsername()`, `eraseWithToken()` and `Mail::eraseNowLink()`; `tokenThrottleKey()` takes the link kind. Routes `GET` and `POST /erase-account/now`.

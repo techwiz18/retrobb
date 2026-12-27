@@ -1,1 +1,0 @@
-- The emails the board sends (email verification, password reset, account erasure and the reinstall code) are now formatted in the board's colours, with buttons for their links. Mail programs that do not show HTML still get a plain-text version.

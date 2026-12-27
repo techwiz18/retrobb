@@ -11,14 +11,11 @@ MIT licensed. Made with nostalgia by [techwiz.dad](https://techwiz.dad).
 
 ## 🚦 Status
 
-RetroBB **1.0 is in release-candidate soak**: the v1.0 feature set is built
-and security-audited, and is being tried on a real board before the 1.0.0 tag.
-The [v1.0 readiness checklist](https://github.com/techwiz18/retrobb/milestone/1)
-tracks what's left. Known gaps:
+RetroBB **1.0 is released** (2026-12-27): the v1.0 feature set is built and
+security-audited. Known gaps:
 
 - **Open audit findings:** the low-severity items R-5 to R-12 in the
-  [1.0 security audit](docs/security/audit-1.0.md) are still open, as is
-  `HTTP_REFERER` handling ([#160](https://github.com/techwiz18/retrobb/issues/160)).
+  [1.0 security audit](docs/security/audit-1.0.md) are still open.
 - **Importers** handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten
   sub-forums deeper than the board allows and skip polls, attachments, PMs,
   bans, avatars, and permissions (the same for all three sources).
@@ -332,14 +329,14 @@ scope, findings with status, residual risk and the go/no-go decision.
 - **v0.6** — plugin API (hooks, routes, lifecycle, uninstall), AdminCP-kept mod
   queue, mobile finish (360px, last-post cells), and the audit hardening
 
-**Current pre-release — `1.0.0-rc.2`**
+**Current release — `1.0.0`**
 
-The 1.0 release candidate. It adds a security re-audit with fixes (remember-me
-and second factor, email changes, verification-mail limits, fail-closed
-permission checks), an upgrade fix for MyISAM-default hosts (common on cPanel),
-and a leaner release zip that leaves out dev-only files.
-
-It carries everything from the 0.7 betas. Two-step verification, complete:
+The first stable release. It adds account erasure and personal-data export,
+the MyBB 1.8 importer, plugin installation and updates from catalogs, sign-in
+with a discoverable passkey, the project website, and date/time formatting
+across the board. It carries everything from the 0.7 betas, including the 1.0
+release candidates' security re-audit and MyISAM upgrade fix. Two-step
+verification, complete:
 authenticator apps, recovery codes, optional passkeys, step-up on sensitive
 changes, scan-to-enrol QR codes, an AdminCP enrolment overview, `app_key`
 provisioning for existing boards, and the `off` / `admins` / `staff` /
@@ -353,8 +350,6 @@ from AdminCP after uploading.
 
 **Next**
 
-- **1.0.0** — the final tag, once the candidate has soaked and the UI pass
-  is clean 🎉
 - **After 1.0** — platform: plugin directory (zip upload and catalog install,
   update and removal from AdminCP are built; an official hosted catalog is
   not), API, translations, post signatures; appearance customization beyond the shipped skins

@@ -1,1 +1,0 @@
-- Dates and times across the board now follow one rule: recent stamps read relative ("3 hr ago"), older stamps and future deadlines show an exact time in the reader's own timezone, and "Joined" is a plain date. Post headers show one timestamp instead of the stored stamp plus a duplicate, and PMs, alerts, reports, settings and staff pages use the same display.

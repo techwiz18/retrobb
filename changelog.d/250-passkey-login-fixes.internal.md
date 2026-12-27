@@ -1,1 +1,0 @@
-- New `Mfa::markDiscoverable(int $credentialRowId)`; `mfa_credentials.discoverable` is now a label set at registration or first passkey sign-in, not a condition of it (ADR 0009 amendment). New `Import\Sources::namesOr()`.

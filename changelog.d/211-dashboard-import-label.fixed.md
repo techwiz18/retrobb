@@ -1,1 +1,0 @@
-- The AdminCP dashboard's Import card names every board it can import from ("From phpBB, SMF or MyBB"); it still said phpBB / SMF only.

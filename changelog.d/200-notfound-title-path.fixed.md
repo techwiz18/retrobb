@@ -1,1 +1,0 @@
-- The 404 page now has its own title ("404 — Not found") instead of the board index title, and shows the path as the visitor typed it, including a subpath prefix such as `/forum`.

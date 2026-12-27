@@ -9,12 +9,12 @@ Read this before zipping or publishing anything.
 
 ## Choosing the version
 
-See `docs/adr/0006-versioning.md` and issue #32.
+See `docs/adr/0006-versioning.md`.
 
 - Until 1.0: `0.MINOR.0-beta.N`. A MINOR is a feature set; `N` is fixes within
   that same set and resets when the MINOR bumps. Never reuse a shipped MINOR for
   a new feature set.
-- 1.0: `1.0.0-rc.1`, then `1.0.0`.
+- 1.0 (released 2026-12-27): `1.0.0-rc.1`, then `1.0.0`.
 - After 1.0: `MAJOR.MINOR.PATCH`. MINOR = features + additive migrations,
   PATCH = fixes only, MAJOR = the only release that may break plugin hooks or
   the schema, or need an upgrade runbook. `-rc.N` only on a major.
@@ -33,14 +33,14 @@ changelog is not cut yet; the hook decides from the source commit `build-live.sh
 It fails when:
 - `changelog.d/` still holds fragments, or `[Unreleased]` in CHANGELOG is not empty, or its newest section is not
   `RETROBB_VERSION`;
-- the README "Current pre-release" version differs from `RETROBB_VERSION`;
+- the README "Current release" (or "Current pre-release") version differs from `RETROBB_VERSION`;
 - the README Status section describes an earlier stage (still "beta software",
   "has not reached 1.0", or still "release candidate" after a stable tag);
 - the README lists a feature as "Not built yet" that is also listed as shipped;
 - the README roadmap "Planned" lists a version that is already out.
 
 It cannot judge prose. When cutting a release also reread by hand: the Status
-section's known-gaps list, the "Current pre-release" blurb (describe what this
+section's known-gaps list, the "Current release" blurb (describe what this
 version adds), and the roadmap.
 
 ## Packaging rules
