@@ -422,6 +422,51 @@ def form_source_files():
     return sorted(p for p in out.splitlines() if os.path.isfile(os.path.join(ROOT, p)))
 
 
+# --- Inline event handlers never interpolate server data (issue #290) -------
+# Views keep PHP values out of inline on* attributes: HTML-decoded attribute
+# text reaches the JS parser, so e() is not enough to stop a quote-bearing
+# value from escaping a string. Confirmation text goes through data-confirm
+# or another data-* attribute handled by forum.js. Known limit: a handler
+# assembled from concatenated PHP strings is judged on the source text here.
+HANDLER_ATTR = re.compile(
+    r'''\bon(?:abort|afterprint|beforeprint|beforeunload|blur|canplay|canplaythrough|'''
+    r'''change|click|contextmenu|copy|cut|dblclick|drag|dragend|dragenter|dragleave|'''
+    r'''dragover|dragstart|drop|durationchange|emptied|ended|error|focus|focusin|'''
+    r'''focusout|hashchange|input|invalid|keydown|keypress|keyup|load|loadeddata|'''
+    r'''loadedmetadata|loadstart|message|mousedown|mouseenter|mouseleave|mousemove|'''
+    r'''mouseout|mouseover|mouseup|offline|online|pagehide|pageshow|paste|pause|play|'''
+    r'''playing|popstate|progress|ratechange|reset|resize|scroll|search|seeked|seeking|'''
+    r'''select|stalled|storage|submit|suspend|timeupdate|toggle|touchcancel|touchend|'''
+    r'''touchmove|touchstart|transitionend|unload|volumechange|waiting|wheel)'''
+    r'''\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''', re.I)
+HANDLER_CASES = [
+    ('PHP inside a quoted onsubmit',
+     "<form onsubmit=\"return confirm('Update <?= e($version) ?>')\">", True),
+    ('short echo in an onclick', '<button onclick="<?= $action ?>">', True),
+    ('single-quoted handler with a PHP block',
+     "<form onsubmit='<?php echo $js; ?>'>", True),
+    ('unquoted handler value with PHP', '<button onclick=<?= $x ?>>', True),
+    ('static onsubmit confirm', "<form onsubmit=\"return confirm('Delete?')\">", False),
+    ('static onclick', "<button onclick=\"return confirm('Reset?')\">", False),
+    ('data-confirm carrying PHP is not a handler',
+     '<form data-confirm="<?= e($name) ?>">', False),
+    ('commented-out PHP example',
+     '<?php // <form onsubmit="<?= e($v) ?>">\n', False),
+    ('PHP assignment to a variable named only', '<?php $only = $row["id"]; ?>', False),
+]
+
+
+def dynamic_inline_handler_lines(text):
+    """Line numbers of inline on* handlers whose value contains PHP output."""
+    masked = mask_comments(text)
+    hits = set()
+    for match in HANDLER_ATTR.finditer(masked):
+        value = next(g for g in match.groups() if g is not None)
+        if '<?' in value:
+            hits.add(masked.count('\n', 0, match.start()) + 1)
+    return sorted(hits)
+
+
 # --- Stored timestamps use the shared display renderers (issue #205) --------
 # Views may only print a stored *_at/user_since value through time_html(),
 # date_only_html(), local_time_html() or ban_term_html(). The scan reads source
@@ -1212,6 +1257,21 @@ def main():
     check('every POST form names its action',
           len(sources) > 0 and not missing,
           'no action: ' + ', '.join(missing) if missing else '%d files' % len(sources))
+
+    wrong = [label for label, snippet, want in HANDLER_CASES
+             if bool(dynamic_inline_handler_lines(snippet)) != want]
+    check('the inline-handler rule bites (planted snippets)',
+          not wrong, 'mismatched: ' + ', '.join(wrong) if wrong else
+          '%d cases' % len(HANDLER_CASES))
+    view_files = sorted(
+        os.path.relpath(path, ROOT).replace(os.sep, '/')
+        for path in glob.glob(os.path.join(ROOT, 'views', '**', '*.php'), recursive=True))
+    handler_leaks = ['%s:%d' % (rel, n) for rel in view_files
+                     for n in dynamic_inline_handler_lines(read_rel(rel))]
+    check('views keep PHP values out of inline on* event handlers',
+          len(view_files) > 0 and not handler_leaks,
+          'dynamic handler: ' + ', '.join(handler_leaks[:8]) if handler_leaks else
+          '%d templates' % len(view_files))
 
     wrong = [label for label, snippet, want in RAW_STAMP_CASES
              if bool(raw_stamp_prints(snippet)) != want]
