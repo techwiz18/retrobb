@@ -34,6 +34,11 @@ why in the test and name the emitter and consumer beside the assertion.
 (Issue #87: a QR test rebuilt the matrix from the path text and passed while the
 code rendered blank.)
 
+For form fields and input attributes, use the shared `field_value(html, name)`
+and `input_attrs(html, name)` helpers in `scripts/_webtest.py`; they find the
+field by name and parse its attributes order-independently instead of locking
+a template's attribute order.
+
 A static seam guard is the exception: it scans source text, so its assertion
 names the token it forbids. The scan is the subject, not a serialisation —
 say so in the test, beside the seam it guards.

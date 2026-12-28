@@ -7,9 +7,12 @@ Pure-PHP forum (no framework). MIT. Production code + tests must stay green.
 - **Working a ticket: read `docs/agents/ticket-worker.md` first.** It is the single source for worktree creation (`scripts/ticket-worktree.sh`), changelog fragments, commit trailers, gate cadence, the UI pass and done criteria.
 - **Repo root is the directory containing this file.** Never use the old nested
   path inside RandomProjects.
-- **Start from `origin/main`.** Fetch first; the workspace can open detached
-  at `live` or on a stale branch (check `git branch --show-current` and
-  `git rev-list --count HEAD..origin/main`). Never "resume from HEAD".
+- **Start from `origin/main`.** Fetch first, before reading workflow docs or
+  scripts; the workspace can open detached at `live`, behind `origin/main`,
+  or on a stale branch (check `git branch --show-current` and
+  `git rev-list --count HEAD..origin/main`). When it lags, read docs/scripts
+  from `origin/main` (`git show origin/main:<path>`) or use a fresh worktree
+  cut from it; never "resume from HEAD".
 - **The main checkout lives on the `workspace` branch** (a local branch cut from
   `origin/main`, never given a PR, so nothing deletes it). Keep it current with
   `git merge --ff-only origin/main`. Do ticket work in a worktree cut from
