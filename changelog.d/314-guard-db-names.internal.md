@@ -1,0 +1,1 @@
+- Test SQL helpers reject database names outside `retrobb_[A-Za-z0-9_]+` before running SQL (issue #314).
