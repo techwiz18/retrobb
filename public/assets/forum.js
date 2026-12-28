@@ -19,11 +19,15 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 // Double-submit guard (flood): the first click wins. A second click while
 // the request is in flight would create a duplicate post/PM/report/topic.
-// Cancelled confirms (inline onsubmit returning false) set defaultPrevented
-// before we run, so those forms stay usable.
+// Confirmation text lives in data-confirm, so server data never enters JS.
+// Cancelled confirms set defaultPrevented before we run.
 document.addEventListener('submit', (ev) => {
   const form = ev.target;
   if (!(form instanceof HTMLFormElement) || ev.defaultPrevented) {
+    return;
+  }
+  if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
+    ev.preventDefault();
     return;
   }
   if (form.dataset.submitted === '1') {

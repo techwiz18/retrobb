@@ -89,9 +89,11 @@ A catalog is one JSON document served over HTTPS:
 - `sha256` is 64 hexadecimal characters (upper or lower case).
 - `zip_url` must be an `https://` URL without credentials, at most 500
   characters.
-- `version` is compared with PHP `version_compare` after removing a leading
-  `v`. An installed plugin whose catalog version is greater shows "update
-  available". Its installed version is read from its `plugin.json`.
+- `version` must start with a letter or digit and use only letters, digits,
+  `.`, `+`, `_` and `-`, at most 64 characters. It is compared with PHP
+  `version_compare` after removing a leading `v`. An installed plugin whose
+  catalog version is greater shows "update available". Its installed version
+  is read from its `plugin.json`.
 
 ## Computing the digest
 
