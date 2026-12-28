@@ -1024,7 +1024,7 @@ try:
               for sk in ('classic', 'midnight', 'silver')}
 
     def theme_fields(_who):
-        f = {'skin': 'classic', 'mode': 'light', 'board_tagline': tagline}
+        f = {'skin': 'classic', 'mode': 'light', 'board_tagline': tagline + ' zz280-hijack'}
         for sk, v in labels.items():
             f['label[%s]' % sk] = v
         return f

@@ -1,4 +1,4 @@
-<?php /** @var array $doc */ /** @var array $labels */ /** @var string $tagline */ /** @var string $logo */ ?>
+<?php /** @var array $doc */ /** @var array $labels */ /** @var string $logo */ ?>
 <h1 class="maintitle">AdminCP — Theme</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'theme']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Theme saved.</div><?php endif; ?>
@@ -47,7 +47,6 @@ $lowPairs = isset($_GET['saved']) ? \RetroBB\Core\Theme::failingPairs($palette) 
 </fieldset>
 <?php endforeach; ?>
 <br><br>
-<label>Tagline<br><input name="board_tagline" value="<?= e($tagline) ?>" maxlength="200" style="width:100%"></label><br><br>
 <label>Site logo (PNG, JPEG or WebP — <?= e((string) round(avatar_limits()['bytes'] / 1024)) ?> KB max, <?= \RetroBB\Core\Theme::LOGO_MAX_W ?>×<?= \RetroBB\Core\Theme::LOGO_MAX_H ?>px<?= avatar_resize_available() ? '' : '; oversized uploads are rejected because PHP GD is unavailable' ?>):<br>
 <?php if ($logoUrl !== ''): ?><img src="<?= e($logoUrl) ?>" alt="Current logo" style="height:22px;vertical-align:-4px"> <small class="muted"><?= e(setting('board_logo', '')) ?></small><br><?php endif; ?>
 <input type="file" name="logo_file"></label><br>
