@@ -16,6 +16,7 @@ NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test') + '-subfolder'
 DB = os.environ.get('RETROBB_INSTALL_DB', 'retrobb_install_check') + '_sub'
 BAD_DB = DB + '_bad'
 EMPTY_DB = DB + '_empty'
+KEPT_DB = DB + '_kept'
 PREFIX = '/campus/commons'  # arbitrary, nested, not /techwiz
 
 ROUTER = r'''<?php
@@ -81,37 +82,51 @@ def start():
     with open(os.path.join(tmp, 'router.php'), 'w', encoding='utf-8') as fh:
         fh.write(ROUTER)
     sh('docker', 'rm', '-f', NAME)
-    r = sh('docker', 'run', '-d', '--rm', '--name', NAME, '-p', '0:8000',
+    r = sh('docker', 'run', '-d', '--rm', '--name', NAME, '-p', '0:8000', '-p', '0:8001',
            '--network', 'retrobb-net', '-v', ROOT + ':/app:ro',
            '-v', tmp + ':/router:ro', '-e', 'SUBPREFIX=' + PREFIX,
            'retrobb-php', 'sh', '-c',
-           'mkdir -p /srv/root /srv/sub && cp -a /app/. /srv/root/ '
+           'mkdir -p /srv/root /srv/sub /srv/pub && cp -a /app/. /srv/root/ '
            '&& rm -rf /srv/root/.git /srv/root/config.php /srv/root/storage/* '
-           '&& cp -a /srv/root/. /srv/sub/ && exec php -S 0.0.0.0:8000 /router/router.php')
+           '&& cp -a /srv/root/. /srv/sub/ && cp -a /srv/root/. /srv/pub/ '
+           '&& (php -S 0.0.0.0:8001 -t /srv/pub/public /srv/pub/public/router.php '
+           '>/dev/null 2>&1 &) && exec php -S 0.0.0.0:8000 /router/router.php')
     if r.returncode != 0:
         shutil.rmtree(tmp, ignore_errors=True)
-        return tmp, None
+        return tmp, None, None
     out = sh('docker', 'port', NAME, '8000').stdout.strip()
     port = out.splitlines()[0].rsplit(':', 1)[-1] if out else ''
-    if not port:
+    pubout = sh('docker', 'port', NAME, '8001').stdout.strip()
+    pubport = pubout.splitlines()[0].rsplit(':', 1)[-1] if pubout else ''
+    if not port or not pubport:
         shutil.rmtree(tmp, ignore_errors=True)
-        return tmp, None
+        return tmp, None, None
     base = 'http://localhost:%s' % port
+    pubbase = 'http://localhost:%s' % pubport
     for _ in range(40):
         try:
             urllib.request.urlopen(base + '/install.php', timeout=2).read()
-            return tmp, base
+            urllib.request.urlopen(pubbase + '/install.php', timeout=2).read()
+            return tmp, base, pubbase
         except Exception:
             time.sleep(0.25)
-    return tmp, base
+    return tmp, base, pubbase
 
 
 tmp = None
 try:
-    tmp, base = start()
-    if not check('subfolder board started', base is not None, base):
+    tmp, base, pubbase = start()
+    if not check('subfolder board started', base is not None and pubbase is not None, '%s %s' % (base, pubbase)):
         pass
     else:
+        # public/ as the document root at the domain root stays unchanged.
+        code, hd, _ = req(session(follow=False), pubbase, '/')
+        check('public-docroot fresh: / redirects to /install.php',
+              code == 302 and hd.get('Location') == '/install.php', '%s %s' % (code, hd.get('Location')))
+        code, _, body = req(session(follow=False), pubbase, '/install.php')
+        check('public-docroot fresh: installer serves at the root',
+              code == 200 and 'Before we begin' in body, '%s %s' % (code, body[:80]))
+
         # Fresh root layout: '/' redirects to /install.php and the installer serves.
         code, hd, _ = req(session(follow=False), base, '/')
         check('fresh root: / redirects to /install.php',
@@ -132,10 +147,26 @@ try:
               chg.returncode == 0 and chg.stdout.strip() == '["","/inproc-one","/inproc-two",""]',
               chg.stdout.strip() or chg.stderr)
 
+        # Explicit config.php base_path wins over script-name detection.
+        for label, cfgval, want in [
+            ('explicit prefix', '/explicit', '/explicit'),
+            ('explicit empty', '', ''),
+        ]:
+            seed = sh('docker', 'exec', NAME, 'php', '-r',
+                      'file_put_contents("/srv/root/config.php", "<?php return " . var_export(["base_path" => "'
+                      + cfgval + '"], true) . ";");')
+            q = urllib.parse.urlencode({'__base_path_probe': '/campus/commons/index.php'})
+            code, _, body = req(session(follow=False), base, '/?' + q)
+            sh('docker', 'exec', NAME, 'rm', '-f', '/srv/root/config.php')
+            check('config base_path overrides script detection: ' + label,
+                  seed.returncode == 0 and code == 200 and body == want,
+                  '%s %r (want %r)' % (code, body, want))
+
         # Detected prefixes accept URL-safe segments only: traversal, empty
         # segments and unsafe characters yield ''; valid nested paths detect.
         for label, script, want in [
             ('root entry', '/index.php', ''),
+            ('root install entry', '/install.php', ''),
             ('nested entry', '/campus/commons/index.php', '/campus/commons'),
             ('nested public entry', '/campus/commons/public/install.php', '/campus/commons'),
             ('url-safe segments', '/a~b/c.d_e-f/index.php', '/a~b/c.d_e-f'),
@@ -148,6 +179,8 @@ try:
             ('empty segment', '/a//b/index.php', ''),
             ('trailing newline script', '/campus/commons/index.php\n', ''),
             ('unrecognized script', '/foo/bar.php', ''),
+            ('unrecognized nested script', '/campus/commons/other.php', ''),
+            ('unrecognized public script', '/campus/commons/public/other.php', ''),
         ]:
             q = urllib.parse.urlencode({'__base_path_probe': script})
             code, _, body = req(session(follow=False), base, '/?' + q)
@@ -386,6 +419,79 @@ try:
            'rm -f /srv/root/config.php /srv/root/storage/installed.lock '
            '&& cp /app/public/install.php /srv/root/public/install.php')
 
+        # Reinstall over config.php preserves an existing base_path, even when
+        # the entry script would detect a different prefix.
+        sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
+           "DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
+           "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
+           % (KEPT_DB, KEPT_DB, KEPT_DB))
+        opk = session(follow=False)
+        code, hd, body = req(opk, base, '/install.php?step=database')
+        mk = token(body)
+        check('kept-base installer: database step renders', code == 200 and bool(mk), code)
+        if mk:
+            code, hd, body = req(opk, base, '/install.php', {
+                'form_step': 'database', 'csrf': mk,
+                'mysql_host': 'retrobb-mysql', 'mysql_port': '3306',
+                'mysql_db': KEPT_DB, 'mysql_user': 'retrobb', 'mysql_pass': 'retrobb',
+            }, method='POST')
+            check('kept-base installer: database step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=board',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(opk, base, '/install.php?step=board',
+                                 headers={'Host': 'root.example.test'})
+            mk = token(body)
+        if mk:
+            code, hd, body = req(opk, base, '/install.php', {
+                'form_step': 'board', 'csrf': mk, 'board_name': 'Root Board',
+                'board_tagline': 't', 'board_url': '', 'default_skin': 'classic',
+                'default_theme': 'auto', 'theme_auto': '1',
+            }, method='POST')
+            check('kept-base installer: board step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=features',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(opk, base, '/install.php?step=features')
+            mk = token(body)
+        if mk:
+            code, hd, body = req(opk, base, '/install.php', {
+                'form_step': 'features', 'csrf': mk, 'feature_alerts': '1',
+                'feature_mentions': '1', 'feature_reactions': '1', 'feature_pms': '1',
+            }, method='POST')
+            check('kept-base installer: features step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=owner',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(opk, base, '/install.php?step=owner')
+            mk = token(body)
+        if mk:
+            kept = '/legacy/board'
+            seed = sh('docker', 'exec', NAME, 'php', '-r',
+                      'file_put_contents("/srv/root/config.php", "<?php return " . var_export(['
+                      '"mysql_host" => "retrobb-mysql", "mysql_port" => 3306, '
+                      '"mysql_db" => "' + KEPT_DB + '", "mysql_user" => "retrobb", '
+                      '"mysql_pass" => "retrobb", "base_path" => "' + kept + '"], true) . ";");')
+            check('kept-base installer: seeded existing base path',
+                  seed.returncode == 0, seed.stderr)
+            q = urllib.parse.urlencode({'__rb_script_name': '/campus/commons/install.php'})
+            code, hd, body = req(opk, base, '/install.php?' + q, {
+                'form_step': 'owner', 'csrf': mk, 'admin_user': 'root_owner',
+                'admin_email': 'root_owner@example.test',
+                'admin_pass': 'password123', 'admin_pass2': 'password123',
+            }, method='POST')
+            check('kept-base installer: install completes',
+                  code == 200 and 'Welcome aboard' in body, code)
+        cfg = sh('docker', 'exec', NAME, 'php', '-r',
+                 '$c = require "/srv/root/config.php"; echo $c["base_path"] ?? "<unset>";')
+        check('kept-base installer: config.php keeps the existing base_path',
+              cfg.returncode == 0 and cfg.stdout.strip() == '/legacy/board',
+              cfg.stdout.strip() or cfg.stderr)
+        q = urllib.parse.urlencode({'__base_path_probe': '/campus/commons/index.php'})
+        code, _, body = req(session(follow=False), base, '/?' + q)
+        check('kept-base installer: kept base_path overrides script detection',
+              code == 200 and body == '/legacy/board', '%s %r' % (code, body))
+        sh('docker', 'exec', NAME, 'sh', '-c',
+           'rm -f /srv/root/config.php /srv/root/storage/installed.lock '
+           '&& cp /app/public/install.php /srv/root/public/install.php')
+
         # Installer must refuse to persist a detected base path with invalid
         # characters (a vulnerable front end could leave SCRIPT_NAME unvalidated).
         sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
@@ -452,11 +558,29 @@ try:
         check('invalid-base installer: config.php omits invalid base path',
               cfg.returncode == 0 and cfg.stdout.strip() == '<unset>', cfg.stdout.strip() or cfg.stderr)
 
+        # public/ as the document root at the root serves the installed board.
+        cp = sh('docker', 'exec', NAME, 'sh', '-c',
+                'cp /srv/root/config.php /srv/pub/config.php '
+                '&& (cp /srv/root/storage/installed.lock /srv/pub/storage/installed.lock 2>/dev/null || true)')
+        check('public-docroot board: installed config copied', cp.returncode == 0, cp.stderr)
+        code, hd, body = req(session(follow=False), pubbase, '/')
+        check('public-docroot board: home serves at the root',
+              code == 200 and '/login' in body, '%s %s' % (code, hd.get('Location')))
+        code, hd, body = req(session(follow=False), pubbase, '/login')
+        check('public-docroot board: login action stays unprefixed',
+              code == 200 and 'action="/login"' in body, code)
+        code, hd, body = req(session(follow=False), pubbase, '/assets/style-retro.css')
+        check('public-docroot board: assets serve at the root',
+              code == 200 and 'css' in (hd.get('Content-Type') or ''), hd.get('Content-Type'))
+        code, hd, body = req(session(follow=False), pubbase, '/sitemap.xml')
+        check('public-docroot board: sitemap links the root stylesheet',
+              code == 200 and '/sitemap.xsl' in body and '/public/' not in body, code)
+
 finally:
     sh('docker', 'rm', '-f', NAME)
     sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
-       "DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`;"
-       % (DB, BAD_DB, EMPTY_DB))
+       "DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`;"
+       % (DB, BAD_DB, EMPTY_DB, KEPT_DB))
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
 
