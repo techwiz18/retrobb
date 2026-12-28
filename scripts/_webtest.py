@@ -26,10 +26,32 @@ BOARD_CONFIG = os.environ.get('RETROBB_TEST_CONFIG') or os.path.join(
     ROOT, 'storage', 'test-config.%s.php' % os.environ.get('RETROBB_TEST_NAME', 'retrobb-test'))
 
 
-def session():
-    """A fresh cookie jar / opener: one logged-in browser."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        return None
+
+
+def session(follow=True):
+    """A fresh cookie jar / opener: one logged-in browser. follow=False stops
+    at redirects so a suite can assert the Location header itself."""
     cj = http.cookiejar.CookieJar()
-    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    handlers = [urllib.request.HTTPCookieProcessor(cj)]
+    if not follow:
+        handlers.append(_NoRedirect())
+    return urllib.request.build_opener(*handlers)
+
+
+def request(op, path, fields=None, method=None, base=None, headers=None):
+    """One request (no redirect handling of its own). Returns (status, headers,
+    body); path is relative to base (default BASE)."""
+    url = path if path.startswith('http') else (base or BASE) + path
+    data = urllib.parse.urlencode(fields, doseq=True).encode() if fields is not None else None
+    r = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    try:
+        resp = op.open(r)
+        return resp.status, resp.headers, resp.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode()
 
 
 def get(op, path):
@@ -67,9 +89,9 @@ def migrate(admin):
     post(admin, '/admin/migrate', {'csrf': csrf(page)})
 
 
-def sql(query):
+def sql(query, db=None):
     """Run a read/assert query against this run's DB; returns trimmed output."""
     r = subprocess.run(['sh', 'scripts/mysql-sql.sh', query], cwd=ROOT,
                        capture_output=True, text=True,
-                       env=dict(os.environ, RETROBB_TEST_DB=DB))
+                       env=dict(os.environ, RETROBB_TEST_DB=db or DB))
     return r.stdout.strip()

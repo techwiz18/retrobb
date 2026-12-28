@@ -141,11 +141,10 @@ function board_logo_url(): string
 }
 
 /**
- * Base path prefix: leading /, no trailing slash, '' when the board serves
- * from the domain root. Env wins over config.php's explicit base_path;
- * otherwise derive it from a recognized entry script URL so a package-root
- * upload in a subfolder works without configuration. CLI and unrecognized
- * scripts detect ''.
+ * Base path: leading /, no trailing slash, '' when the board serves from the
+ * domain root. Env wins over config.php's explicit base_path; otherwise derive
+ * it from a recognized entry script URL so a package-root upload inside a site
+ * folder works without configuration. CLI and unrecognized scripts detect ''.
  */
 function base_path(): string
 {
@@ -153,9 +152,6 @@ function base_path(): string
     static $key = null;
     $env = getenv('RETROBB_BASE_PATH');
     $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-    if ($script === '') {
-        $script = (string) ($_SERVER['PHP_SELF'] ?? '');
-    }
     $cacheKey = $env === false ? PHP_SAPI . ':' . $script : 'env:' . $env;
     if ($cache !== null && $key === $cacheKey) {
         return $cache;
@@ -165,12 +161,16 @@ function base_path(): string
         $raw = $env;
     } else {
         $raw = null;
-        try {
-            $cfg = require dirname(__DIR__) . '/config.php';
-            if (is_array($cfg) && array_key_exists('base_path', $cfg)) {
-                $raw = (string) $cfg['base_path'];
+        $cfgFile = dirname(__DIR__) . '/config.php';
+        if (is_file($cfgFile)) {
+            try {
+                $cfg = require $cfgFile;
+                if (is_array($cfg) && array_key_exists('base_path', $cfg)) {
+                    $raw = (string) $cfg['base_path'];
+                }
+            } catch (\Throwable $e) {
+                error_log('RetroBB base_path: could not read config.php: ' . $e->getMessage());
             }
-        } catch (\Throwable) {
         }
         if ($raw === null) {
             $raw = '';

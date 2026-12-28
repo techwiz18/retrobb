@@ -6,10 +6,10 @@ config.php, and the board routes, assets, sitemap, 404, canonical links, forms,
 login next and cookies all stay under it. The prefix is arbitrary (not the
 reporter's /techwiz) and may be nested. Root installs stay at the root.
 """
-import http.cookiejar
-import os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import csrf, request, session, sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test') + '-subfolder'
@@ -61,28 +61,8 @@ def sh(*args):
     return subprocess.run(args, capture_output=True, text=True)
 
 
-class NoRedir(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
-        return None
-
-
-def opener():
-    return urllib.request.build_opener(NoRedir, urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-
-
-def req(op, base, path, fields=None, method=None):
-    data = urllib.parse.urlencode(fields).encode() if fields is not None else None
-    r = urllib.request.Request(base + path, data=data, method=method)
-    try:
-        resp = op.open(r, timeout=15)
-        return resp.status, resp.headers, resp.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers, e.read().decode()
-
-
-def sql(db, q):
-    r = sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-N', '-B', db, '-e', q)
-    return r.stdout.strip()
+def req(op, base, path, fields=None, method=None, headers=None):
+    return request(op, path, fields=fields, method=method, base=base, headers=headers)
 
 
 def start():
@@ -122,19 +102,19 @@ try:
         pass
     else:
         # Fresh root layout: '/' redirects to /install.php and the installer serves.
-        code, hd, _ = req(opener(), base, '/')
+        code, hd, _ = req(session(follow=False), base, '/')
         check('fresh root: / redirects to /install.php',
               code == 302 and hd.get('Location') == '/install.php', '%s %s' % (code, hd.get('Location')))
-        code, _, body = req(opener(), base, '/install.php')
+        code, _, body = req(session(follow=False), base, '/install.php')
         check('fresh root: installer resolves without a loop',
               code == 200 and 'Before we begin' in body, '%s %s' % (code, body[:80]))
 
         # Fresh arbitrary-prefix subfolder layout.
-        code, hd, _ = req(opener(), base, PREFIX + '/')
+        code, hd, _ = req(session(follow=False), base, PREFIX + '/')
         check('fresh subfolder: / redirects to <base>/install.php',
               code == 302 and hd.get('Location') == PREFIX + '/install.php',
               '%s %s' % (code, hd.get('Location')))
-        code, hd, body = req(opener(), base, PREFIX + '/install.php')
+        code, hd, body = req(session(follow=False), base, PREFIX + '/install.php')
         check('fresh subfolder: installer serves at the prefix without a loop',
               code == 200 and 'Before we begin' in body, '%s %s' % (code, hd.get('Location')))
 
@@ -143,26 +123,33 @@ try:
            "DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
            "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
            % (DB, DB, DB))
-        op = opener()
-        tok = re.compile(r'name="csrf" value="([^"]+)"')
+        op = session(follow=False)
+        def token(html):
+            try:
+                return csrf(html)
+            except (AttributeError, TypeError):
+                return ''
         code, hd, body = req(op, base, PREFIX + '/install.php?step=database')
-        m = tok.search(body)
+        m = token(body)
         check('subfolder wizard: database step renders at the prefix', code == 200 and bool(m), code)
         if m:
             code, hd, body = req(op, base, PREFIX + '/install.php', {
-                'form_step': 'database', 'csrf': m.group(1),
+                'form_step': 'database', 'csrf': m,
                 'mysql_host': 'retrobb-mysql', 'mysql_port': '3306',
                 'mysql_db': DB, 'mysql_user': 'retrobb', 'mysql_pass': 'retrobb',
             }, method='POST')
             check('subfolder wizard: database redirect stays under the prefix',
                   code == 302 and hd.get('Location') == PREFIX + '/install.php?step=board',
                   '%s %s' % (code, hd.get('Location')))
-            code, hd, body = req(op, base, PREFIX + '/install.php?step=board')
-            m = tok.search(body)
+            code, hd, body = req(op, base, PREFIX + '/install.php?step=board',
+                                headers={'Host': 'campus.example.test'})
+            m = token(body)
             check('subfolder wizard: board step renders at the prefix', code == 200 and bool(m), code)
+            check('subfolder wizard: Board URL prefill keeps the prefix',
+                  'value="https://campus.example.test' + PREFIX + '/"' in body, body[:200])
         if m:
             code, hd, body = req(op, base, PREFIX + '/install.php', {
-                'form_step': 'board', 'csrf': m.group(1), 'board_name': 'Campus Board',
+                'form_step': 'board', 'csrf': m, 'board_name': 'Campus Board',
                 'board_tagline': 't', 'board_url': '', 'default_skin': 'classic',
                 'default_theme': 'auto', 'theme_auto': '1',
             }, method='POST')
@@ -170,22 +157,22 @@ try:
                   code == 302 and hd.get('Location') == PREFIX + '/install.php?step=features',
                   '%s %s' % (code, hd.get('Location')))
             code, hd, body = req(op, base, PREFIX + '/install.php?step=features')
-            m = tok.search(body)
+            m = token(body)
             check('subfolder wizard: features step renders at the prefix', code == 200 and bool(m), code)
         if m:
             code, hd, body = req(op, base, PREFIX + '/install.php', {
-                'form_step': 'features', 'csrf': m.group(1), 'feature_alerts': '1',
+                'form_step': 'features', 'csrf': m, 'feature_alerts': '1',
                 'feature_mentions': '1', 'feature_reactions': '1', 'feature_pms': '1',
             }, method='POST')
             check('subfolder wizard: features redirect stays under the prefix',
                   code == 302 and hd.get('Location') == PREFIX + '/install.php?step=owner',
                   '%s %s' % (code, hd.get('Location')))
             code, hd, body = req(op, base, PREFIX + '/install.php?step=owner')
-            m = tok.search(body)
+            m = token(body)
             check('subfolder wizard: owner step renders at the prefix', code == 200 and bool(m), code)
         if m:
             code, hd, body = req(op, base, PREFIX + '/install.php', {
-                'form_step': 'owner', 'csrf': m.group(1), 'admin_user': 'campus_owner',
+                'form_step': 'owner', 'csrf': m, 'admin_user': 'campus_owner',
                 'admin_email': 'campus_owner@example.test',
                 'admin_pass': 'password123', 'admin_pass2': 'password123',
             }, method='POST')
@@ -195,9 +182,19 @@ try:
                  '$c = require "/srv/sub/config.php"; echo $c["base_path"] ?? "<unset>";')
         check('subfolder wizard: config.php records the detected base path',
               cfg.returncode == 0 and cfg.stdout.strip() == PREFIX, cfg.stdout.strip() or cfg.stderr)
+        envbase = sh('docker', 'exec', '-e', 'RETROBB_BASE_PATH=/forced', NAME, 'php', '-r',
+                     'require "/srv/sub/core/helpers.php"; echo base_path();')
+        check('env base path still wins over config.php',
+              envbase.returncode == 0 and envbase.stdout.strip() == '/forced',
+              envbase.stdout.strip() or envbase.stderr)
+        cli = sh('docker', 'exec', NAME, 'php', '-r',
+                 '$_SERVER["SCRIPT_NAME"]="/campus/commons/install.php";'
+                 ' require "/srv/root/core/helpers.php"; echo base_path();')
+        check('CLI base path detection yields empty', cli.returncode == 0 and cli.stdout.strip() == '',
+              cli.stdout.strip() or cli.stderr)
 
         # Post-install: routes, assets, sitemap, 404 and cookies under the prefix.
-        op2 = opener()
+        op2 = session(follow=False)
         code, hd, body = req(op2, base, PREFIX + '/')
         check('subfolder board: home serves', code == 200 and PREFIX + '/login' in body, '%s %s' % (code, hd.get('Location')))
         code, hd, body = req(op2, base, PREFIX + '/login')
@@ -226,13 +223,13 @@ try:
         check('subfolder board: guest is sent to the prefixed login with a relative next',
               code == 302 and hd.get('Location') == PREFIX + '/login?next=%2Fsettings%2Fprofile',
               '%s %s' % (code, hd.get('Location')))
-        op3 = opener()
+        op3 = session(follow=False)
         code, hd, body = req(op3, base, PREFIX + '/login?next=%2Fsettings%2Fprofile')
-        m = tok.search(body)
+        m = token(body)
         check('subfolder board: login renders with a token', code == 200 and bool(m), code)
         if m:
             code, hd, body = req(op3, base, PREFIX + '/login', {
-                'csrf': m.group(1), 'login': 'campus_owner', 'password': 'password123',
+                'csrf': m, 'login': 'campus_owner', 'password': 'password123',
                 'next': '/settings/profile',
             }, method='POST')
             check('subfolder board: login lands on the prefixed next destination',
@@ -240,25 +237,25 @@ try:
                   '%s %s' % (code, hd.get('Location')))
 
         # Canonical redirect and canonical tag carry exactly one prefix.
-        forum = sql(DB, 'SELECT id, slug FROM forums ORDER BY id LIMIT 1').split('\t')
-        topic = sql(DB, 'SELECT id, slug FROM topics ORDER BY id LIMIT 1').split('\t')
+        forum = sql('SELECT id, slug FROM forums ORDER BY id LIMIT 1', db=DB).split('\t')
+        topic = sql('SELECT id, slug FROM topics ORDER BY id LIMIT 1', db=DB).split('\t')
         check('subfolder board: seeded forum and topic exist',
               len(forum) == 2 and len(topic) == 2, '%r %r' % (forum, topic))
         if len(topic) == 2:
             tid, tslug = topic
             want = PREFIX + '/topic/%s.t%s' % (tslug, tid)
-            code, hd, body = req(opener(), base, PREFIX + '/topic/wrong-%s.t%s' % (tslug, tid))
+            code, hd, body = req(session(follow=False), base, PREFIX + '/topic/wrong-%s.t%s' % (tslug, tid))
             check('subfolder board: canonical redirect carries one prefix',
                   code == 301 and hd.get('Location') == want, '%s %s' % (code, hd.get('Location')))
-            code, hd, body = req(opener(), base, want)
+            code, hd, body = req(session(follow=False), base, want)
             check('subfolder board: topic serves with one prefix in its canonical tag',
                   code == 200 and 'rel="canonical" href="' + want + '"' in body, code)
         if len(forum) == 2:
             fid, fslug = forum
             want = PREFIX + '/forum/%s.f%s' % (fslug, fid)
-            code, hd, body = req(opener(), base, want)
+            code, hd, body = req(session(follow=False), base, want)
             check('subfolder board: forum route serves under the prefix', code == 200, code)
-            code, hd, body = req(opener(), base, PREFIX + '/forum/wrong-%s.f%s' % (fslug, fid))
+            code, hd, body = req(session(follow=False), base, PREFIX + '/forum/wrong-%s.f%s' % (fslug, fid))
             check('subfolder board: forum canonical redirect carries one prefix',
                   code == 301 and hd.get('Location') == want, '%s %s' % (code, hd.get('Location')))
 finally:

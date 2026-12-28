@@ -315,7 +315,7 @@ function installer_board_url_default(): string
     // proxy can hide the scheme, and a wrong http:// canonical is worse than
     // an editable https:// one.
     $scheme = strtolower((string) ($_SERVER['HTTPS'] ?? '')) === 'off' ? 'http' : 'https';
-    return \RetroBB\Core\Settings::coerce('board_url', $scheme . '://' . $host . '/') ?? '';
+    return \RetroBB\Core\Settings::coerce('board_url', $scheme . '://' . $host . \base_path() . '/') ?? '';
 }
 
 $requirements = [
