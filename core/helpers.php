@@ -443,15 +443,21 @@ function canonical_url(string $path): string
         // double it, but still add it for paths that lack it (e.g. mail
         // links built from bare paths).
         $parts = parse_url($base);
-        $prefix = rtrim($parts['path'] ?? '', '/');
-        if ($prefix !== '' && ($path === $prefix || str_starts_with($path, $prefix . '/'))) {
-            $origin = ($parts['scheme'] ?? 'http') . '://' . ($parts['host'] ?? '');
-            if (isset($parts['port'])) {
-                $origin .= ':' . $parts['port'];
-            }
-            return $origin . $path;
+        $origin = ($parts['scheme'] ?? 'http') . '://' . ($parts['host'] ?? '');
+        if (isset($parts['port'])) {
+            $origin .= ':' . $parts['port'];
         }
-        return $base . $path;
+        // A host-only board_url on a subfolder deploy still needs the base
+        // path, exactly as the relative branch below adds it.
+        $prefix = rtrim($parts['path'] ?? '', '/');
+        if ($prefix === '') {
+            $prefix = base_path();
+        }
+        $pathOnly = explode('?', $path, 2)[0];
+        if ($prefix !== '' && $pathOnly !== $prefix && !str_starts_with($pathOnly, $prefix . '/')) {
+            $path = $prefix . '/' . ltrim($path, '/');
+        }
+        return $origin . $path;
     }
     // No board_url: return a base-prefixed RELATIVE URL. Never build absolute
     // links from the request Host (issue #13 / H1): a spoofed Host would
