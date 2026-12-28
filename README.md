@@ -73,10 +73,13 @@ RetroBB supports, because the schema needs foreign keys and transactions.
 1. Download the latest zip from the
    [releases page](https://github.com/techwiz18/retrobb/releases).
 2. In cPanel → File Manager, open `public_html` and upload the zip there, then
-   **Extract** it. Browse to your domain: the installer starts itself. (If
-   your host lets you point the domain at a subfolder instead, aim it at the
-   inner `public` folder — stricter, since forum code and data then live
-   above the web root. Either layout works.)
+   **Extract** it. Browse to your domain: the installer starts itself. You can
+   also extract the package into a subfolder of your web root (for example a
+   `forum` folder inside `public_html`) and browse to that URL — the installer
+   detects and records the base path, so the board runs under that prefix.
+   If your host lets you point the domain at a subfolder instead, aim it at
+   the inner `public` folder — stricter, since forum code and data then live
+   above the web root; that `public`-as-document-root layout is root-only.
 3. Click through the installer: database details → board + look → features →
    owner account. It creates a starter category, forum, and welcome thread,
    then disables itself when done — no cleanup needed. Go make some boards!

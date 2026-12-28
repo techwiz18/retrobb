@@ -1,0 +1,1 @@
+- Install RetroBB from a package-root upload inside a site subfolder (any name or depth): the installer redirect and routing keep the base path, the wizard writes it into `config.php`, and assets, forms, canonical links, login redirects and cookie paths stay under the prefix. Root installs are unchanged.
