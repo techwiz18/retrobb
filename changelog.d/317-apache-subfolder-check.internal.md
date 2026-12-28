@@ -1,0 +1,1 @@
+- The cPanel bench deploys configured and fresh package-root fixtures under a nested prefix (`/garden/board`, `/garden/forum`); `scripts/cpanelcheck.py` exercises the real root `.htaccess` for installer redirect, assets, routing, 404 and code/data forbid rules (#317).

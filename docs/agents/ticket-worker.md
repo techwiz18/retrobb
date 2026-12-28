@@ -4,11 +4,14 @@ Single source for these rules. A ticket brief should be the ticket pointer
 plus a link here; do not restate them there.
 
 1. **Create your worktree.** From the main checkout's repo root:
-   `sh scripts/ticket-worktree.sh <ticket-number> <slug> [base-branch]`.
+   `sh scripts/ticket-worktree.sh [--allow-dirty] <ticket-number> <slug> [base-branch]`.
    It makes the sibling `<repo>-t<number>` on a new `ticket/<number>-<slug>`
    branch from the base (the current integration branch if you are on one,
    else `origin/main`), checks the remote is `techwiz18/retrobb`, and prints
-   the path. It refuses a dirty main checkout, or an existing path or branch.
+   the path. It refuses a dirty main checkout, or an existing path or branch;
+   pass `--allow-dirty` when the main checkout holds the operator's
+   uncommitted work (the worktree is cut from the base commit and leaves that
+   checkout untouched).
    No issue yet? Open one first (`gh issue create`) and use its number: the
    branch, PR and changelog line all key on it.
 2. **Work only in that worktree.** `cd` there and run `pwd` before any edit.
