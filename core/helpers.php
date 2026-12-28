@@ -141,8 +141,9 @@ function board_logo_url(): string
 }
 
 /**
- * True when a slash-free base-path prefix is made of URL-safe segments only:
- * [A-Za-z0-9._~-]+, never empty, '.' or '..'. The empty prefix is the root.
+ * True when a base-path prefix (no leading or trailing slash) is made of
+ * URL-safe segments only: [A-Za-z0-9._~-]+, never empty, '.' or '..'. The
+ * empty prefix is the root.
  */
 function base_path_prefix_valid(string $prefix): bool
 {
@@ -151,7 +152,7 @@ function base_path_prefix_valid(string $prefix): bool
     }
     foreach (explode('/', $prefix) as $segment) {
         if ($segment === '' || $segment === '.' || $segment === '..'
-            || preg_match('/^[A-Za-z0-9._~-]+$/', $segment) !== 1) {
+            || preg_match('/^[A-Za-z0-9._~-]+\z/', $segment) !== 1) {
             return false;
         }
     }

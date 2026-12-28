@@ -139,6 +139,14 @@ try:
             code, _, body = req(session(follow=False), base, '/?' + q)
             check('base path detection: ' + label,
                   code == 200 and body == want, '%s %r (want %r)' % (code, body, want))
+        seg = sh('docker', 'exec', NAME, 'php', '-r',
+                 'require "/srv/root/core/helpers.php"; '
+                 'echo json_encode([base_path_prefix_valid("campus/commons"), '
+                 'base_path_prefix_valid("bad\\n"), base_path_prefix_valid("a/../b"), '
+                 'base_path_prefix_valid("a//b"), base_path_prefix_valid("")]);')
+        check('base path prefix validator rejects newline and traversal segments',
+              seg.returncode == 0 and seg.stdout.strip() == '[true,false,false,false,true]',
+              seg.stdout.strip() or seg.stderr)
 
         # Fresh arbitrary-prefix subfolder layout.
         code, hd, _ = req(session(follow=False), base, PREFIX + '/')
@@ -334,6 +342,15 @@ try:
             code, hd, body = req(opb, base, '/install.php?step=owner')
             mb = token(body)
         if mb:
+            # Seed an invalid existing config.php so the installer's own guard
+            # (not just base_path() detection) must refuse to carry it over.
+            seed = sh('docker', 'exec', NAME, 'php', '-r',
+                      'file_put_contents("/srv/root/config.php", "<?php return " . var_export(['
+                      '"mysql_host" => "retrobb-mysql", "mysql_port" => 3306, '
+                      '"mysql_db" => "' + BAD_DB + '", "mysql_user" => "retrobb", '
+                      '"mysql_pass" => "retrobb", "base_path" => "/bad\\n"], true) . ";");')
+            check('invalid-base installer: seeded invalid existing base path',
+                  seed.returncode == 0, seed.stderr)
             q = urllib.parse.urlencode({'__rb_script_name': '/bad x/index.php'})
             code, hd, body = req(opb, base, '/install.php?' + q, {
                 'form_step': 'owner', 'csrf': mb, 'admin_user': 'root_owner',
