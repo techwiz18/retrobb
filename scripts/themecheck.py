@@ -1,6 +1,7 @@
 import os, re, struct, subprocess, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import csrf as csrf_token, field_value, input_attrs
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 cj = http.cookiejar.CookieJar()
@@ -27,7 +28,7 @@ def session():
     return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
 
 def csrf_of(html):
-    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    return csrf_token(html)
 
 def login(opener, u, p):
     html = opener.open(base + '/login').read().decode()
@@ -100,12 +101,11 @@ theme_page = adm.open(base + '/admin/theme').read().decode()
 check('theme page renders for super admin',
       'AdminCP — Theme' in theme_page and 'name="tok[' in theme_page)
 check('theme page no longer renders the tagline input',
-      re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', theme_page) is None)
+      input_attrs(theme_page, 'board_tagline') is None)
 
 # prior tagline so the suite leaves the board as it found it
 settings_page = adm.open(base + '/admin/settings').read().decode()
-tagline_input = re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', settings_page)
-prior_tagline = re.search(r'\bvalue="([^"]*)"', tagline_input.group(0)).group(1)
+prior_tagline = field_value(settings_page, 'board_tagline')
 
 # Round-trip: one token per skin/mode, a renamed label, a new tagline.
 # The tagline is a settings field (issue #280); theme saves still carry the
