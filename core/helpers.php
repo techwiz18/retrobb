@@ -194,8 +194,8 @@ function base_path(): string
         if ($raw === null) {
             $raw = '';
             if (PHP_SAPI !== 'cli'
-                && (preg_match('#^/(?:(.*)/)?public/(?:index|install)\.php$#', $script, $m)
-                    || preg_match('#^/(?:(.*)/)?(?:index|install)\.php$#', $script, $m))) {
+                && (preg_match('#^/(?:(.*)/)?public/(?:index|install)\.php\z#', $script, $m)
+                    || preg_match('#^/(?:(.*)/)?(?:index|install)\.php\z#', $script, $m))) {
                 $prefix = isset($m[1]) ? $m[1] : '';
                 if (base_path_prefix_valid($prefix)) {
                     $raw = $prefix;

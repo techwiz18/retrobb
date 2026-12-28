@@ -133,6 +133,7 @@ try:
             ('dotdot segment', '/a/../b/index.php', ''),
             ('leading dotdot', '/../index.php', ''),
             ('empty segment', '/a//b/index.php', ''),
+            ('trailing newline script', '/campus/commons/index.php\n', ''),
             ('unrecognized script', '/foo/bar.php', ''),
         ]:
             q = urllib.parse.urlencode({'__base_path_probe': script})
