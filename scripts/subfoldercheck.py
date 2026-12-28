@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test') + '-subfolder'
 DB = os.environ.get('RETROBB_INSTALL_DB', 'retrobb_install_check') + '_sub'
 BAD_DB = DB + '_bad'
+EMPTY_DB = DB + '_empty'
 PREFIX = '/campus/commons'  # arbitrary, nested, not /techwiz
 
 ROUTER = r'''<?php
@@ -118,6 +119,18 @@ try:
         code, _, body = req(session(follow=False), base, '/install.php')
         check('fresh root: installer resolves without a loop',
               code == 200 and 'Before we begin' in body, '%s %s' % (code, body[:80]))
+
+        # In-process config.php changes are observed, not hidden by a static cache.
+        chg = sh('docker', 'exec', NAME, 'php', '-r',
+                 '$f="/srv/root/config.php"; require "/srv/root/core/helpers.php"; $out=[]; try {'
+                 '$out[]=base_path();'
+                 'file_put_contents($f,"<?php return [\'base_path\'=>\'/inproc-one\'];"); $out[]=base_path();'
+                 'file_put_contents($f,"<?php return [\'base_path\'=>\'/inproc-two\'];"); $out[]=base_path();'
+                 'file_put_contents($f,"<?php return [\'base_path\'=>\'\'];"); $out[]=base_path();'
+                 '} finally { @unlink($f); } echo json_encode($out, JSON_UNESCAPED_SLASHES);')
+        check('config.php base_path changes are observed in one process',
+              chg.returncode == 0 and chg.stdout.strip() == '["","/inproc-one","/inproc-two",""]',
+              chg.stdout.strip() or chg.stderr)
 
         # Detected prefixes accept URL-safe segments only: traversal, empty
         # segments and unsafe characters yield ''; valid nested paths detect.
@@ -299,6 +312,80 @@ try:
             check('subfolder board: forum canonical redirect carries one prefix',
                   code == 301 and hd.get('Location') == want, '%s %s' % (code, hd.get('Location')))
 
+        # An explicit empty base_path key is carried over verbatim on reinstall;
+        # env stays external and still wins at runtime.
+        sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
+           "DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
+           "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
+           % (EMPTY_DB, EMPTY_DB, EMPTY_DB))
+        ope = session(follow=False)
+        code, hd, body = req(ope, base, '/install.php?step=database')
+        me = token(body)
+        check('empty-base installer: database step renders', code == 200 and bool(me), code)
+        if me:
+            code, hd, body = req(ope, base, '/install.php', {
+                'form_step': 'database', 'csrf': me,
+                'mysql_host': 'retrobb-mysql', 'mysql_port': '3306',
+                'mysql_db': EMPTY_DB, 'mysql_user': 'retrobb', 'mysql_pass': 'retrobb',
+            }, method='POST')
+            check('empty-base installer: database step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=board',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(ope, base, '/install.php?step=board',
+                                 headers={'Host': 'root.example.test'})
+            me = token(body)
+        if me:
+            code, hd, body = req(ope, base, '/install.php', {
+                'form_step': 'board', 'csrf': me, 'board_name': 'Root Board',
+                'board_tagline': 't', 'board_url': '', 'default_skin': 'classic',
+                'default_theme': 'auto', 'theme_auto': '1',
+            }, method='POST')
+            check('empty-base installer: board step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=features',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(ope, base, '/install.php?step=features')
+            me = token(body)
+        if me:
+            code, hd, body = req(ope, base, '/install.php', {
+                'form_step': 'features', 'csrf': me, 'feature_alerts': '1',
+                'feature_mentions': '1', 'feature_reactions': '1', 'feature_pms': '1',
+            }, method='POST')
+            check('empty-base installer: features step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=owner',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(ope, base, '/install.php?step=owner')
+            me = token(body)
+        if me:
+            seed = sh('docker', 'exec', NAME, 'php', '-r',
+                      'file_put_contents("/srv/root/config.php", "<?php return " . var_export(['
+                      '"mysql_host" => "retrobb-mysql", "mysql_port" => 3306, '
+                      '"mysql_db" => "' + EMPTY_DB + '", "mysql_user" => "retrobb", '
+                      '"mysql_pass" => "retrobb", "base_path" => ""], true) . ";");')
+            check('empty-base installer: seeded explicit empty base path',
+                  seed.returncode == 0, seed.stderr)
+            code, hd, body = req(ope, base, '/install.php', {
+                'form_step': 'owner', 'csrf': me, 'admin_user': 'root_owner',
+                'admin_email': 'root_owner@example.test',
+                'admin_pass': 'password123', 'admin_pass2': 'password123',
+            }, method='POST')
+            check('empty-base installer: install completes',
+                  code == 200 and 'Welcome aboard' in body, code)
+        cfg = sh('docker', 'exec', NAME, 'php', '-r',
+                 '$c = require "/srv/root/config.php"; echo json_encode(['
+                 'array_key_exists("base_path", $c), $c["base_path"] ?? null]);')
+        check('empty-base installer: config.php keeps explicit empty base_path',
+              cfg.returncode == 0 and cfg.stdout.strip() == '[true,""]', cfg.stdout.strip() or cfg.stderr)
+        envbase = sh('docker', 'exec', '-e', 'RETROBB_BASE_PATH=/forced', NAME, 'php', '-r',
+                     'require "/srv/root/core/helpers.php"; echo base_path();')
+        check('empty-base: env remains external and wins over explicit empty base_path',
+              envbase.returncode == 0 and envbase.stdout.strip() == '/forced',
+              envbase.stdout.strip() or envbase.stderr)
+
+        # Restore the root copy for the next installer run.
+        sh('docker', 'exec', NAME, 'sh', '-c',
+           'rm -f /srv/root/config.php /srv/root/storage/installed.lock '
+           '&& cp /app/public/install.php /srv/root/public/install.php')
+
         # Installer must refuse to persist a detected base path with invalid
         # characters (a vulnerable front end could leave SCRIPT_NAME unvalidated).
         sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
@@ -364,10 +451,12 @@ try:
                  '$c = require "/srv/root/config.php"; echo array_key_exists("base_path", $c) ? $c["base_path"] : "<unset>";')
         check('invalid-base installer: config.php omits invalid base path',
               cfg.returncode == 0 and cfg.stdout.strip() == '<unset>', cfg.stdout.strip() or cfg.stderr)
+
 finally:
     sh('docker', 'rm', '-f', NAME)
     sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
-       "DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`;" % (DB, BAD_DB))
+       "DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`;"
+       % (DB, BAD_DB, EMPTY_DB))
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
 

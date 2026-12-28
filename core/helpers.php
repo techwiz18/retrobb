@@ -167,15 +167,9 @@ function base_path_prefix_valid(string $prefix): bool
  */
 function base_path(): string
 {
-    static $cache = null;
-    static $key = null;
+    // Read config each call: tests and long-lived processes can rewrite it.
     $env = getenv('RETROBB_BASE_PATH');
     $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-    $cacheKey = $env === false ? PHP_SAPI . ':' . $script : 'env:' . $env;
-    if ($cache !== null && $key === $cacheKey) {
-        return $cache;
-    }
-    $key = $cacheKey;
     if ($env !== false) {
         $raw = $env;
     } else {
@@ -204,8 +198,7 @@ function base_path(): string
         }
     }
     $normal = '/' . trim((string) $raw, '/');
-    $cache = $normal === '/' ? '' : $normal;
-    return $cache;
+    return $normal === '/' ? '' : $normal;
 }
 
 /**
