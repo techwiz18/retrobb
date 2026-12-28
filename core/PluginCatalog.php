@@ -105,6 +105,8 @@ final class PluginCatalog
             }
             if (!preg_match('/^[A-Za-z0-9_-]+$/', $entry['id'])) {
                 $skipped[] = $label . ': id must use letters, digits, - and _';
+            } elseif (!preg_match('/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/', $entry['version'])) {
+                $skipped[] = $label . ': version must use letters, digits, . + _ - (max 64 characters)';
             } elseif (!preg_match('/^[0-9a-f]{64}$/i', $entry['sha256'])) {
                 $skipped[] = $label . ': sha256 must be 64 hex characters';
             } elseif (!self::allowedUrl($entry['zip_url'])) {

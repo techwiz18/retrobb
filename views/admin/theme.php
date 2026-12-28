@@ -41,7 +41,7 @@ $lowPairs = isset($_GET['saved']) ? \RetroBB\Core\Theme::failingPairs($palette) 
 <fieldset style="margin:12px 0 0;border:1px solid var(--border);padding:6px 8px"><legend><?= e($groupLabel) ?></legend>
 <?php foreach ($groupToks as $tok): ?>
 <?php $val = (string) ($cur[$tok] ?? ''); $fid = 'in-' . $skin . '-' . $mode . '-' . $tok; ?>
-<label style="display:inline-block;margin:0 10px 8px 0"><?= e($tok) ?><br><input type="color" aria-hidden="true" tabindex="-1" value="<?= e($val !== '' && \RetroBB\Core\Theme::isColour($val) ? $val : '#000000') ?>" oninput="document.getElementById('<?= e($fid) ?>').value=this.value" style="width:28px;height:20px;padding:0;vertical-align:-3px">
+<label style="display:inline-block;margin:0 10px 8px 0"><?= e($tok) ?><br><input type="color" aria-hidden="true" tabindex="-1" value="<?= e($val !== '' && \RetroBB\Core\Theme::isColour($val) ? $val : '#000000') ?>" oninput="this.nextElementSibling.value=this.value" style="width:28px;height:20px;padding:0;vertical-align:-3px">
 <input id="<?= e($fid) ?>" name="tok[<?= e($skin) ?>][<?= e($mode) ?>][<?= e($tok) ?>]" value="<?= e($val) ?>" placeholder="shipped" size="9" style="width:80px"></label>
 <?php endforeach; ?>
 </fieldset>

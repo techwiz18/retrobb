@@ -1,0 +1,1 @@
+- Plugin catalogs: reject entries whose `version` is not a bounded version string, and move plugin and catalog confirmation text out of inline JavaScript so a malicious catalog cannot inject script into AdminCP.

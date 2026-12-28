@@ -450,6 +450,7 @@ try:
     cat_down = 'zz214-down-%d' % PID
     cat_new = 'zz214-new-%d' % PID
     cat_other = 'zz214-other-%d' % PID
+    cat_xss = 'zz290-xss-%d' % PID
     sha = 'a' * 64
 
     def entry(pid_, version, **over):
@@ -471,6 +472,7 @@ try:
         entry(cat_inst, '1.0.0'),
         entry(cat_upd, '1.10.0'),
         entry(cat_down, '0.9.0'),
+        entry(cat_xss, "99.0.0'+(alert(1),'x')+'"),
         {k: v for k, v in entry('zz214-nosha-%d' % PID, '1.0.0').items() if k != 'sha256'},
         entry('zz214-badsha-%d' % PID, '1.0.0', sha256='xyz'),
         entry('zz214-ftp-%d' % PID, '1.0.0', zip_url='ftp://example.org/p.zip'),
@@ -489,7 +491,8 @@ try:
     write_plugin(cat_inst, inst_manifest(cat_inst, '1.0.0'), footer('zz214-m1'))
     write_plugin(cat_upd, inst_manifest(cat_upd, '1.9.0'), footer('zz214-m2'))
     write_plugin(cat_down, inst_manifest(cat_down, '1.0.0'), footer('zz214-m3'))
-    catalog_fixtures.extend([cat_inst, cat_upd, cat_down])
+    write_plugin(cat_xss, inst_manifest(cat_xss, '1.0.0'), footer('zz214-m4'))
+    catalog_fixtures.extend([cat_inst, cat_upd, cat_down, cat_xss])
 
     def stored_catalogs():
         return setting('plugin_catalogs')
@@ -554,6 +557,18 @@ try:
           and 'skipped' in page.lower())
     check('entries with a bad digest, scheme or id are skipped',
           all(entry_block(page, i) == '' for i in ('zz214-badsha-%d' % PID, 'zz214-ftp-%d' % PID, 'zz214/slash')))
+    check('an entry with a quote-bearing catalog version is skipped',
+          entry_block(page, cat_xss) == '' and 'version must' in page.lower(),
+          entry_block(page, cat_xss)[:300])
+    # Markup contract: views/admin/_plugin_catalogs.php and views/admin/plugins.php
+    # emit data-confirm, and public/assets/forum.js consumes it to show the
+    # confirmation dialog. The scan for onsubmit= is the subject: it guards the
+    # inline-JS seam this test exists to keep closed.
+    check('catalog forms confirm through data attributes, not inline JS',
+          'onsubmit=' not in page and 'data-confirm="Update ' in upd_b
+          and 'data-confirm="Install ' in new_b, upd_b[:400])
+    check('uninstall confirm is passed through a data attribute',
+          'data-confirm="Uninstall ' in page, page[:200])
     check('listing never changed any plugin state',
           row_state(cat_new) == '0\t-1' and not os.path.isdir(os.path.join(PLUGINS, cat_new)))
 
