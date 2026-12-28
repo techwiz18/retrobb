@@ -167,15 +167,30 @@ function base_path_prefix_valid(string $prefix): bool
  */
 function base_path(): string
 {
-    // Read config each call: tests and long-lived processes can rewrite it.
+    static $cache = null;
+    static $key = null;
     $env = getenv('RETROBB_BASE_PATH');
     $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+    if ($env !== false) {
+        $cacheKey = 'env:' . $env;
+        $cfgFile = '';
+        $cfgText = null;
+    } else {
+        $cfgFile = dirname(__DIR__) . '/config.php';
+        // Key on config contents so in-process rewrites (and same-second,
+        // same-size edits) are observed, without re-requiring it every call.
+        $cfgText = is_file($cfgFile) ? (string) @file_get_contents($cfgFile) : null;
+        $cacheKey = PHP_SAPI . ':' . $script . ':' . ($cfgText ?? '<none>');
+    }
+    if ($cache !== null && $key === $cacheKey) {
+        return $cache;
+    }
+    $key = $cacheKey;
     if ($env !== false) {
         $raw = $env;
     } else {
         $raw = null;
-        $cfgFile = dirname(__DIR__) . '/config.php';
-        if (is_file($cfgFile)) {
+        if ($cfgText !== null) {
             try {
                 $cfg = require $cfgFile;
                 if (is_array($cfg) && array_key_exists('base_path', $cfg)) {
@@ -198,7 +213,8 @@ function base_path(): string
         }
     }
     $normal = '/' . trim((string) $raw, '/');
-    return $normal === '/' ? '' : $normal;
+    $cache = $normal === '/' ? '' : $normal;
+    return $cache;
 }
 
 /**
