@@ -141,23 +141,44 @@ function board_logo_url(): string
 }
 
 /**
- * Subpath deployment prefix (reverse-proxy setups): leading /, no trailing
- * slash, '' when the board serves from the domain root. Env wins over
- * config.php; never written by the installer.
+ * Base path: leading /, no trailing slash, '' when the board serves from the
+ * domain root. Env wins over config.php's explicit base_path; otherwise derive
+ * it from a recognized entry script URL so a package-root upload inside a site
+ * folder works without configuration. CLI and unrecognized scripts detect ''.
  */
 function base_path(): string
 {
     static $cache = null;
-    if ($cache !== null) {
+    static $key = null;
+    $env = getenv('RETROBB_BASE_PATH');
+    $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+    $cacheKey = $env === false ? PHP_SAPI . ':' . $script : 'env:' . $env;
+    if ($cache !== null && $key === $cacheKey) {
         return $cache;
     }
-    $raw = getenv('RETROBB_BASE_PATH');
-    if ($raw === false) {
-        try {
-            $cfg = require dirname(__DIR__) . '/config.php';
-            $raw = $cfg['base_path'] ?? '';
-        } catch (\Throwable) {
+    $key = $cacheKey;
+    if ($env !== false) {
+        $raw = $env;
+    } else {
+        $raw = null;
+        $cfgFile = dirname(__DIR__) . '/config.php';
+        if (is_file($cfgFile)) {
+            try {
+                $cfg = require $cfgFile;
+                if (is_array($cfg) && array_key_exists('base_path', $cfg)) {
+                    $raw = (string) $cfg['base_path'];
+                }
+            } catch (\Throwable $e) {
+                error_log('RetroBB base_path: could not read config.php: ' . $e->getMessage());
+            }
+        }
+        if ($raw === null) {
             $raw = '';
+            if (PHP_SAPI !== 'cli'
+                && (preg_match('#^/(?:(.*)/)?public/(?:index|install)\.php$#', $script, $m)
+                    || preg_match('#^/(?:(.*)/)?(?:index|install)\.php$#', $script, $m))) {
+                $raw = isset($m[1]) ? trim($m[1], '/') : '';
+            }
         }
     }
     $normal = '/' . trim((string) $raw, '/');

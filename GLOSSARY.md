@@ -111,6 +111,12 @@ _Avoid_: Readable topic, allowed topic
 The configured public address of the board. Its host is the canonical host.
 _Avoid_: Site URL, base URL
 
+**Base path**:
+The leading URL path under which the board is served when it is not at a
+domain root, such as `/forum`; empty for a root installation. A board uploaded
+into a site subfolder has that subfolder as its base path.
+_Avoid_: Subpath prefix, subfolder, mount point
+
 **Canonical host**:
 The hostname in the Board URL. Every other hostname is foreign.
 _Avoid_: Public host, domain
