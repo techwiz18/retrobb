@@ -1,1 +1,0 @@
-- `hygienecheck` rejects PHP values inside inline `on*` event-handler attributes in `views/`, and the AdminCP theme colour picker uses a static sibling update instead of an interpolated handler id.

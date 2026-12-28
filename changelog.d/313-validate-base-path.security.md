@@ -1,1 +1,0 @@
-- Harden base-path detection for subfolder installs: only URL-safe path segments are accepted from the entry script URL (no traversal or empty segments), and the installer refuses to persist an invalid base path.
