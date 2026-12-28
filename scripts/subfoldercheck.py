@@ -6,7 +6,7 @@ config.php, and the board routes, assets, sitemap, 404, canonical links, forms,
 login next and cookies all stay under it. The prefix is arbitrary (not the
 reporter's /techwiz) and may be nested. Root installs stay at the root.
 """
-import os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
 from _webtest import csrf, request, session, sql
@@ -14,6 +14,7 @@ from _webtest import csrf, request, session, sql
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test') + '-subfolder'
 DB = os.environ.get('RETROBB_INSTALL_DB', 'retrobb_install_check') + '_sub'
+BAD_DB = DB + '_bad'
 PREFIX = '/campus/commons'  # arbitrary, nested, not /techwiz
 
 ROUTER = r'''<?php
@@ -21,13 +22,22 @@ declare(strict_types=1);
 // Test router that reproduces the package-root .htaccess layout: real files
 // under public/ serve as-is, everything else boots public/index.php, and
 // SCRIPT_NAME names the entry script the way Apache does after a rewrite.
+if (isset($_GET['__base_path_probe'])) {
+    $_SERVER['SCRIPT_NAME'] = (string) $_GET['__base_path_probe'];
+    require '/srv/root/core/helpers.php';
+    echo base_path();
+    return true;
+}
+if (isset($_GET['__rb_script_name'])) {
+    $GLOBALS['rb_script_name'] = (string) $_GET['__rb_script_name'];
+}
 function rb_serve(string $prefix, string $root, string $rest): bool
 {
     $rel = ltrim($rest, '/');
     $candidate = $root . '/public/' . $rel;
     if ($rel !== '' && is_file($candidate)) {
         if (str_ends_with($candidate, '.php')) {
-            $_SERVER['SCRIPT_NAME'] = $prefix . '/public/' . $rel;
+            $_SERVER['SCRIPT_NAME'] = $GLOBALS['rb_script_name'] ?? ($prefix . '/public/' . $rel);
             require $candidate;
             return true;
         }
@@ -42,7 +52,7 @@ function rb_serve(string $prefix, string $root, string $rest): bool
         readfile($candidate);
         return true;
     }
-    $_SERVER['SCRIPT_NAME'] = $prefix . '/public/index.php';
+    $_SERVER['SCRIPT_NAME'] = $GLOBALS['rb_script_name'] ?? ($prefix . '/public/index.php');
     require $root . '/public/index.php';
     return true;
 }
@@ -108,6 +118,27 @@ try:
         code, _, body = req(session(follow=False), base, '/install.php')
         check('fresh root: installer resolves without a loop',
               code == 200 and 'Before we begin' in body, '%s %s' % (code, body[:80]))
+
+        # Detected prefixes accept URL-safe segments only: traversal, empty
+        # segments and unsafe characters yield ''; valid nested paths detect.
+        for label, script, want in [
+            ('root entry', '/index.php', ''),
+            ('nested entry', '/campus/commons/index.php', '/campus/commons'),
+            ('nested public entry', '/campus/commons/public/install.php', '/campus/commons'),
+            ('url-safe segments', '/a~b/c.d_e-f/index.php', '/a~b/c.d_e-f'),
+            ('angle bracket', '/bad<script>/index.php', ''),
+            ('space', '/bad path/index.php', ''),
+            ('percent', '/bad%20path/index.php', ''),
+            ('dot segment', '/a/./b/index.php', ''),
+            ('dotdot segment', '/a/../b/index.php', ''),
+            ('leading dotdot', '/../index.php', ''),
+            ('empty segment', '/a//b/index.php', ''),
+            ('unrecognized script', '/foo/bar.php', ''),
+        ]:
+            q = urllib.parse.urlencode({'__base_path_probe': script})
+            code, _, body = req(session(follow=False), base, '/?' + q)
+            check('base path detection: ' + label,
+                  code == 200 and body == want, '%s %r (want %r)' % (code, body, want))
 
         # Fresh arbitrary-prefix subfolder layout.
         code, hd, _ = req(session(follow=False), base, PREFIX + '/')
@@ -258,10 +289,67 @@ try:
             code, hd, body = req(session(follow=False), base, PREFIX + '/forum/wrong-%s.f%s' % (fslug, fid))
             check('subfolder board: forum canonical redirect carries one prefix',
                   code == 301 and hd.get('Location') == want, '%s %s' % (code, hd.get('Location')))
+
+        # Installer must refuse to persist a detected base path with invalid
+        # characters (a vulnerable front end could leave SCRIPT_NAME unvalidated).
+        sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
+           "DROP DATABASE IF EXISTS `%s`; CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
+           "COLLATE utf8mb4_unicode_ci; GRANT ALL ON `%s`.* TO 'retrobb'@'%%'; FLUSH PRIVILEGES;"
+           % (BAD_DB, BAD_DB, BAD_DB))
+        opb = session(follow=False)
+        code, hd, body = req(opb, base, '/install.php?step=database')
+        mb = token(body)
+        check('invalid-base installer: database step renders', code == 200 and bool(mb), code)
+        if mb:
+            code, hd, body = req(opb, base, '/install.php', {
+                'form_step': 'database', 'csrf': mb,
+                'mysql_host': 'retrobb-mysql', 'mysql_port': '3306',
+                'mysql_db': BAD_DB, 'mysql_user': 'retrobb', 'mysql_pass': 'retrobb',
+            }, method='POST')
+            check('invalid-base installer: database step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=board',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(opb, base, '/install.php?step=board',
+                                 headers={'Host': 'root.example.test'})
+            mb = token(body)
+        if mb:
+            code, hd, body = req(opb, base, '/install.php', {
+                'form_step': 'board', 'csrf': mb, 'board_name': 'Root Board',
+                'board_tagline': 't', 'board_url': '', 'default_skin': 'classic',
+                'default_theme': 'auto', 'theme_auto': '1',
+            }, method='POST')
+            check('invalid-base installer: board step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=features',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(opb, base, '/install.php?step=features')
+            mb = token(body)
+        if mb:
+            code, hd, body = req(opb, base, '/install.php', {
+                'form_step': 'features', 'csrf': mb, 'feature_alerts': '1',
+                'feature_mentions': '1', 'feature_reactions': '1', 'feature_pms': '1',
+            }, method='POST')
+            check('invalid-base installer: features step passes',
+                  code == 302 and hd.get('Location') == '/install.php?step=owner',
+                  '%s %s' % (code, hd.get('Location')))
+            code, hd, body = req(opb, base, '/install.php?step=owner')
+            mb = token(body)
+        if mb:
+            q = urllib.parse.urlencode({'__rb_script_name': '/bad x/index.php'})
+            code, hd, body = req(opb, base, '/install.php?' + q, {
+                'form_step': 'owner', 'csrf': mb, 'admin_user': 'root_owner',
+                'admin_email': 'root_owner@example.test',
+                'admin_pass': 'password123', 'admin_pass2': 'password123',
+            }, method='POST')
+            check('invalid-base installer: install completes',
+                  code == 200 and 'Welcome aboard' in body, code)
+        cfg = sh('docker', 'exec', NAME, 'php', '-r',
+                 '$c = require "/srv/root/config.php"; echo array_key_exists("base_path", $c) ? $c["base_path"] : "<unset>";')
+        check('invalid-base installer: config.php omits invalid base path',
+              cfg.returncode == 0 and cfg.stdout.strip() == '<unset>', cfg.stdout.strip() or cfg.stderr)
 finally:
     sh('docker', 'rm', '-f', NAME)
     sh('docker', 'exec', 'retrobb-mysql', 'mysql', '-uroot', '-proot', '-e',
-       "DROP DATABASE IF EXISTS `%s`;" % DB)
+       "DROP DATABASE IF EXISTS `%s`; DROP DATABASE IF EXISTS `%s`;" % (DB, BAD_DB))
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
 
