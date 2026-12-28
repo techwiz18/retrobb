@@ -4,6 +4,22 @@ Internal changes for developers and contributors, release by release. For board 
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-28
+### Internal
+- The cPanel bench deploys configured and fresh package-root fixtures under a nested prefix (`/garden/board`, `/garden/forum`); `scripts/cpanelcheck.py` exercises the real root `.htaccess` for installer redirect, assets, routing, 404 and code/data forbid rules (#317).
+- Add regression coverage for explicit `base_path` config precedence, reinstall preserving an existing `base_path`, unrecognized entry scripts, and the `public/` document-root root layout.
+- Test SQL helpers reject database names outside `retrobb_[A-Za-z0-9_]+` before running SQL (issue #314).
+- `hygienecheck` rejects PHP values inside inline `on*` event-handler attributes in `views/`, and the AdminCP theme colour picker uses a static sibling update instead of an interpolated handler id.
+- Added the 2026-12-27 security audit report (`docs/security/audit-2026-12-27.md`) covering v1.0.0 at `14d6d03`: 1 High, 6 Medium and 14 Low findings, tracked as issues #290–#310.
+- Agent-environment retro: `scripts/ticket-worktree.sh` accepts `--allow-dirty` (documented in `docs/agents/ticket-worker.md`) so an operator's uncommitted main-checkout work does not block worktree creation; `hygienecheck` rejects new empty catch blocks against a documented baseline; `doccheck` ignores `public_html/` and `www/` deployment examples; `_webtest.py` documents its `request()`/`session(follow=False)`/`sql(db=...)` helpers.
+- Split the changelog into an admin-facing `CHANGELOG.md` and a developer-facing `DEVELOPER_CHANGELOG.md`: `internal` fragments assemble into the developer file, the rest into the admin file, and `doccheck --release` checks that both `[Unreleased]` sections are cut. The project website publishes both pages (Admin changelog and Developer changelog) from the allowlist, and `docs/ops/release.md` defines a sectioned release-notes template.
+- README trimmed of old version history and stale notes, updated for the current 1.0 feature set and without a named AI model in the acknowledgements; the website Roadmap and Features pages match.
+- Add `scripts/release-detector.py`, the offline-tested decision script that compares GitHub Releases bookmarks for RetroBB and OpenCredits, batches pending releases oldest-first into one session prompt, and outputs the next state without committing it until the prompt send is accepted.
+- New `docs/ops/release-announcements.md` is the procedure for announcing RetroBB and OpenCredits releases: house style and BBCode rules, caps and condensation, posting through the live-only `release-hook` plugin and its retry matrix, failure issues and manual recovery, and the rollout, probes, secret rotation and off-switch runbook, including the route's security posture.
+- Release-hook HTTP suite covers transactional record/topic rollback, soft-deleted and purged-topic repeats, duplicate-key concurrency and flood-window ordering; the live-only plugin re-checks the record before reporting `429` when a concurrent call commits (#16).
+- Live-only `plugins/release-hook/` is carried forward by `scripts/build-live.sh`, accepted as site-only by `scripts/branchcheck.py`, excluded from the runtime set and release zips, and covered by `scripts/releasehooktest.py` (which materialises the plugin from `origin/live` and cleans up afterward) plus `scripts/livebuildtest.py`.
+- The `POST /release-hook` route's security posture (shared-secret header, no session/CSRF, fixed config author and forums, setup-first 500 checks, 404 kill switches) is documented in `docs/security/release-hook.md` and the route-matrix plugin note.
+
 ## [1.0.0] - 2026-12-27
 ### Internal
 - Every POST form names its `action`, and `hygienecheck` fails on one that does not. `AuthController::registerSubmit()` reads the return path from a `next` field first, then from the query string, as sign-in does. New suite `formactiontest` submits forms where a browser would.

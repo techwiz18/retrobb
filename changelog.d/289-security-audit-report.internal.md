@@ -1,1 +1,0 @@
-- Added the 2026-12-27 security audit report (`docs/security/audit-2026-12-27.md`) covering v1.0.0 at `14d6d03`: 1 High, 6 Medium and 14 Low findings, tracked as issues #290–#310.

@@ -1,1 +1,0 @@
-- Move the board tagline setting from the Theme page to Settings, beside the other board settings; theme saves no longer change it.

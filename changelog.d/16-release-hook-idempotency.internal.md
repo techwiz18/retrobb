@@ -1,1 +1,0 @@
-- Release-hook HTTP suite covers transactional record/topic rollback, soft-deleted and purged-topic repeats, duplicate-key concurrency and flood-window ordering; the live-only plugin re-checks the record before reporting `429` when a concurrent call commits (#16).

@@ -1,1 +1,0 @@
-- Add regression coverage for explicit `base_path` config precedence, reinstall preserving an existing `base_path`, unrecognized entry scripts, and the `public/` document-root root layout.

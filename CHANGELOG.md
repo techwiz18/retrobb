@@ -4,6 +4,21 @@ What changed for board administrators and operators, release by release. For int
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-28
+### Changed
+- Project website: the home page opens with a framed board screenshot and Download / See it live actions, followed by a three-column board-index link grid in a wider 1040px frame with a single-line nav; all three skins and light/dark/auto themes still work (#281).
+### Fixed
+- Harden `base_path` config handling: in-process `config.php` changes are
+  observed again, and reinstalling over a config with an explicit empty
+  `base_path` keeps that key instead of falling back to path detection.
+- Mail links keep the subfolder base path when the Board URL is set to a bare
+  domain without a path (issue #312).
+- Install RetroBB from a package-root upload inside a site subfolder (any name or depth): the installer redirect and routing keep the base path, the wizard writes it into `config.php`, and assets, forms, canonical links, login redirects and cookie paths stay under that base path. Root installs are unchanged.
+- Move the board tagline setting from the Theme page to Settings, beside the other board settings; theme saves no longer change it.
+### Security
+- Harden base-path detection for subfolder installs: only URL-safe path segments are accepted from the entry script URL (no traversal or empty segments), and the installer refuses to persist an invalid base path.
+- Plugin catalogs: reject entries whose `version` is not a bounded version string, and move plugin and catalog confirmation text out of inline JavaScript so a malicious catalog cannot inject script into AdminCP.
+
 ## [1.0.0] - 2026-12-27
 ### Added
 - A **Staff-only posting** button on the forum permissions page sets it up in
