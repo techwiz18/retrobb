@@ -119,6 +119,31 @@ try:
         env={'RETROBB_BASE_PATH': PREFIX})
     check('canonical_url never doubles the prefix', out == '/forum/topic/x.t1', out or err)
 
+    # Host-only board_url on a subpath deploy (#312): absolute mail links must
+    # still carry the base path, exactly once.
+    before = sql("SELECT `value` FROM settings WHERE `key`='board_url'")
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','https://example.com') "
+        "ON DUPLICATE KEY UPDATE `value`='https://example.com'")
+    try:
+        out, err, rc = php(
+            'require "/app/core/Db.php"; require "/app/core/helpers.php"; require "/app/core/Router.php"; '
+            'echo json_encode([canonical_absolute_url("/reset-password?token=x"), '
+            'canonical_absolute_url("/forum/reset-password?token=x")]);',
+            env={'RETROBB_BASE_PATH': PREFIX})
+        try:
+            links = json.loads(out) if rc == 0 else []
+        except ValueError:
+            links = []
+        check('host-only board_url adds the base path to absolute links once',
+              links == ['https://example.com/forum/reset-password?token=x'] * 2, out or err)
+    finally:
+        if before == '':
+            sql("DELETE FROM settings WHERE `key`='board_url'")
+        else:
+            q = before.replace("'", "''")
+            sql("INSERT INTO settings (`key`,`value`) VALUES ('board_url','%s') "
+                "ON DUPLICATE KEY UPDATE `value`='%s'" % (q, q))
+
     # --- root deployment is unchanged -------------------------------------
     code, loc, page = get(BASE, '/login')
     check('root: app route still 200', code == 200, '%s %s' % (code, loc))
