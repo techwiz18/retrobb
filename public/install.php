@@ -499,11 +499,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
                 'mysql_user' => $values['mysql_user'],
                 'mysql_pass' => $values['mysql_pass'],
             ];
-            if (isset($oldCfg['base_path']) && is_string($oldCfg['base_path']) && trim($oldCfg['base_path']) !== '') {
-                $cfg['base_path'] = $oldCfg['base_path'];
+            $existingRaw = isset($oldCfg['base_path']) && is_string($oldCfg['base_path'])
+                ? $oldCfg['base_path'] : '';
+            $existingBase = trim($existingRaw, '/');
+            if ($existingBase !== '' && \base_path_prefix_valid($existingBase)) {
+                $cfg['base_path'] = $existingRaw;
             } elseif (getenv('RETROBB_BASE_PATH') === false) {
                 $detectedBase = \base_path();
-                if ($detectedBase !== '') {
+                if ($detectedBase !== '' && \base_path_prefix_valid(ltrim($detectedBase, '/'))) {
                     $cfg['base_path'] = $detectedBase;
                 }
             }
