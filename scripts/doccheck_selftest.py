@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from doccheck import prerelease_claims
+from doccheck import looks_like_path, prerelease_claims
 
 CASES = [
     # label, README text, expected claims
@@ -26,9 +26,22 @@ CASES = [
 ]
 
 
+PATH_CASES = [
+    # label, token, expected is-a-repo-path
+    ('host deployment example', 'public_html/forum', False),
+    ('www deployment example', 'www/forum', False),
+    ('nested deployment example', 'public_html/sites/forum', False),
+    ('repo path still checked', 'core/helpers.php', True),
+    ('missing repo-looking path still checked', 'scripts/nope.py', True),
+]
+
+
 def main():
     for label, text, want in CASES:
         got = prerelease_claims(text)
+        check(label, got == want, 'got %r, want %r' % (got, want))
+    for label, token, want in PATH_CASES:
+        got = looks_like_path(token)
         check(label, got == want, 'got %r, want %r' % (got, want))
     finish()
 

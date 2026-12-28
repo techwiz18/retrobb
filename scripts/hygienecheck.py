@@ -214,6 +214,47 @@ def config_require_once_problems():
     return problems
 
 
+# Empty catches degrade silently (CODING_STANDARDS.md "Failures leave a trace").
+# Existing best-effort cleanup/telemetry catches predate this check; keep their
+# per-file counts as the baseline. Do not add entries: log the cause instead.
+EMPTY_CATCH_BASELINE = {
+    'controllers/AuthController.php': 3,
+    'controllers/ImportController.php': 1,
+    'controllers/MfaController.php': 1,
+    'controllers/SitemapController.php': 1,
+    'core/Bootstrap.php': 1,
+    'core/helpers.php': 3,
+    'models/EmailVerification.php': 1,
+    'models/Mfa.php': 1,
+    'models/Notification.php': 2,
+    'models/PasswordReset.php': 2,
+    'models/PendingErasure.php': 1,
+    'models/Pm.php': 1,
+    'models/RememberToken.php': 3,
+    'models/Topic.php': 1,
+    'models/TopicRead.php': 1,
+    'public/install.php': 2,
+}
+EMPTY_CATCH = re.compile(r'catch\s*\([^)]*\)\s*\{([^{}]*)\}', re.S)
+
+
+def empty_catch_hits(text):
+    """Line numbers of catch blocks with no code (comments do not count)."""
+    masked = mask_comments(text)
+    return [masked[:m.start()].count('\n') + 1
+            for m in EMPTY_CATCH.finditer(masked) if not m.group(1).strip()]
+
+
+def empty_catch_problems():
+    problems = []
+    for rel in first_party_php():
+        hits = empty_catch_hits(read_rel(rel))
+        allowed = EMPTY_CATCH_BASELINE.get(rel, 0)
+        if len(hits) > allowed:
+            problems.extend('%s:%d empty catch' % (rel, line) for line in hits[allowed:])
+    return problems
+
+
 def bare_global_problems():
     """Namespaced code must write \\Throwable or import it (issue #102).
 
@@ -1004,6 +1045,18 @@ def main():
     check('namespaced code prefixes built-in classes with a backslash',
           not bare,
           '; '.join(bare) if bare else 'built-ins resolved globally or imported')
+    ec_wrong = [label for label, snippet, want in (
+        ('empty catch', '<?php try {} catch (\\Throwable) {}', True),
+        ('comment-only catch', '<?php try {} catch (\\Throwable) { // ignored\n}', True),
+        ('logged catch', '<?php try {} catch (\\Throwable $e) { error_log($e->getMessage()); }', False),
+    ) if bool(empty_catch_hits(snippet)) != want]
+    check('the empty-catch rule bites (planted snippets)', not ec_wrong,
+          'mismatched: ' + ', '.join(ec_wrong) if ec_wrong else '3 fixtures')
+    ec = empty_catch_problems()
+    check('empty catch blocks leave a trace or stay on the baseline allowlist',
+          not ec,
+          '; '.join(ec[:6]) if ec else
+          '%d files baseline' % len(EMPTY_CATCH_BASELINE))
     offenders = page_seam_offenders()
     check('the page seam is the only page arithmetic (ADR 0004)',
           not offenders,

@@ -4,7 +4,11 @@ Suites drive the disposable board over real HTTP with a cookie jar and scrape
 the CSRF token from the form they post. Import these instead of copying the
 same functions into each suite:
 
-    from _webtest import session, get, post, csrf, login, sql
+    from _webtest import session, get, post, csrf, login, request, sql
+
+`session(follow=False)` stops at redirects for status/Location assertions;
+`request()` sends one request with optional base/headers and returns
+`(status, headers, body)`; `sql(query, db=None)` can target another test DB.
 
 `RETROBB_TEST_BASE` and `RETROBB_TEST_DB` come from the caller; `gate.sh` and
 `runtests.py` export them.
@@ -52,8 +56,8 @@ def session(follow=True):
 
 
 def request(op, path, fields=None, method=None, base=None, headers=None):
-    """One request (no redirect handling of its own). Returns (status, headers,
-    body); path is relative to base (default BASE)."""
+    """One request through op (its redirect policy applies). Returns (status,
+    headers, body); path is relative to base (default BASE)."""
     url = path if path.startswith('http') else (base or BASE) + path
     data = urllib.parse.urlencode(fields, doseq=True).encode() if fields is not None else None
     r = urllib.request.Request(url, data=data, method=method, headers=headers or {})

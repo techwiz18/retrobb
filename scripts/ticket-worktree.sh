@@ -1,17 +1,23 @@
 #!/bin/sh
 # Create a ticket worktree, safely.
 #
-#   sh scripts/ticket-worktree.sh <ticket-number> <slug> [base-branch]
+#   sh scripts/ticket-worktree.sh [--allow-dirty] <ticket-number> <slug> [base-branch]
 #
 # Creates a sibling worktree <repo>-t<number> on a new ticket/<number>-<slug>
 # branch cut from the base (default: the current branch when it is an
 # integration/spec branch, else origin/main) and prints its path. Refuses a
-# dirty main checkout, a remote that is not the project repository, a bad
-# number or slug, a missing base, and an existing path or branch.
+# dirty main checkout unless --allow-dirty is passed (creating a worktree
+# does not touch that checkout), a remote that is not the project repository,
+# a bad number or slug, a missing base, and an existing path or branch.
 # Rules for working inside it: docs/agents/ticket-worker.md.
 set -e
-N="${1:?usage: sh scripts/ticket-worktree.sh <ticket-number> <slug> [base-branch]}"
-SLUG="${2:?usage: sh scripts/ticket-worktree.sh <ticket-number> <slug> [base-branch]}"
+ALLOW_DIRTY=""
+if [ "${1:-}" = "--allow-dirty" ]; then
+    ALLOW_DIRTY=1
+    shift
+fi
+N="${1:?usage: sh scripts/ticket-worktree.sh [--allow-dirty] <ticket-number> <slug> [base-branch]}"
+SLUG="${2:?usage: sh scripts/ticket-worktree.sh [--allow-dirty] <ticket-number> <slug> [base-branch]}"
 BASE="${3:-}"
 REPO_SLUG="techwiz18/retrobb"
 ROOT="$(pwd)"
@@ -30,7 +36,9 @@ case "$URL" in
     *) die "origin is $URL, not ${REPO_SLUG} - wrong repository" ;;
 esac
 
-[ -z "$(git status --porcelain)" ] || die "this checkout is dirty - commit or stash first (never work in a dirty main checkout)"
+if [ -z "$ALLOW_DIRTY" ]; then
+    [ -z "$(git status --porcelain)" ] || die "this checkout is dirty - commit or stash first, or pass --allow-dirty to cut the worktree from the base without touching it"
+fi
 
 if [ -z "$BASE" ]; then
     CUR="$(git branch --show-current)"
