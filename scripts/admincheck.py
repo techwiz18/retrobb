@@ -49,7 +49,7 @@ def selected(html, name):
 
 prior_src = op.open(base + '/admin/settings').read().decode()
 PRIOR = {k: field(prior_src, k) for k in
-         ('board_name', 'posts_per_page',
+         ('board_name', 'board_tagline', 'posts_per_page',
           'flood_seconds', 'edit_window_mins', 'delete_window_mins')}
 PRIOR_HOME = db_sql("SELECT `value` FROM settings WHERE `key`='homepage_url'")
 PRIOR_PROVIDER = selected(op.open(base + '/admin/spam').read().decode(), 'captcha_provider')
@@ -71,6 +71,18 @@ save_settings({'return': 'spam', 'board_name': 'Hijacked', 'captcha_provider': '
 check('spam save cannot alter the board name', settings_field('board_name') == 'Registry Probe', settings_field('board_name'))
 submit('/admin/features', '/admin/features', {'board_name': 'Hijacked'})
 check('features save cannot alter the board name', settings_field('board_name') == 'Registry Probe', settings_field('board_name'))
+check('settings save writes the tagline it owns',
+      db_sql("SELECT `value` FROM settings WHERE `key`='board_tagline'") == 'probe',
+      db_sql("SELECT `value` FROM settings WHERE `key`='board_tagline'"))
+# A settings POST cannot write keys owned by spam, features or theme.
+OWNED_BEFORE = {k: db_sql("SELECT `value` FROM settings WHERE `key`='%s'" % k) for k in
+                ('captcha_provider', 'default_skin', 'skin_label_classic', 'theme_overrides')}
+save_settings({'return': 'settings', 'captcha_provider': 'turnstile',
+               'default_skin': 'midnight', 'skin_label_classic': 'Settings Hijack',
+               'theme_overrides': '{"classic":{"light":{"bg":"#0bad0d"}}}'})
+OWNED_AFTER = {k: db_sql("SELECT `value` FROM settings WHERE `key`='%s'" % k) for k in OWNED_BEFORE}
+check('settings save cannot alter keys owned by other pages', OWNED_AFTER == OWNED_BEFORE,
+      (OWNED_BEFORE, OWNED_AFTER))
 # A features POST with no checkboxes turns them all off (existing behaviour);
 # the captured values go back at the end of the suite.
 
@@ -100,15 +112,38 @@ spam_html = op.open(base + '/admin/spam').read().decode()
 check('spam save rejects a provider outside the registry allowlist',
       re.search(r'<option value="builtin" selected>', spam_html) is not None)
 
+# Tagline (issue #280) is a Settings field; masthead and page title read it.
+tagline_input = re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', prior_src)
+check('settings tagline input caps length at 200',
+      tagline_input is not None and re.search(r'\bmaxlength="200"', tagline_input.group(0)) is not None,
+      tagline_input.group(0) if tagline_input else None)
+TAGLINE = 'Settings Tagline Probe 280'
+save_settings({'return': 'settings', 'board_tagline': TAGLINE})
+check('settings tagline field prefills from the stored value',
+      settings_field('board_tagline') == TAGLINE, settings_field('board_tagline'))
+tagged = op.open(base + '/').read().decode()
+masthead = re.search(r'<div class="logo">(.*?)</div>', tagged, re.S)
+check('saved tagline renders in the masthead',
+      masthead is not None and TAGLINE in masthead.group(1),
+      masthead.group(1)[:200] if masthead else None)
+check('saved tagline renders in the page title',
+      re.search(r'<title>[^<]*' + re.escape(TAGLINE) + r'[^<]*</title>', tagged) is not None)
+save_settings({'return': 'settings', 'board_tagline': 'T' * 250})
+check('settings tagline truncates through the registry rule',
+      settings_field('board_tagline') == 'T' * 200
+      and db_sql("SELECT `value` FROM settings WHERE `key`='board_tagline'") == 'T' * 200)
+
 # Restore the captured values so later suites and the operator's board see the
 # same settings they had before this suite ran.
 save_settings(dict(PRIOR, **{'return': 'settings', 'homepage_url': PRIOR_HOME}))
 submit('/admin/spam', '/admin/settings', {'return': 'spam', 'captcha_provider': PRIOR_PROVIDER})
 submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
 # --- theme customization contract (issue #15) ----------------------------
-# Tagline is edited on the theme page now; capture it there and restore below.
+# Tagline is edited on the settings page now (issue #280).
 theme_src = op.open(base + '/admin/theme').read().decode()
-prior_tagline = field(theme_src, 'board_tagline') or ''
+check('theme page no longer renders the tagline input',
+      re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', theme_src) is None)
+prior_tagline = PRIOR['board_tagline']
 
 def post_theme(fields):
     page = op.open(base + '/admin/theme').read().decode()
@@ -124,9 +159,13 @@ def reset_theme(path):
     op.open(urllib.request.Request(base + path, data=urllib.parse.urlencode({'csrf': csrf(page)}).encode()))
 
 post_theme({'skin': 'classic', 'mode': 'light', 'board_name': 'HIJACKED_15',
+            'board_tagline': 'HIJACKED_TAGLINE_280',
             'tok[classic][light][bg]': '#112233', 'label[classic]': 'X' * 40})
 home_now = op.open(base + '/').read().decode()
-check('theme save writes only its own keys', 'HIJACKED_15' not in home_now)
+check('theme save writes only its own keys',
+      'HIJACKED_15' not in home_now and 'HIJACKED_TAGLINE_280' not in home_now)
+check('theme save leaves the tagline untouched',
+      db_sql("SELECT `value` FROM settings WHERE `key`='board_tagline'") == prior_tagline)
 check('unknown token names never persist through the page form',
       '--bg:#112233' in home_now and '--evil' not in home_now)
 lab = field(op.open(base + '/admin/theme').read().decode(), 'label[classic]')
@@ -401,7 +440,7 @@ check('stale CSRF on theme save saves nothing',
 
 # Leave the board shipped: clear theme state, put the tagline back.
 reset_theme('/admin/theme/reset-all')
-post_theme({'skin': 'classic', 'mode': 'light', 'board_tagline': prior_tagline})
+save_settings({'return': 'settings', 'board_tagline': prior_tagline})
 check('theme state cleared for the next suite',
       '--bg:' not in op.open(base + '/').read().decode())
 
