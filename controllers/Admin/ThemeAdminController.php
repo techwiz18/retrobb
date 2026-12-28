@@ -9,7 +9,7 @@ use RetroBB\Core\ImagePolicy;
 use RetroBB\Core\ImageStore;
 use RetroBB\Core\View;
 
-/** Theme customization: tokens, labels, logo, tagline (issues #15, #110). */
+/** Theme customization: tokens, labels, logo (issues #15, #110). */
 class ThemeAdminController
 {
     public function themePage(): void
@@ -19,7 +19,6 @@ class ThemeAdminController
         View::render('admin/theme', [
             'doc' => is_array($doc) ? $doc : [],
             'labels' => skin_labels(),
-            'tagline' => setting('board_tagline', ''),
             'logo' => setting('board_logo', ''),
             'pageTitle' => 'Theme — AdminCP',
         ]);
@@ -79,7 +78,6 @@ class ThemeAdminController
         foreach ($skins as $sk) {
             $labels['skin_label_' . $sk] = \RetroBB\Core\Settings::coerce('skin_label_' . $sk, trim((string) ($_POST['label'][$sk] ?? ''))) ?? '';
         }
-        $tagline = \RetroBB\Core\Settings::coerce('board_tagline', trim((string) ($_POST['board_tagline'] ?? '')));
         // Logo validates (and stages) first too, so a bad upload aborts the
         // whole save. [null, null] = no change, [null, ''] = remove.
         [$logoErr, $logoSet] = $this->stageLogo();
@@ -90,9 +88,6 @@ class ThemeAdminController
         $upsert->execute(['theme_overrides', $overrides]);
         foreach ($labels as $k => $v) {
             $upsert->execute([$k, $v]);
-        }
-        if ($tagline !== null) {
-            $upsert->execute(['board_tagline', $tagline]);
         }
         if ($logoSet !== null) {
             $upsert->execute(['board_logo', $logoSet]);

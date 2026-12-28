@@ -141,23 +141,75 @@ function board_logo_url(): string
 }
 
 /**
- * Subpath deployment prefix (reverse-proxy setups): leading /, no trailing
- * slash, '' when the board serves from the domain root. Env wins over
- * config.php; never written by the installer.
+ * True when a base-path prefix (no leading or trailing slash) is made of
+ * URL-safe segments only: [A-Za-z0-9._~-]+, never empty, '.' or '..'. The
+ * empty prefix is the root.
+ */
+function base_path_prefix_valid(string $prefix): bool
+{
+    if ($prefix === '') {
+        return true;
+    }
+    foreach (explode('/', $prefix) as $segment) {
+        if ($segment === '' || $segment === '.' || $segment === '..'
+            || preg_match('/^[A-Za-z0-9._~-]+\z/', $segment) !== 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Base path: leading /, no trailing slash, '' when the board serves from the
+ * domain root. Env wins over config.php's explicit base_path; otherwise derive
+ * it from a recognized entry script URL so a package-root upload inside a site
+ * folder works without configuration. CLI and unrecognized scripts detect ''.
  */
 function base_path(): string
 {
     static $cache = null;
-    if ($cache !== null) {
+    static $key = null;
+    $env = getenv('RETROBB_BASE_PATH');
+    $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+    if ($env !== false) {
+        $cacheKey = 'env:' . $env;
+        $cfgFile = '';
+        $cfgText = null;
+    } else {
+        $cfgFile = dirname(__DIR__) . '/config.php';
+        // Key on config contents so in-process rewrites (and same-second,
+        // same-size edits) are observed, without re-requiring it every call.
+        $cfgText = is_file($cfgFile) ? (string) @file_get_contents($cfgFile) : null;
+        $cacheKey = PHP_SAPI . ':' . $script . ':' . ($cfgText ?? '<none>');
+    }
+    if ($cache !== null && $key === $cacheKey) {
         return $cache;
     }
-    $raw = getenv('RETROBB_BASE_PATH');
-    if ($raw === false) {
-        try {
-            $cfg = require dirname(__DIR__) . '/config.php';
-            $raw = $cfg['base_path'] ?? '';
-        } catch (\Throwable) {
+    $key = $cacheKey;
+    if ($env !== false) {
+        $raw = $env;
+    } else {
+        $raw = null;
+        if ($cfgText !== null) {
+            try {
+                $cfg = require $cfgFile;
+                if (is_array($cfg) && array_key_exists('base_path', $cfg)) {
+                    $raw = (string) $cfg['base_path'];
+                }
+            } catch (\Throwable $e) {
+                error_log('RetroBB base_path: could not read config.php: ' . $e->getMessage());
+            }
+        }
+        if ($raw === null) {
             $raw = '';
+            if (PHP_SAPI !== 'cli'
+                && (preg_match('#^/(?:(.*)/)?public/(?:index|install)\.php\z#', $script, $m)
+                    || preg_match('#^/(?:(.*)/)?(?:index|install)\.php\z#', $script, $m))) {
+                $prefix = isset($m[1]) ? $m[1] : '';
+                if (base_path_prefix_valid($prefix)) {
+                    $raw = $prefix;
+                }
+            }
         }
     }
     $normal = '/' . trim((string) $raw, '/');
@@ -422,15 +474,21 @@ function canonical_url(string $path): string
         // double it, but still add it for paths that lack it (e.g. mail
         // links built from bare paths).
         $parts = parse_url($base);
-        $prefix = rtrim($parts['path'] ?? '', '/');
-        if ($prefix !== '' && ($path === $prefix || str_starts_with($path, $prefix . '/'))) {
-            $origin = ($parts['scheme'] ?? 'http') . '://' . ($parts['host'] ?? '');
-            if (isset($parts['port'])) {
-                $origin .= ':' . $parts['port'];
-            }
-            return $origin . $path;
+        $origin = ($parts['scheme'] ?? 'http') . '://' . ($parts['host'] ?? '');
+        if (isset($parts['port'])) {
+            $origin .= ':' . $parts['port'];
         }
-        return $base . $path;
+        // A host-only board_url on a subfolder deploy still needs the base
+        // path, exactly as the relative branch below adds it.
+        $prefix = rtrim($parts['path'] ?? '', '/');
+        if ($prefix === '') {
+            $prefix = base_path();
+        }
+        $pathOnly = explode('?', $path, 2)[0];
+        if ($prefix !== '' && $pathOnly !== $prefix && !str_starts_with($pathOnly, $prefix . '/')) {
+            $path = $prefix . '/' . ltrim($path, '/');
+        }
+        return $origin . $path;
     }
     // No board_url: return a base-prefixed RELATIVE URL. Never build absolute
     // links from the request Host (issue #13 / H1): a spoofed Host would

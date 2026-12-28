@@ -13,11 +13,13 @@ RewriteRule ^(\.git|\.htaccess|\.gitignore|config\.example\.php|composer\..*)$ -
 # No directory listings, ever.
 Options -Indexes
 
-# Real files inside public/ (assets, installer) serve as-is.
-RewriteCond %{REQUEST_URI} !^/public/
-RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
-RewriteRule ^(.*)$ public/$1 [L]
+# Real files inside public/ (assets, installer) serve as-is. Rewrite relative
+# to this directory so the same rules work at the document root or any
+# subfolder prefix; relative -f checks cannot be used in per-dir context.
+RewriteCond $1 !^public/
+RewriteRule ^(.*)$ public/$1
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
 
 # Everything else boots the forum; REQUEST_URI stays intact for the router.
-RewriteCond %{REQUEST_URI} !^/public/
 RewriteRule ^(.*)$ public/index.php [L]

@@ -1,4 +1,4 @@
-<?php /** @var array $doc */ /** @var array $labels */ /** @var string $tagline */ /** @var string $logo */ ?>
+<?php /** @var array $doc */ /** @var array $labels */ /** @var string $logo */ ?>
 <h1 class="maintitle">AdminCP — Theme</h1>
 <?php \RetroBB\Core\View::partial('admin/_nav', ['active' => 'theme']); ?>
 <?php if (isset($_GET['saved'])): ?><div class="flash-ok">Theme saved.</div><?php endif; ?>
@@ -41,13 +41,12 @@ $lowPairs = isset($_GET['saved']) ? \RetroBB\Core\Theme::failingPairs($palette) 
 <fieldset style="margin:12px 0 0;border:1px solid var(--border);padding:6px 8px"><legend><?= e($groupLabel) ?></legend>
 <?php foreach ($groupToks as $tok): ?>
 <?php $val = (string) ($cur[$tok] ?? ''); $fid = 'in-' . $skin . '-' . $mode . '-' . $tok; ?>
-<label style="display:inline-block;margin:0 10px 8px 0"><?= e($tok) ?><br><input type="color" aria-hidden="true" tabindex="-1" value="<?= e($val !== '' && \RetroBB\Core\Theme::isColour($val) ? $val : '#000000') ?>" oninput="document.getElementById('<?= e($fid) ?>').value=this.value" style="width:28px;height:20px;padding:0;vertical-align:-3px">
+<label style="display:inline-block;margin:0 10px 8px 0"><?= e($tok) ?><br><input type="color" aria-hidden="true" tabindex="-1" value="<?= e($val !== '' && \RetroBB\Core\Theme::isColour($val) ? $val : '#000000') ?>" oninput="this.nextElementSibling.value=this.value" style="width:28px;height:20px;padding:0;vertical-align:-3px">
 <input id="<?= e($fid) ?>" name="tok[<?= e($skin) ?>][<?= e($mode) ?>][<?= e($tok) ?>]" value="<?= e($val) ?>" placeholder="shipped" size="9" style="width:80px"></label>
 <?php endforeach; ?>
 </fieldset>
 <?php endforeach; ?>
 <br><br>
-<label>Tagline<br><input name="board_tagline" value="<?= e($tagline) ?>" maxlength="200" style="width:100%"></label><br><br>
 <label>Site logo (PNG, JPEG or WebP — <?= e((string) round(avatar_limits()['bytes'] / 1024)) ?> KB max, <?= \RetroBB\Core\Theme::LOGO_MAX_W ?>×<?= \RetroBB\Core\Theme::LOGO_MAX_H ?>px<?= avatar_resize_available() ? '' : '; oversized uploads are rejected because PHP GD is unavailable' ?>):<br>
 <?php if ($logoUrl !== ''): ?><img src="<?= e($logoUrl) ?>" alt="Current logo" style="height:22px;vertical-align:-4px"> <small class="muted"><?= e(setting('board_logo', '')) ?></small><br><?php endif; ?>
 <input type="file" name="logo_file"></label><br>
