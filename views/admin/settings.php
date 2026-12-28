@@ -7,7 +7,7 @@
 <?= \RetroBB\Core\Csrf::field() ?>
 <input type="hidden" name="return" value="settings">
 <label>Board name<br><input name="board_name" value="<?= e($map['board_name'] ?? 'RetroBB') ?>" style="width:100%"></label><br><br>
-<label>Tagline<br><input name="board_tagline" value="<?= e($map['board_tagline'] ?? \RetroBB\Core\Settings::DEFS['board_tagline']['default']) ?>" maxlength="200" style="width:100%"></label><br><br>
+<label>Tagline<br><input name="board_tagline" value="<?= e($map['board_tagline'] ?? \RetroBB\Core\Settings::DEFS['board_tagline']['default']) ?>" maxlength="<?= (int) \RetroBB\Core\Settings::DEFS['board_tagline']['text'] ?>" style="width:100%"></label><br><br>
 <label>Board URL (canonical address, optional)<br><input name="board_url" value="<?= e($map['board_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
 <label>Homepage link (optional, absolute URL shown as Home in the nav)<br><input name="homepage_url" value="<?= e($map['homepage_url'] ?? '') ?>" placeholder="https://…" style="width:100%"></label><br><br>
 <?php $closedMsg = $map['board_closed_message'] ?? \RetroBB\Core\Settings::DEFS['board_closed_message']['default']; ?>

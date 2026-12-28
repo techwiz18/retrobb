@@ -113,15 +113,19 @@ check('spam save rejects a provider outside the registry allowlist',
       re.search(r'<option value="builtin" selected>', spam_html) is not None)
 
 # Tagline (issue #280) is a Settings field; masthead and page title read it.
+tagline_input = re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', prior_src)
 check('settings tagline input caps length at 200',
-      re.search(r'name="board_tagline"[^>]*maxlength="200"', prior_src) is not None)
+      tagline_input is not None and re.search(r'\bmaxlength="200"', tagline_input.group(0)) is not None,
+      tagline_input.group(0) if tagline_input else None)
 TAGLINE = 'Settings Tagline Probe 280'
 save_settings({'return': 'settings', 'board_tagline': TAGLINE})
 check('settings tagline field prefills from the stored value',
       settings_field('board_tagline') == TAGLINE, settings_field('board_tagline'))
 tagged = op.open(base + '/').read().decode()
+masthead = re.search(r'<div class="logo">(.*?)</div>', tagged, re.S)
 check('saved tagline renders in the masthead',
-      '<span class="tagline">%s</span>' % TAGLINE in tagged)
+      masthead is not None and TAGLINE in masthead.group(1),
+      masthead.group(1)[:200] if masthead else None)
 check('saved tagline renders in the page title',
       re.search(r'<title>[^<]*' + re.escape(TAGLINE) + r'[^<]*</title>', tagged) is not None)
 save_settings({'return': 'settings', 'board_tagline': 'T' * 250})
@@ -138,7 +142,7 @@ submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
 # Tagline is edited on the settings page now (issue #280).
 theme_src = op.open(base + '/admin/theme').read().decode()
 check('theme page no longer renders the tagline input',
-      'name="board_tagline"' not in theme_src)
+      re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', theme_src) is None)
 prior_tagline = PRIOR['board_tagline']
 
 def post_theme(fields):

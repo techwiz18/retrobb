@@ -55,13 +55,6 @@ def post_theme(adm, fields):
     except urllib.error.HTTPError as e:
         return '', e.code
 
-def post_settings(adm, fields):
-    page = adm.open(base + '/admin/settings').read().decode()
-    data = dict({'return': 'settings'}, **fields)
-    data['csrf'] = csrf_of(page)
-    return adm.open(urllib.request.Request(base + '/admin/settings',
-        data=urllib.parse.urlencode(data).encode())).read().decode()
-
 def post_form(adm, formpage, path, fields):
     page = adm.open(base + formpage).read().decode()
     fields = dict(fields, csrf=csrf_of(page))
@@ -107,16 +100,17 @@ theme_page = adm.open(base + '/admin/theme').read().decode()
 check('theme page renders for super admin',
       'AdminCP — Theme' in theme_page and 'name="tok[' in theme_page)
 check('theme page no longer renders the tagline input',
-      'name="board_tagline"' not in theme_page)
+      re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', theme_page) is None)
 
 # prior tagline so the suite leaves the board as it found it
 settings_page = adm.open(base + '/admin/settings').read().decode()
-prior_tagline = re.search(r'name="board_tagline"[^>]*value="([^"]*)"', settings_page).group(1)
+tagline_input = re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', settings_page)
+prior_tagline = re.search(r'\bvalue="([^"]*)"', tagline_input.group(0)).group(1)
 
 # Round-trip: one token per skin/mode, a renamed label, a new tagline.
 # The tagline is a settings field (issue #280); theme saves still carry the
 # full label set because the real form prefills every label field.
-post_settings(adm, {'board_tagline': 'Custom Tag 15'})
+post_form(adm, '/admin/settings', '/admin/settings', {'return': 'settings', 'board_tagline': 'Custom Tag 15'})
 labels = {'classic': 'Y2K Blue'}
 for sk, light, dark in [('classic', '#112233', '#0a0b0c'),
                         ('midnight', '#334455', '#0d0e0f'),
@@ -298,7 +292,7 @@ check('per-skin reset leaves the others', '--bg:#112233' in home)
 
 # Reset-everything: shipped output, byte-identical head, shipped labels.
 post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
-post_settings(adm, {'board_tagline': prior_tagline})
+post_form(adm, '/admin/settings', '/admin/settings', {'return': 'settings', 'board_tagline': prior_tagline})
 home = op.open(base + '/').read().decode()
 check('reset-all clears every override',
       '--bg:' not in home and '--link:' not in home)
@@ -752,7 +746,7 @@ if cdoc is not None:
                 check('independent check: %s %s pairs >= 4.5:1' % (sk, m), low == [], str(low))
 
 post_form(adm, '/admin/theme', '/admin/theme/reset-all', {})
-post_settings(adm, {'board_tagline': prior_tagline})
+post_form(adm, '/admin/settings', '/admin/settings', {'return': 'settings', 'board_tagline': prior_tagline})
 
 # --- Board accessibility semantics (issue #128, spec #125) -------------------
 def first_focusable(html):
