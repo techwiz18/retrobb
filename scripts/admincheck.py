@@ -1,7 +1,7 @@
 import html, os, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE as base, session, login, csrf, get, sql as db_sql
+from _webtest import BASE as base, session, login, csrf, get, field_value as field, input_attrs, sql as db_sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 op = session()
@@ -26,10 +26,6 @@ check('security overview resets through the existing user route',
       '/admin/user/%s/mfa-reset' % member_id in sec, member_id)
 
 # --- settings registry contract (issue #45) ------------------------------
-def field(html, name):
-    m = re.search(r'name="%s"[^>]*value="([^"]*)"' % re.escape(name), html)
-    return m.group(1) if m else None
-
 def settings_field(name):
     return field(op.open(base + '/admin/settings').read().decode(), name)
 
@@ -113,10 +109,10 @@ check('spam save rejects a provider outside the registry allowlist',
       re.search(r'<option value="builtin" selected>', spam_html) is not None)
 
 # Tagline (issue #280) is a Settings field; masthead and page title read it.
-tagline_input = re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', prior_src)
+tagline_input = input_attrs(prior_src, 'board_tagline')
 check('settings tagline input caps length at 200',
-      tagline_input is not None and re.search(r'\bmaxlength="200"', tagline_input.group(0)) is not None,
-      tagline_input.group(0) if tagline_input else None)
+      tagline_input is not None and tagline_input.get('maxlength') == '200',
+      tagline_input)
 TAGLINE = 'Settings Tagline Probe 280'
 save_settings({'return': 'settings', 'board_tagline': TAGLINE})
 check('settings tagline field prefills from the stored value',
@@ -142,7 +138,7 @@ submit('/admin/features', '/admin/features', feature_form(PRIOR_FEATURES))
 # Tagline is edited on the settings page now (issue #280).
 theme_src = op.open(base + '/admin/theme').read().decode()
 check('theme page no longer renders the tagline input',
-      re.search(r'<input\b[^>]*\bname="board_tagline"[^>]*>', theme_src) is None)
+      input_attrs(theme_src, 'board_tagline') is None)
 prior_tagline = PRIOR['board_tagline']
 
 def post_theme(fields):

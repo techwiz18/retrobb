@@ -4,11 +4,15 @@ Suites drive the disposable board over real HTTP with a cookie jar and scrape
 the CSRF token from the form they post. Import these instead of copying the
 same functions into each suite:
 
-    from _webtest import session, get, post, csrf, login, request, sql
+    from _webtest import session, get, post, csrf, login, request, sql,
+                           field_value, input_attrs
 
 `session(follow=False)` stops at redirects for status/Location assertions;
 `request()` sends one request with optional base/headers and returns
 `(status, headers, body)`; `sql(query, db=None)` can target another test DB.
+`field_value(html, name)` and `input_attrs(html, name)` read form inputs
+order-independently, so tests assert observed values instead of markup
+serialisation (CODING_STANDARDS.md "Tests observe behaviour").
 
 `RETROBB_TEST_BASE` and `RETROBB_TEST_DB` come from the caller; `gate.sh` and
 `runtests.py` export them.
@@ -17,6 +21,7 @@ import http.cookiejar
 import os
 import re
 import subprocess
+from html import unescape
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -86,9 +91,42 @@ def post(op, path, fields):
     return r.url, r.read().decode()
 
 
+_INPUT_ATTR = re.compile(
+    r"""([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?"""
+)
+
+
+def input_attrs(html, name):
+    """Attributes of the first <input name=...> tag, or None.
+
+    The field is found by name, then its attributes are parsed into a dict,
+    so the result does not depend on attribute order in the template.
+    """
+    tag = re.search(
+        r'<input\b[^>]*\sname=(?:"%s"|\'%s\')[^>]*>'
+        % (re.escape(name), re.escape(name)),
+        html, re.I)
+    if tag is None:
+        return None
+    attrs = {}
+    for m in _INPUT_ATTR.finditer(tag.group(0)[len('<input'):]):
+        attrs[m.group(1).lower()] = unescape(
+            m.group(2) or m.group(3) or m.group(4) or '')
+    return attrs
+
+
+def field_value(html, name):
+    """Value attribute of the first <input name=...> field, or None."""
+    attrs = input_attrs(html, name)
+    return None if attrs is None else attrs.get('value')
+
+
 def csrf(html):
     """The form token from a rendered page."""
-    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    token = field_value(html, 'csrf')
+    if token is None:
+        raise ValueError('csrf field missing')
+    return token
 
 
 def login(op, user, password):
