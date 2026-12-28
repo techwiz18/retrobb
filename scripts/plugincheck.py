@@ -560,6 +560,10 @@ try:
     check('an entry with a quote-bearing catalog version is skipped',
           entry_block(page, cat_xss) == '' and 'version must' in page.lower(),
           entry_block(page, cat_xss)[:300])
+    # Markup contract: views/admin/_plugin_catalogs.php and views/admin/plugins.php
+    # emit data-confirm, and public/assets/forum.js consumes it to show the
+    # confirmation dialog. The scan for onsubmit= is the subject: it guards the
+    # inline-JS seam this test exists to keep closed.
     check('catalog forms confirm through data attributes, not inline JS',
           'onsubmit=' not in page and 'data-confirm="Update ' in upd_b
           and 'data-confirm="Install ' in new_b, upd_b[:400])
