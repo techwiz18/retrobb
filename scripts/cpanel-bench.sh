@@ -120,6 +120,17 @@ docker run --rm --network retrobb-net -v "$VOL:/srv/docroot" \
       git config --global --add safe.directory "*"
       cp /config.php /srv/docroot/config.php
       sh -e /tasks.sh
+      # Subfolder fixtures (issue #317): a configured board under a nested
+      # base path, and a fresh package-root copy with no config.
+      mkdir -p /srv/docroot/garden/board /srv/docroot/garden/forum
+      cp -a /src/. /srv/docroot/garden/board/
+      cp -a /src/. /srv/docroot/garden/forum/
+      for d in /srv/docroot/garden/board /srv/docroot/garden/forum; do
+        rm -rf "$d/.git" "$d/.cpanel.yml" "$d/storage" "$d/config.php"
+      done
+      cp /srv/docroot/config.php /srv/docroot/garden/board/config.php
+      cp -a /srv/docroot/storage /srv/docroot/garden/board/storage
+      sed -i "/'"'"'app_key'"'"'/i\    '"'"'base_path'"'"' => '"'"'/garden/board'"'"'," /srv/docroot/garden/board/config.php
       chown -R www-data:www-data /srv/docroot'
 
 # 5. Serve it.

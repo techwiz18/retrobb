@@ -49,6 +49,9 @@ ALLOW = {
     "storage/",
 }
 
+# Host paths the README uses only as deployment examples (not repo paths).
+DEPLOY_ROOTS = ("public_html/", "www/")
+
 # Files the README tells the reader to CREATE, and gitignored runtime paths.
 # Their absence is correct in a fresh clone, so it is not an error. A typo of
 # a TRACKED path is still caught, because it is in neither set and does not
@@ -80,7 +83,7 @@ def looks_like_path(token: str) -> bool:
         return False
     if any(ch in token for ch in "><|&$=*;"):
         return False
-    if token.startswith("/"):
+    if token.startswith("/") or token.startswith(DEPLOY_ROOTS):
         return False
     return "/" in token or token.endswith((".php", ".py", ".md", ".sql"))
 

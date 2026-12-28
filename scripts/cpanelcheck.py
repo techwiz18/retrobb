@@ -64,6 +64,38 @@ if check('home page links a stylesheet', bool(m)):
     check('stylesheet served as CSS', st == 200 and 'css' in (hd.get('Content-Type') or ''),
           '%s %s' % (st, hd.get('Content-Type')))
 
+# --- Nested subfolder package-root layouts (issue #317) ---
+SUB_FRESH = '/garden/forum'
+SUB_BOARD = '/garden/board'
+st, hd, _ = raw(SUB_FRESH + '/')
+check('subfolder fresh: / redirects to prefixed installer',
+      st == 302 and hd.get('Location') == SUB_FRESH + '/install.php',
+      '%s %s' % (st, hd.get('Location')))
+st, _, body = raw(SUB_FRESH + '/install.php')
+check('subfolder fresh: installer serves through root .htaccess',
+      st == 200 and 'Before we begin' in body, st)
+st, hd, _ = raw(SUB_FRESH + '/assets/style-retro.css')
+check('subfolder fresh: assets serve',
+      st == 200 and 'css' in (hd.get('Content-Type') or ''),
+      '%s %s' % (st, hd.get('Content-Type')))
+for p in ('/config.php', '/core/helpers.php', '/storage/', '/.htaccess'):
+    st, _, _ = raw(SUB_FRESH + p)
+    check('subfolder fresh forbidden: %s' % p, st == 403, st)
+
+st, _, body = raw(SUB_BOARD + '/login')
+check('subfolder board: login serves through root .htaccess',
+      st == 200 and 'action="' + SUB_BOARD + '/login"' in body, st)
+st, hd, _ = raw(SUB_BOARD + '/assets/style-retro.css')
+check('subfolder board: stylesheet serves as CSS',
+      st == 200 and 'css' in (hd.get('Content-Type') or ''),
+      '%s %s' % (st, hd.get('Content-Type')))
+st, _, body = raw(SUB_BOARD + '/no-such-page-xyz')
+check('subfolder board: unknown route is the app 404',
+      st == 404 and 'Apache' not in body[:600], st)
+for p in ('/config.php', '/core/helpers.php', '/storage/', '/.htaccess'):
+    st, _, _ = raw(SUB_BOARD + p)
+    check('subfolder board forbidden: %s' % p, st == 403, st)
+
 # --- The deploy copy (deploy/cpanel.yml) ---
 rc, cfg = box('grep', '-c', 'retrobb_cpanel_', DOCROOT + '/config.php')
 check('config.php survived the deploy', rc == 0)

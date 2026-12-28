@@ -26,6 +26,10 @@ database `retrobb_cpanel_<ns>` and a docker volume for the docroot.
   swapped for the bench's. If the task list changes, the bench follows it.
 - Files owned by `www-data`, like a suexec account; shared-host limits from
   `docker/cpanel-php.ini` (memory, execution time, `expose_php`).
+- Nested subfolder fixtures: a configured board at `/garden/board` and a
+  fresh no-config package copy at `/garden/forum`, both served through the
+  real package-root `.htaccess`; `cpanelcheck` covers the installer redirect,
+  assets, routing, 404 and the code/data forbid rules (issue #317).
 
 ## What it does not
 

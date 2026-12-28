@@ -315,7 +315,7 @@ function installer_board_url_default(): string
     // proxy can hide the scheme, and a wrong http:// canonical is worse than
     // an editable https:// one.
     $scheme = strtolower((string) ($_SERVER['HTTPS'] ?? '')) === 'off' ? 'http' : 'https';
-    return \RetroBB\Core\Settings::coerce('board_url', $scheme . '://' . $host . '/') ?? '';
+    return \RetroBB\Core\Settings::coerce('board_url', $scheme . '://' . $host . \base_path() . '/') ?? '';
 }
 
 $requirements = [
@@ -479,8 +479,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
         }
         if (!$errors) {
             // --- write config.php (var_export keeps user input injection-safe) ---
-            // base_path is never set here: an existing value carries over so
-            // reinstalls can't silently unprefix a subpath board.
+            // Keep an existing base_path on reinstall; otherwise persist the
+            // subfolder the installer was reached at (env stays external).
             $oldCfg = [];
             if (is_file($root . '/config.php')) {
                 try {
@@ -499,8 +499,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
                 'mysql_user' => $values['mysql_user'],
                 'mysql_pass' => $values['mysql_pass'],
             ];
-            if (isset($oldCfg['base_path']) && is_string($oldCfg['base_path']) && trim($oldCfg['base_path']) !== '') {
-                $cfg['base_path'] = $oldCfg['base_path'];
+            $hasExistingBase = array_key_exists('base_path', $oldCfg) && is_string($oldCfg['base_path']);
+            $existingRaw = $hasExistingBase ? $oldCfg['base_path'] : '';
+            $existingBase = trim($existingRaw, '/');
+            if ($hasExistingBase && ($existingBase === '' || \base_path_prefix_valid($existingBase))) {
+                $cfg['base_path'] = $existingRaw;
+            } elseif (getenv('RETROBB_BASE_PATH') === false) {
+                $detectedBase = \base_path();
+                if ($detectedBase !== '' && \base_path_prefix_valid(ltrim($detectedBase, '/'))) {
+                    $cfg['base_path'] = $detectedBase;
+                }
             }
             // Same rule for the MFA secret key: a reinstall must not rotate it
             // away from the envelopes already stored in the database.
