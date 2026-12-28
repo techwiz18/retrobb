@@ -9,12 +9,12 @@ reporter's /techwiz) and may be nested. Root installs stay at the root.
 import os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import csrf, db_name, request, session, sql
+from _webtest import csrf, request, safe_db_name, session, sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test') + '-subfolder'
-DB = db_name(os.environ.get('RETROBB_INSTALL_DB', 'retrobb_install_check') + '_sub')
-BAD_DB = db_name(DB + '_bad')
+DB = safe_db_name(os.environ.get('RETROBB_INSTALL_DB', 'retrobb_install_check') + '_sub')
+BAD_DB = safe_db_name(DB + '_bad')
 PREFIX = '/campus/commons'  # arbitrary, nested, not /techwiz
 
 ROUTER = r'''<?php
