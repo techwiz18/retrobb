@@ -141,6 +141,24 @@ function board_logo_url(): string
 }
 
 /**
+ * True when a slash-free base-path prefix is made of URL-safe segments only:
+ * [A-Za-z0-9._~-]+, never empty, '.' or '..'. The empty prefix is the root.
+ */
+function base_path_prefix_valid(string $prefix): bool
+{
+    if ($prefix === '') {
+        return true;
+    }
+    foreach (explode('/', $prefix) as $segment) {
+        if ($segment === '' || $segment === '.' || $segment === '..'
+            || preg_match('/^[A-Za-z0-9._~-]+$/', $segment) !== 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Base path: leading /, no trailing slash, '' when the board serves from the
  * domain root. Env wins over config.php's explicit base_path; otherwise derive
  * it from a recognized entry script URL so a package-root upload inside a site
@@ -177,7 +195,10 @@ function base_path(): string
             if (PHP_SAPI !== 'cli'
                 && (preg_match('#^/(?:(.*)/)?public/(?:index|install)\.php$#', $script, $m)
                     || preg_match('#^/(?:(.*)/)?(?:index|install)\.php$#', $script, $m))) {
-                $raw = isset($m[1]) ? trim($m[1], '/') : '';
+                $prefix = isset($m[1]) ? $m[1] : '';
+                if (base_path_prefix_valid($prefix)) {
+                    $raw = $prefix;
+                }
             }
         }
     }
