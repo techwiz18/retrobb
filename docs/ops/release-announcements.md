@@ -29,18 +29,18 @@ holds up the next release in the batch.
 
 ### Title
 
-`Beta <tag> — <name>`
+`<tag> — <name>`
 
-- Both projects are pre-1.0, so every title carries `Beta`. Pre-release status
-  (`-beta.N`, `-rc.N`) is carried by the tag itself; add no extra marker.
+- Both projects are at 1.0 or later, so do not add a `Beta` prefix. Pre-release
+  status (`-beta.N`, `-rc.N`) is carried by the tag itself; add no extra marker.
 - `<name>` is the GitHub release name with the leading tag and any following
   `:` / `—` / `-` separator stripped, then the first letter capitalised. For
   example tag `v1.0.1` with name `v1.0.1: Some fixes` becomes
-  `Beta v1.0.1 — Some fixes`.
-- If the release name is empty or is only the tag, use `Beta <tag>`.
+  `v1.0.1 — Some fixes`.
+- If the release name is empty or is only the tag, use `<tag>`.
 - The title is capped at 120 characters. If the whole title would exceed 120,
-  truncate the name at a word boundary keeping `Beta <tag> — ` intact; if that
-  prefix plus the tag alone exceeds 120, use `Beta <tag>`. Never lose the tag.
+  truncate the name at a word boundary keeping `<tag> — ` intact; if that
+  still exceeds 120, use `<tag>`. Never lose the tag.
 
 ### Body and closing line
 
@@ -54,10 +54,14 @@ In order:
    `[*] [b]Breaking — <Theme>[/b] — <what changed and what to do>.`
 3. A closing upgrade line, always.
 
-Summarise in your own words with user-facing impact first. Drop internal-only
-detail such as tests, CI, refactors and internal names, but the hard rule above
-wins: breaking changes, schema/migration steps, permission changes and
-install/upgrade instructions are never dropped and keep the notes' wording.
+Use the release notes' Highlights as the model and main source: mirror their
+user-facing themes and human phrasing instead of reciting every Fixed, Changed
+or Security item like a changelog. Add a bullet from another section only when
+it matters to users, or when a hard-rule item below requires it. Summarise in
+your own words with user-facing impact first. Drop internal-only detail such as
+tests, CI, refactors and internal names, but the hard rule above wins: breaking
+changes, schema/migration steps, permission changes and install/upgrade
+instructions are never dropped and keep the notes' wording.
 
 A notes-light release (one theme) may use two plain sentences instead of the
 list. No section headings, and no mandatory links other than the release-notes
