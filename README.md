@@ -72,8 +72,8 @@ security-audited. Known gaps:
 RetroBB supports, because the schema needs foreign keys and transactions.
 
 **Option A — shared hosting (e.g. cPanel):**
-1. Download the latest zip from the
-   [releases page](https://github.com/techwiz18/retrobb/releases).
+1. Download the release zip (not the source code) from the
+   [latest release](https://github.com/techwiz18/retrobb/releases/latest).
 2. In cPanel → File Manager, open `public_html` and upload the zip there, then
    **Extract** it. Browse to your domain: the installer starts itself. You can
    also extract the package into a subfolder of your web root (for example a

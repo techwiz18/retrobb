@@ -209,7 +209,12 @@ class SiteTest(unittest.TestCase):
 
     def test_download_page_links_plainly_to_github_releases(self):
         html = self.html('download.html')
+        version = board_version()
+        zip_url = 'https://github.com/techwiz18/retrobb/releases/download/v%s/retrobb-v%s.zip' % (version, version)
+        self.assertIn('<a href="%s">' % zip_url, html)
+        self.assertIn('<a href="%s">' % zip_url, self.html('install.html'))
         self.assertIn('<a href="https://github.com/techwiz18/retrobb/releases">', html)
+        self.assertIn('https://github.com/techwiz18/retrobb/releases/latest', readme())
         # The only script on the page is the same-origin skin switcher; nothing inline or third-party.
         self.assertEqual(re.findall(r'<script[^>]*>', html.lower()), ['<script src="assets/skin.js">'])
 
