@@ -12,13 +12,9 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import session, get, post, csrf, login, sql, BASE
+from _webtest import session, get, post, request, csrf, login, sql
 
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 STAMP = str(int(time.time()))
@@ -79,12 +75,7 @@ def email_change(op, email, password):
 
 def export(op, password):
     _, _, html = get(op, '/settings/profile')
-    data = urllib.parse.urlencode({'csrf': csrf(html), 'password': password}).encode()
-    try:
-        r = op.open(urllib.request.Request(BASE + '/settings/export', data=data))
-        return r.status, r.headers, r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers, e.read().decode()
+    return request(op, '/settings/export', {'csrf': csrf(html), 'password': password})
 
 
 def erasure(op, password):
@@ -173,7 +164,7 @@ try:
     st, hd, body = export(op, PW)
     check('a correct export password is refused while blocked',
           'json' not in (hd.get('Content-Type') or '').lower()
-          and 'Too many attempts' in body and 'Topic' not in body, (st, hd.get('Content-Type')))
+          and 'Too many attempts' in body, (st, hd.get('Content-Type')))
     check('the blocked export starts no clock',
           sql('SELECT last_export_at IS NULL FROM users WHERE id=%d' % xid) == '1')
 

@@ -254,9 +254,10 @@ final class Erasure
         $capped = $pdo->prepare("DELETE FROM login_attempts WHERE CHAR_LENGTH(ip)=191 AND ip LIKE ? ESCAPE '\\\\'");
         // $logins[0] is the username. erase-password is the pre-#291 erase-form
         // key, kept here so existing rows are still removed.
+        $username = $logins[0] ?? '';
         $forms = array_merge($logins, [
-            'confirm-password:' . ($logins[0] ?? ''),
-            'erase-password:' . ($logins[0] ?? ''),
+            'confirm-password:' . $username,
+            'erase-password:' . $username,
         ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');
