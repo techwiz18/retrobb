@@ -286,9 +286,10 @@ Hooks::add_filter('member_export', function (array $sections, int $userId): arra
 `id` must match the folder name exactly; a renamed copy fails validation
 instead of loading twice. A manifest without `id` still loads, uses the folder
 name and is flagged as legacy in AdminCP — add the field. New folders stay
-disabled until a super administrator enables them in AdminCP, and a valid
-plugin's migrations still run while it is disabled, so enabling takes effect
-immediately.
+disabled until a super administrator enables them in AdminCP. A disabled
+plugin's migrations do not run; they are applied by Database updates only
+after the plugin is enabled, so a staged plugin's SQL never runs before you
+enable it.
 
 A super administrator can also upload a plugin zip, or install and update from
 a catalog they add under AdminCP, Plugins; either way the plugin arrives

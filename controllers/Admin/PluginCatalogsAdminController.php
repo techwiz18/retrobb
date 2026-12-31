@@ -95,7 +95,7 @@ class PluginCatalogsAdminController
             redirect('/admin/plugins');
         }
         Modlog::log($actor, 'plugin_update', 'plugin', 0, $r['name'] . ' ' . $r['old'] . ' -> ' . $r['new'] . ' (source: catalog ' . $url . ')');
-        $_SESSION['flash_ok'] = 'Plugin "' . $r['name'] . '" updated from ' . $r['old'] . ' to ' . $r['new'] . '. Its enabled state and settings are unchanged; run Database updates if the new version has migrations.';
+        $_SESSION['flash_ok'] = 'Plugin "' . $r['name'] . '" updated from ' . $r['old'] . ' to ' . $r['new'] . '. Its enabled state and settings are unchanged; run Database updates if the new version has migrations (a disabled plugin\'s run after you enable it).';
         redirect('/admin/plugins');
     }
 

@@ -56,18 +56,44 @@ final class Migrator
     }
 
     /**
-     * True when a valid plugin directory (enabled or not, as run() covers)
-     * holds a migration file with no plugin_migrations row. Globs the plugin
-     * directories and queries a table, so only the admin banner calls it.
-     * Fails open when the table is unreadable.
+     * Migration files for plugins eligible to migrate: valid plugin
+     * directories that are enabled. run() and pluginPending() share this so
+     * pending detection and application cannot drift; disabled or staged
+     * plugins stay unapplied until enabled, and invalid dirs are skipped.
+     * @return list<string>
+     */
+    private static function pluginMigrationFiles(): array
+    {
+        $files = glob(dirname(__DIR__) . '/plugins/*/migrations/*.sql') ?: [];
+        sort($files);
+        if ($files === []) {
+            return [];
+        }
+        $states = Plugins::states();
+        $backfilled = Plugins::backfilled();
+        $out = [];
+        foreach ($files as $file) {
+            $info = Plugins::inspect(dirname($file, 2));
+            if ($info['valid'] && Plugins::isEnabled($info['name'], $states, $backfilled)) {
+                $out[] = $file;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * True when an enabled valid plugin directory holds a migration file with
+     * no plugin_migrations row. Globs the plugin directories and queries a
+     * table, so only the admin banner calls it. Fails open when the table is
+     * unreadable.
      */
     private static function pluginPending(): bool
     {
-        $files = glob(dirname(__DIR__) . '/plugins/*/migrations/*.sql') ?: [];
-        if ($files === []) {
-            return false;
-        }
         try {
+            $files = self::pluginMigrationFiles();
+            if ($files === []) {
+                return false;
+            }
             $applied = [];
             foreach (Db::pdo()->query('SELECT `plugin`, `file` FROM plugin_migrations')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
                 $applied[$r['plugin'] . '/' . $r['file']] = true;
@@ -77,7 +103,7 @@ final class Migrator
         }
         foreach ($files as $file) {
             $key = basename(dirname($file, 2)) . '/' . basename($file);
-            if (!isset($applied[$key]) && Plugins::inspect(dirname($file, 2))['valid']) {
+            if (!isset($applied[$key])) {
                 return true;
             }
         }
@@ -142,19 +168,14 @@ final class Migrator
         // stage disabled.
         Plugins::backfill();
 
-        // Plugin migrations (issue #20): plugins/<name>/migrations/*.sql,
+        // Plugin migrations (issue #20, #296): plugins/<name>/migrations/*.sql,
         // tracked per-plugin in plugin_migrations so each file runs once.
-        // Covers every valid plugin dir present (not just enabled ones) so
-        // enabling later never meets missing tables. Invalid dirs are skipped
+        // Only valid ENABLED plugins migrate: a staged/disabled plugin's SQL
+        // stays unapplied until it is enabled. Invalid dirs are skipped
         // entirely (issue #28). Runs inside the same migrator, so AdminCP
         // database updates and the installer pick plugin tables up with no
         // extra step.
-        $pfiles = glob($root . '/plugins/*/migrations/*.sql') ?: [];
-        sort($pfiles);
-        $pfiles = array_values(array_filter(
-            $pfiles,
-            fn(string $file): bool => Plugins::inspect(dirname($file, 2))['valid']
-        ));
+        $pfiles = self::pluginMigrationFiles();
         if ($pfiles !== []) {
             $applied = [];
             foreach ($pdo->query('SELECT `plugin`, `file` FROM plugin_migrations')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
