@@ -231,6 +231,12 @@ final class Erasure
             [$table, $col] = explode('.', $key);
             $extra = $where === null ? '' : ' AND ' . $where;
             if ($verdict === 'repoint') {
+                if ($key === 'reports.reporter_id') {
+                    // Keep the existing sentinel report: repointing a second
+                    // reporter on the same post/status would violate uq_report_once.
+                    $pdo->prepare('DELETE r FROM reports r JOIN reports s ON s.post_id=r.post_id AND s.status=r.status AND s.reporter_id=? WHERE r.reporter_id=?')
+                        ->execute([$sentinel, $userId]);
+                }
                 $pdo->prepare("UPDATE `$table` SET `$col`=? WHERE `$col`=?$extra")->execute([$sentinel, $userId]);
             } else {
                 $pdo->prepare("DELETE FROM `$table` WHERE `$col`=?$extra")->execute([$userId]);

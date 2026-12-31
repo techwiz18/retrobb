@@ -427,6 +427,27 @@ try:
     check('the other party keeps their copies of the first member\'s DMs',
           pm(pm_out) != '' and pm(pm_in) != '')
 
+    # --- report conflicts are deduplicated before repointing (#294) ---------
+    rep1 = make_member('erre1' + STAMP)
+    rep2 = make_member('erre2' + STAMP)
+    fixtures.extend([rep1, rep2])
+    tr = make_topic(other, TAG + ' report dedupe topic')
+    pr = make_post(tr, other, 'reported post ' + TAG)
+    ins('reports', post_id=pr, topic_id=tr, reporter_id=rep1, reason='dup report 1 ' + TAG,
+        status='open', created_at=NOW)
+    ins('reports', post_id=pr, topic_id=tr, reporter_id=rep2, reason='dup report 2 ' + TAG,
+        status='open', created_at=NOW)
+    res = erase(rep1, admin_id)
+    check('first reporter on a contested post erases', res['ran'] is True and res['refusal'] is None, res)
+    res = erase(rep2, admin_id)
+    check('second reporter on the same post and status erases', res['ran'] is True and res['refusal'] is None, res)
+    check('one sentinel report remains for the post and status',
+          num("SELECT COUNT(*) FROM reports WHERE post_id=%d AND reporter_id=%d AND status='open'" % (pr, sid)) == 1)
+    check('no conflicting reporter rows remain for the post and status',
+          num("SELECT COUNT(*) FROM reports WHERE post_id=%d AND status='open'" % pr) == 1)
+    fixtures.remove(rep1)
+    fixtures.remove(rep2)
+
     # --- core failure rolls everything back ----------------------------------
     doomed = make_member('err' + STAMP)
     fixtures.append(doomed)
