@@ -13,13 +13,11 @@ import os
 import re
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BASE, session, get, post, csrf, login, request, sql
+from _webtest import session, get, post, csrf, login, no_redirect, request, sql
 
 STAMP = str(int(time.time()))
 NAME = 'loginnext ' + STAMP
@@ -36,22 +34,10 @@ def num(query, default=0):
         return default
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def post_noredirect(op, path, fields):
     """POST with the session's cookies but stop at the 302 so Location shows."""
-    jar = next(h.cookiejar for h in op.handlers
-               if isinstance(h, urllib.request.HTTPCookieProcessor))
-    sub = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
-    data = urllib.parse.urlencode(fields, doseq=True).encode()
-    try:
-        r = sub.open(urllib.request.Request(BASE + path, data=data))
-        return r.status, r.headers.get('Location', ''), r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers.get('Location', ''), e.read().decode()
+    status, headers, body = request(no_redirect(op), path, fields, method='POST')
+    return status, headers.get('Location', ''), body
 
 
 def cleanup():
