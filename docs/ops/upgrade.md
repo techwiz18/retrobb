@@ -52,8 +52,9 @@ guards itself: it never migrates from a web request (see
 - **Staff** (moderators and up) can sign in and use the board normally.
   **Admins** also see a banner, "The database is behind these files", linking
   to Database updates.
-- **Plugin migrations** only raise that admin banner; they never close the
-  board.
+- **Plugin migrations** for enabled plugins only raise that admin banner; they
+  never close the board. A disabled plugin's migrations stay unapplied until
+  it is enabled and Database updates runs again.
 
 Run Database updates, any one of:
 
