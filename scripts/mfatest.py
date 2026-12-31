@@ -34,7 +34,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BOARD_CONFIG
+from _webtest import BOARD_CONFIG, input_attrs
 
 try:  # Preferred; the openssl CLI fallback below needs no Python packages.
     from cryptography.hazmat.primitives import hashes as _hashes
@@ -81,9 +81,15 @@ APPKEY_ADMIN = 'mfa_appkey_admin'
 # Enrollment-overview probe (ticket #80): an unenrolled non-super administrator.
 OVERVIEW_ADMIN = 'mfa_overview_admin'
 OVERVIEW_PREFIX = 'mfa_overview_%d' % os.getpid()
+# Direct AdminCP erasure probes (issue #293): two member targets and an
+# unenrolled admin, so the enrolled-admin step-up gate has something to guard.
+ERASE_VICTIM = 'mfa_erase_victim'
+ERASE_PLAIN_VICTIM = 'mfa_erase_plain_victim'
+ERASE_PLAIN_ADMIN = 'mfa_erase_plain_admin'
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
-               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD, LIFE, LIFE_PW, LIFE_RESET]
+               SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD, LIFE, LIFE_PW, LIFE_RESET,
+               ERASE_VICTIM, ERASE_PLAIN_VICTIM, ERASE_PLAIN_ADMIN]
 BANNER = 'Two-step verification is required for staff'
 BANNER_EVERYONE = 'Two-step verification is required for every account'
 PASSKEY_ERROR = 'could not be added'
@@ -265,6 +271,8 @@ def cleanup():
     sql("DELETE m FROM modlog m LEFT JOIN users u ON u.id=m.actor_id"
         " WHERE m.action='mfa_reset'"
         " AND (m.detail IN (%s) OR u.username IN (%s))" % (names, names))
+    sql("DELETE m FROM modlog m LEFT JOIN users u ON u.id=m.actor_id"
+        " WHERE m.action='erase_member' AND u.username IN (%s)" % names)
     sql("DELETE r FROM password_resets r LEFT JOIN users u ON u.id=r.user_id"
         " WHERE u.username IN (%s)" % names)
     # Bulk members inserted for the overview's 100+ user fixture (ticket #80).
@@ -1457,6 +1465,50 @@ try:
     check('the refused mod reset leaves the target codes',
           count_for(RESET_TARGET, 'mfa_recovery_codes') == '10')
     check('the refused mod reset writes no modlog row', reset_logs() == before_logs)
+
+    # --- direct AdminCP erasure requires step-up (issue #293) ----------------
+    set_policy('off')
+    make_user(ERASE_VICTIM)
+    make_user(ERASE_PLAIN_VICTIM)
+    plain_admin = make_user(ERASE_PLAIN_ADMIN, 'admin', 0)
+    ev_id = uid(ERASE_VICTIM)
+    pv_id = uid(ERASE_PLAIN_VICTIM)
+    erase_path = '/admin/user/%s/erase' % ev_id
+    erase_stepup = '/settings/security/stepup?next=' + urllib.parse.quote('/admin/users', safe='')
+
+    set_stepup('1')
+    try:
+        time.sleep(2)
+        status, loc, _ = get_noredirect(probe_admin, erase_path)
+        check('opening erase confirmation without recent auth goes to step-up',
+              status == 302 and loc.startswith(erase_stepup), loc)
+        _, _, page = get(probe_admin, '/admin/users')
+        status, loc, _ = post_noredirect(probe_admin, erase_path,
+                                         {'csrf': csrf(page), 'username': ERASE_VICTIM})
+        check('submitting erase without recent auth goes to step-up',
+              status == 302 and loc.startswith(erase_stepup), loc)
+        check('a refused erase leaves the member', uid(ERASE_VICTIM) == ev_id)
+
+        reset_step_for(ADMIN_PROBE)
+        status, loc, _ = step_up(probe_admin, {'code': totp(secret)}, '/admin/users')
+        check('the admin steps up for the erasure',
+              status == 302 and loc.endswith('/admin/users'), loc)
+        status, _, page = get(probe_admin, erase_path)
+        check('the erase confirmation opens after step-up', status == 200, status)
+        url, _ = post(probe_admin, erase_path,
+                      {'csrf': csrf(page), 'username': ERASE_VICTIM})
+        check('the erasure completes after step-up',
+              url.endswith('/admin/users') and uid(ERASE_VICTIM) == '0', url)
+
+        status, _, page = get(plain_admin, '/admin/user/%s/erase' % pv_id)
+        check('an unenrolled admin opens the erase confirmation without step-up',
+              status == 200 and input_attrs(page, 'username') is not None, status)
+        url, _ = post(plain_admin, '/admin/user/%s/erase' % pv_id,
+                      {'csrf': csrf(page), 'username': ERASE_PLAIN_VICTIM})
+        check('an unenrolled admin can erase without step-up',
+              url.endswith('/admin/users') and uid(ERASE_PLAIN_VICTIM) == '0', url)
+    finally:
+        restore_stepup()
 
     # --- an MFA reset evicts the target's live sessions ---------------------
     set_policy('off')

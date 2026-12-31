@@ -218,7 +218,8 @@ page (or flashes and returns) and the action never runs.
   admin.
 
 - **Step-up and credential routes.** `/settings/security/*` POSTs,
-  `/admin/security*`, `/admin/user/N/mfa-reset` and the profile email/password
+  `/admin/security*`, `/admin/user/N/mfa-reset`, direct member erasure
+  (`GET`/`POST /admin/user/N/erase`) and the profile email/password
   POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
   `/login/mfa` is public but needs an `mfa_pending` session;
   `POST /login/passkey` is public and the single-use challenge plus a

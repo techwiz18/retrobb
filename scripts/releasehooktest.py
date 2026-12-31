@@ -293,15 +293,13 @@ try:
           '%s %s' % (status, body[:120]))
     check('disabled plugin leaves no topic', topic_count() == before_topics)
 
-    # --- migration applies while the plugin is still staged disabled -------
+    # --- disabled plugin's migration does not run ---------------------------
     migrate(admin)
-    check('Database updates while disabled creates the record table', table_exists())
-    check('Database updates while disabled records the plugin migration',
+    check('Database updates while disabled creates no record table', not table_exists())
+    check('Database updates while disabled records no plugin migration',
           sql("SELECT COUNT(*) FROM plugin_migrations WHERE plugin='release-hook' "
-              "AND file LIKE '%.sql'") == '1')
-    sql("DROP TABLE IF EXISTS %s" % TABLE)
-    sql("DELETE FROM plugin_migrations WHERE plugin='release-hook'")
-    check('reset removes record table and ledger for the missing-table check',
+              "AND file LIKE '%.sql'") == '0')
+    check('disabled plugin leaves no record table or ledger',
           not table_exists()
           and sql("SELECT COUNT(*) FROM plugin_migrations WHERE plugin='release-hook'") == '0')
 

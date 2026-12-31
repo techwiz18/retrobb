@@ -8,6 +8,7 @@ same functions into each suite:
                            field_value, input_attrs
 
 `session(follow=False)` stops at redirects for status/Location assertions;
+`no_redirect(op)` gives a logged-in session the same redirect-stopping copy;
 `request()` sends one request with optional base/headers and returns
 `(status, headers, body)`; `sql(query, db=None)` can target another test DB.
 `field_value(html, name)` and `input_attrs(html, name)` read form inputs
@@ -58,6 +59,14 @@ def session(follow=True):
     if not follow:
         handlers.append(_NoRedirect())
     return urllib.request.build_opener(*handlers)
+
+
+def no_redirect(op):
+    """A redirect-stopping opener sharing op's cookie jar."""
+    jar = next(h.cookiejar for h in op.handlers
+               if isinstance(h, urllib.request.HTTPCookieProcessor))
+    return urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
 
 
 def request(op, path, fields=None, method=None, base=None, headers=None):

@@ -166,6 +166,7 @@ class UsersAdminController
     public function eraseForm(int $id): void
     {
         Guard::requireAdmin();
+        MfaController::requireRecent('/admin/users');
         $target = User::find($id);
         $block = self::eraseBlock($target);
         if ($block !== null) {
@@ -182,6 +183,7 @@ class UsersAdminController
     {
         Guard::requireAdmin();
         Guard::csrf('/admin/users');
+        MfaController::requireRecent('/admin/users');
         $target = User::find($id);
         $block = self::eraseBlock($target);
         if ($block !== null) {

@@ -385,13 +385,13 @@ try:
           and 'https://example.org/portal">Home</a>' in with_home,
           [nav_offsets(plain), nav_offsets(with_home)])
 
-    # --- valid disabled plugins still get their migrations -------------------
+    # --- disabled plugins are not migrated until enabled ---------------------
     write_plugin(migr, manifest(migr), footer(migr_marker),
                  {'001_probe.sql': 'CREATE TABLE IF NOT EXISTS `%s` (id INT PRIMARY KEY);\n' % probe_table})
     check('migrate with a staged plugin succeeds', migrate())
-    check('disabled plugin still gets its migration table', table_exists(probe_table))
-    check('disabled plugin migration is recorded',
-          sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % migr) == '1')
+    check('disabled plugin migration table is not created', not table_exists(probe_table))
+    check('disabled plugin migration is not recorded',
+          sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % migr) == '0')
     check('disabled plugin still does not load after migrating',
           row_state(migr) == '0\t-1' and get(super_s, '/')[0].find(migr_marker) < 0,
           row_state(migr))
@@ -403,11 +403,14 @@ try:
     check('invalid plugin migration is not recorded',
           sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % badmigr) == '0')
 
-    # --- enable works immediately thanks to the earlier migration ------------
+    # --- enabling then running Database updates applies its migration -------
     post(super_s, '/admin/plugins', '/admin/plugin/' + migr)
     home, _ = get(super_s, '/')
-    check('enabling a pre-migrated plugin works immediately', migr_marker in home)
-    check('enabled pre-migrated plugin stored on', row_state(migr) == '1\t1', row_state(migr))
+    check('enabling the staged plugin loads it', migr_marker in home)
+    check('enabled staged plugin stored on', row_state(migr) == '1\t1', row_state(migr))
+    check('Database updates after enabling applies the plugin migration',
+          migrate() and table_exists(probe_table)
+          and sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % migr) == '1')
 
     # --- uninstall still removes state, settings, records and files ---------
     sql("INSERT INTO settings (`key`, `value`) VALUES ('%s.keep', 'x') "
@@ -845,12 +848,15 @@ try:
                      {'001_probe.sql': 'CREATE TABLE IF NOT EXISTS `%s` (id INT PRIMARY KEY);\n' % u_table})
         sql("INSERT INTO settings (`key`,`value`) VALUES ('%s.keep','mine') "
             "ON DUPLICATE KEY UPDATE `value`='mine'" % pid_)
-    check('update fixtures migrate', migrate())
     post(super_s, '/admin/plugins', '/admin/plugin/' + u_en)    # enable
     post(super_s, '/admin/plugins', '/admin/plugin/' + u_dis)   # enable ...
     post(super_s, '/admin/plugins', '/admin/plugin/' + u_dis)   # ... then explicit off
     check('update fixtures start enabled / disabled',
           row_state(u_en) == '1\t1' and row_state(u_dis) == '1\t0', row_state(u_en) + ' ' + row_state(u_dis))
+    check('update fixtures migrate', migrate())
+    check('only the enabled update fixture is migrated',
+          sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % u_en) == '1'
+          and sql("SELECT COUNT(*) FROM plugin_migrations WHERE `plugin`='%s'" % u_dis) == '0')
 
     upd_seq = [0]
     new_mig = {u_en + '/migrations/002_new.sql':

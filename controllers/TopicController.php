@@ -491,13 +491,10 @@ class TopicController
 
     public function deletePost(int $postId): void
     {
-        // The button lives on the topic page, so return there after login; the
-        // record is fetched first only to name that page (a guest still learns
-        // nothing about whether the post exists).
+        // Static next: a guest must not learn a hidden topic slug/title or
+        // whether the post exists before authentication.
+        Guard::requireLogin('/');
         $post = \RetroBB\Models\Post::find($postId);
-        Guard::requireLogin($post
-            ? Slug::topicUrl(['id' => $post['topic_id'], 'title' => $post['topic_slug']]) . '#p' . $postId
-            : '/');
         if (!$post) {
             Guard::notFound('/post/' . $postId);
         }
