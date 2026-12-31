@@ -6,7 +6,6 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\DataExport;
 use RetroBB\Core\Guard;
-use RetroBB\Core\Passwords;
 use RetroBB\Models\User;
 
 /** "Download my data" (spec #184): a direct JSON download, never emailed. */
@@ -23,7 +22,11 @@ class ExportController
         // A stolen session must not walk away with the member's data: the
         // factor first (unenrolled members have nothing to prove), then the password.
         MfaController::requireRecent('/settings/profile');
-        if (!Passwords::verify((string) ($_POST['password'] ?? ''), $me)) {
+        $confirm = AuthController::confirmPassword($me, (string) ($_POST['password'] ?? ''));
+        if ($confirm === 'blocked') {
+            Guard::flashThenReturn('/settings/profile', 'Too many attempts. Wait a few minutes and try again.');
+        }
+        if ($confirm !== 'ok') {
             Guard::flashThenReturn('/settings/profile', 'Enter your current password to download your data.');
         }
         $id = (int) $me['id'];

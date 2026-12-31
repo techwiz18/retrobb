@@ -72,6 +72,28 @@ class AuthController
         }
     }
 
+    /**
+     * Check the signed-in member's current password for a sensitive action.
+     * Failures share login_attempts under confirm-password:<username> so the
+     * login throttle's limit and expiry apply. Returns 'ok', 'wrong' or
+     * 'blocked' (the password was not checked).
+     */
+    public static function confirmPassword(array $user, string $password): string
+    {
+        $tkey = self::throttleKey(
+            (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+            'confirm-password:' . (string) $user['username']);
+        if (self::loginBlocked($tkey)) {
+            return 'blocked';
+        }
+        if (!\RetroBB\Core\Passwords::verify($password, $user)) {
+            self::loginFailed($tkey);
+            return 'wrong';
+        }
+        self::loginCleared($tkey);
+        return 'ok';
+    }
+
     public function registerForm(): void
     {
         if (Auth::check()) {

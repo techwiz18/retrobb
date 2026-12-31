@@ -241,9 +241,10 @@ final class Erasure
     /**
      * Throttle keys are "<ip>|<lowercased login>" (AuthController::throttleKey,
      * capped at 191 characters), where the login is the username or email the
-     * visitor typed, or "erase-password:<username>" for the erase form
-     * (ErasureController). A capped key no longer ends in the login, so a long
-     * login is also matched by its leading part on a full-length key.
+     * visitor typed, or "confirm-password:<username>" for sensitive-action
+     * re-authentication (AuthController::confirmPassword). A capped key no
+     * longer ends in the login, so a long login is also matched by its leading
+     * part on a full-length key.
      *
      * @param list<string> $logins
      */
@@ -251,8 +252,13 @@ final class Erasure
     {
         $del = $pdo->prepare("DELETE FROM login_attempts WHERE ip LIKE ? ESCAPE '\\\\'");
         $capped = $pdo->prepare("DELETE FROM login_attempts WHERE CHAR_LENGTH(ip)=191 AND ip LIKE ? ESCAPE '\\\\'");
-        // $logins[0] is the username; the erase form keys on it.
-        $forms = array_merge($logins, ['erase-password:' . ($logins[0] ?? '')]);
+        // $logins[0] is the username. erase-password is the pre-#291 erase-form
+        // key, kept here so existing rows are still removed.
+        $username = $logins[0] ?? '';
+        $forms = array_merge($logins, [
+            'confirm-password:' . $username,
+            'erase-password:' . $username,
+        ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');
             $del->execute(['%|' . $key]);

@@ -6,7 +6,6 @@ namespace RetroBB\Controllers;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Mail;
-use RetroBB\Core\Passwords;
 use RetroBB\Core\View;
 use RetroBB\Models\Mfa;
 use RetroBB\Models\PendingErasure;
@@ -47,15 +46,13 @@ class ErasureController
         // The factor is proven first (unenrolled members have nothing to prove).
         MfaController::requireRecent('/settings/erase');
         // A hijacked session must not be able to guess the password at will.
-        $tkey = AuthController::throttleKey((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'erase-password:' . (string) $user['username']);
-        if (AuthController::loginBlocked($tkey)) {
+        $confirm = AuthController::confirmPassword($user, (string) ($_POST['password'] ?? ''));
+        if ($confirm === 'blocked') {
             Guard::flashThenReturn('/settings/erase', 'Too many attempts. Wait a few minutes and try again.');
         }
-        if (!Passwords::verify((string) ($_POST['password'] ?? ''), $user)) {
-            AuthController::loginFailed($tkey);
+        if ($confirm !== 'ok') {
             Guard::flashThenReturn('/settings/erase', 'That password is not right.');
         }
-        AuthController::loginCleared($tkey);
         $res = PendingErasure::request((int) $user['id']);
         if (!$res['ok']) {
             Guard::flashThenReturn('/settings/erase', $res['error']);
