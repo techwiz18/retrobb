@@ -4,6 +4,11 @@ Internal changes for developers and contributors, release by release. For board 
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-31
+### Internal
+- Release announcements: drop the `Beta` title prefix now that RetroBB and OpenCredits are at 1.0; titles use `<tag> — <name>` or just `<tag>`. Body copy follows the release notes' Highlights in plain, human language.
+- Added `PasswordReset::retire(int $userId)` to retire every unused reset token for an account; `EmailVerification` now records and checks the address a token was issued for (migration 036).
+
 ## [1.0.1] - 2026-12-28
 ### Internal
 - The cPanel bench deploys configured and fresh package-root fixtures under a nested prefix (`/garden/board`, `/garden/forum`); `scripts/cpanelcheck.py` exercises the real root `.htaccess` for installer redirect, assets, routing, 404 and code/data forbid rules (#317).

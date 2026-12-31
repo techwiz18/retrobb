@@ -11,12 +11,12 @@ MIT licensed. Made with nostalgia by [techwiz.dad](https://techwiz.dad).
 
 ## 🚦 Status
 
-RetroBB **1.0.1 is released** (2026-12-28): the v1.0 feature set is built and
+RetroBB **1.0.2 is released** (2026-12-31): the v1.0 feature set is built and
 security-audited. Known gaps:
 
 - **Open audit findings:** the low-severity items R-5 to R-12 in the
-  [1.0 security audit](docs/security/audit-1.0.md), plus the open medium- and
-  low-severity items in the [2026-12-27 follow-up audit](docs/security/audit-2026-12-27.md),
+  [1.0 security audit](docs/security/audit-1.0.md), plus the open low-severity
+  items (#297–#310) in the [2026-12-27 follow-up audit](docs/security/audit-2026-12-27.md),
   are still open.
 - **Importers** handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten
   sub-forums deeper than the board allows and skip polls, attachments, PMs,
@@ -327,17 +327,18 @@ scope, findings with status, residual risk and the go/no-go decision.
 
 ## 🗺 What's next
 
-**Current release — `1.0.1`**
+**Current release — `1.0.2`**
 
-A security and maintenance release. It fixes RetroBB installed from a
-package-root upload inside a site subfolder: the installer redirect, routing,
-assets, forms, canonical links, login redirects, cookies and mail links keep
-the base path, and invalid or traversal base paths are refused. It moves the
-board tagline setting from Theme to Settings, and hardens plugin catalogs so a
-malicious entry cannot inject script into AdminCP. Also included: the refreshed
-project website home page.
+A security release. It rate-limits current-password confirmation on profile
+changes and data export, retires outstanding password-reset and email
+verification links when credentials change, requires a recent second factor for
+direct AdminCP member erasure, folds duplicate reports during erasure, keeps
+hidden-forum topic names out of login redirects, and runs plugin migrations
+only for enabled plugins. The project website download and install pages now
+link straight to the versioned release zip.
 
-Drop-in upgrade — no database changes.
+Drop-in upgrade — run the database updates from AdminCP after uploading
+(migration 036 adds the email-verification address column).
 
 **Next**
 

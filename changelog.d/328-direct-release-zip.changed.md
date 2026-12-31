@@ -1,1 +1,0 @@
-- Project website: the download and install pages link straight to the versioned release zip asset (`retrobb-v1.0.1.zip`-style) instead of the releases list, and the README points at the latest release.

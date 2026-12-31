@@ -13,8 +13,8 @@ order: 90
 </div>
 <div class="cat-row">Current {{channel}}: {{version}}</div>
 <div class="panel">
-<p>A security and maintenance release. RetroBB can be installed from a package-root upload inside a site subfolder: the installer redirect and routing keep the base path, and assets, forms, canonical links, login redirects, cookies and mail links stay under it. The board tagline setting now lives under Settings, and plugin catalog entries and confirmation dialogs are hardened against script injection. It also refreshes the project website home page.</p>
-<p>It carries everything from 1.0.0: complete two-step verification with authenticator apps, recovery codes and passkeys; account erasure and personal-data export; the phpBB, SMF and MyBB importers; plugin upload and catalog install/update; per-forum permissions; and recoverable soft deletions.</p>
+<p>A security release. It rate-limits current-password confirmation on profile changes and data export, retires outstanding password-reset and email verification links when credentials change, requires a recent second factor for direct AdminCP member erasure, folds duplicate reports during erasure, keeps hidden-forum topic names out of login redirects, and runs plugin migrations only for enabled plugins. The download and install pages now link straight to the versioned release zip.</p>
+<p>It carries everything from 1.0.0 and 1.0.1: complete two-step verification with authenticator apps, recovery codes and passkeys; account erasure and personal-data export; the phpBB, SMF and MyBB importers; plugin upload and catalog install/update; per-forum permissions; recoverable soft deletions; subfolder installs that keep the base path; the board tagline under Settings; and plugin catalogs hardened against script injection.</p>
 </div>
 <div class="cat-row">Next</div>
 <div class="panel">
