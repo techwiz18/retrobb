@@ -214,10 +214,10 @@ class ProfileController
         if (!empty($res['email_changed'])) {
             \RetroBB\Core\Auth::refresh(User::find((int) $me['id']));
             $fresh = User::find((int) $me['id']);
-            if ($fresh) {
-                \RetroBB\Controllers\AuthController::sendActivation($fresh);
-            }
-            $_SESSION['flash_ok'] = 'Profile updated. Check your new address for a verification link; posting resumes once you verify it.';
+            $sent = $fresh !== null && \RetroBB\Controllers\AuthController::sendActivation($fresh);
+            $_SESSION['flash_ok'] = $sent
+                ? 'Profile updated. Check your new address for a verification link; posting resumes once you verify it.'
+                : 'Profile updated. Your new address needs verifying, but no verification link could be sent — request a new one from the verification page.';
             redirect(\RetroBB\Core\Slug::memberUrl($fresh ?? $user));
         }
         $_SESSION['flash_ok'] = 'Profile updated.';

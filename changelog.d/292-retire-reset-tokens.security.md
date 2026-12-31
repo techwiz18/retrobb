@@ -1,0 +1,1 @@
+- Changing a password or email address now retires outstanding password-reset links; changing an email address also retires old verification links and binds new ones to the new address, and the profile page reports accurately when a verification email could not be sent.

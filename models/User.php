@@ -248,6 +248,9 @@ class User
         $bio = trim($bio) === '' ? null : mb_substr(trim($bio), 0, 1000);
         $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
         if ($changed) {
+            // Old recovery and verification links must not survive a new address (audit M-2).
+            PasswordReset::retire($id);
+            EmailVerification::retire($id);
             // A new address proves nothing yet: unverify it (audit R-2).
             try {
                 Db::pdo()->prepare('UPDATE users SET email=?, bio=?, email_verified=0 WHERE id=?')
@@ -288,8 +291,10 @@ class User
             // Pre-011 tables lack the scheme columns.
             Db::pdo()->prepare('UPDATE users SET password_hash=? WHERE id=?')->execute([password_hash_safe($new), $id]);
         }
-        // A new password invalidates every browser that was remembered.
+        // A new password invalidates every browser that was remembered and
+        // every outstanding password-reset link.
         RememberToken::revokeAll($id);
+        PasswordReset::retire($id);
         return ['ok' => true];
     }
 }
