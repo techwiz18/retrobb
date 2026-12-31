@@ -15,7 +15,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import session, get, post, csrf, login, sql, ROOT, BASE
+from _webtest import session, get, post, csrf, login, sql, input_attrs, ROOT, BASE
 
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 STAMP = str(int(time.time()))
@@ -77,11 +77,6 @@ def link_token(addr, route='verify-email'):
     return found
 
 
-def flash_text(html, cls='flash-ok'):
-    m = re.search(r'class="%s">([^<]*)</div>' % cls, html)
-    return m.group(1) if m else ''
-
-
 def request_reset(name):
     op = session()
     _, _, page = get(op, '/forgot-password')
@@ -124,13 +119,13 @@ try:
     ptok = link_token(pemail, 'reset-password')
     check('reset setup: link mailed to the member', len(ptok) == 64, ptok[:12])
     check('reset link opens before the password change',
-          'name="token"' in get(guest, '/reset-password?token=' + ptok)[2])
+          input_attrs(get(guest, '/reset-password?token=' + ptok)[2], 'token') is not None)
     op = as_member(pname)
     html = change_password(op, PW, NEW_PW)
     check('password change succeeds', 'Password changed' in html)
     page = get(guest, '/reset-password?token=' + ptok)[2]
     check('reset link issued before a password change is refused',
-          'invalid or expired' in page.lower() and 'name="token"' not in page)
+          'invalid or expired' in page.lower() and input_attrs(page, 'token') is None)
     hash_before = sql('SELECT password_hash FROM users WHERE id=%d' % pid)
     _, _, forgot = get(guest, '/forgot-password')
     post(guest, '/reset-password', {'csrf': csrf(forgot), 'token': ptok,
@@ -154,7 +149,7 @@ try:
           sql('SELECT email FROM users WHERE id=%d' % eid) == enew)
     page = get(guest, '/reset-password?token=' + etok)[2]
     check('reset link sent to the old address is refused after an email change',
-          'invalid or expired' in page.lower() and 'name="token"' not in page)
+          'invalid or expired' in page.lower() and input_attrs(page, 'token') is None)
     hash_before = sql('SELECT password_hash FROM users WHERE id=%d' % eid)
     _, _, forgot = get(guest, '/forgot-password')
     post(guest, '/reset-password', {'csrf': csrf(forgot), 'token': etok,
@@ -183,7 +178,7 @@ try:
         % (vid, q(vtok_old)))
     page = get(op, '/verify-email?token=' + vtok_old)[2]
     check('a token for the old address is not offered for the new address',
-          'name="token"' not in page and 'invalid or has expired' in page.lower())
+          input_attrs(page, 'token') is None and 'invalid or has expired' in page.lower())
     _, _, vpage = get(op, '/verify-email')
     post(op, '/verify-email', {'csrf': csrf(vpage), 'token': vtok_old})
     check('a token for the old address cannot verify the new address',
@@ -192,7 +187,7 @@ try:
     check('email change mails a fresh token to the new address',
           len(vtok_new) == 64 and vtok_new != vtok_old, vtok_new[:12])
     page = get(op, '/verify-email?token=' + vtok_new)[2]
-    check('the new-address token is offered', 'name="token"' in page)
+    check('the new-address token is offered', input_attrs(page, 'token') is not None)
     post(op, '/verify-email', {'csrf': csrf(page), 'token': vtok_new})
     check('the new-address token verifies the account',
           sql('SELECT email_verified FROM users WHERE id=%d' % vid) == '1')
@@ -218,16 +213,16 @@ try:
     html = change_email(op, tnew)
     check('throttled email change still updates the address',
           sql('SELECT email FROM users WHERE id=%d' % tid) == tnew)
-    flash = flash_text(html)
     check('throttled email change does not claim a verification link was sent',
-          'Profile updated' in flash and 'Check your new address' not in flash, flash)
+          'Profile updated' in html and 'Check your new address' not in html
+          and 'no verification link could be sent' in html, html[:300])
     check('throttled email change sent no mail to the new address',
           len(mail_blocks(tnew)) == before_new)
     check('throttled email change still retires the old verification token',
           num('SELECT COUNT(*) FROM email_verifications WHERE user_id=%d AND used_at IS NULL' % tid) == 0)
     page = get(op, '/verify-email?token=' + ttok)[2]
     check('the retired old verification token is refused',
-          'name="token"' not in page and 'invalid or has expired' in page.lower())
+          input_attrs(page, 'token') is None and 'invalid or has expired' in page.lower())
     _, _, vpage = get(op, '/verify-email')
     post(op, '/verify-email', {'csrf': csrf(vpage), 'token': ttok})
     check('the retired old token cannot verify the changed address',

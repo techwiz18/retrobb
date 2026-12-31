@@ -121,7 +121,8 @@ class EmailVerification
         try {
             Db::pdo()->prepare('UPDATE email_verifications SET used_at=? WHERE user_id=? AND used_at IS NULL')
                 ->execute([date('Y-m-d H:i:s'), $userId]);
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            error_log('RetroBB: could not retire email verification tokens: ' . $t->getMessage());
         }
     }
 }
