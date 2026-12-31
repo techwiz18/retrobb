@@ -1,1 +1,0 @@
-- Direct AdminCP member erasure now requires a recent second-factor proof (step-up) from administrators who have one enrolled, matching the other sensitive admin actions; administrators without a second factor are unaffected.

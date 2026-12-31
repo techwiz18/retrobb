@@ -1,1 +1,0 @@
-- Release announcements: drop the `Beta` title prefix now that RetroBB and OpenCredits are at 1.0; titles use `<tag> — <name>` or just `<tag>`. Body copy follows the release notes' Highlights in plain, human language.

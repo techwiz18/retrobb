@@ -1,1 +1,0 @@
-- Erasing a member who reported the same post with the same status as another erased member no longer fails; the duplicate report is folded into the existing Deleted-user report so the erasure completes.

@@ -4,6 +4,17 @@ What changed for board administrators and operators, release by release. For int
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-31
+### Changed
+- Project website: the download and install pages link straight to the versioned release zip asset (`retrobb-v1.0.1.zip`-style) instead of the releases list, and the README points at the latest release.
+### Security
+- Plugin migrations now run only for enabled plugins: staging, installing or updating a plugin never executes its SQL, and a disabled plugin's migrations stay unapplied (and do not raise the "database is behind" banner) until you enable it and run Database updates.
+- Unauthenticated post deletion and reaction actions now redirect to login without revealing hidden-forum topic titles or slugs.
+- Erasing a member who reported the same post with the same status as another erased member no longer fails; the duplicate report is folded into the existing Deleted-user report so the erasure completes.
+- Direct AdminCP member erasure now requires a recent second-factor proof (step-up) from administrators who have one enrolled, matching the other sensitive admin actions; administrators without a second factor are unaffected.
+- Changing a password or email address now retires outstanding password-reset links; changing an email address also retires old verification links and binds new ones to the new address, and the profile page reports accurately when a verification email could not be sent.
+- Current-password confirmation on profile changes and data export now shares the login throttle with account erasure, so repeated wrong guesses are rate-limited.
+
 ## [1.0.1] - 2026-12-28
 ### Changed
 - Project website: the home page opens with a framed board screenshot and Download / See it live actions, followed by a three-column board-index link grid in a wider 1040px frame with a single-line nav; all three skins and light/dark/auto themes still work (#281).

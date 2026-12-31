@@ -1,1 +1,0 @@
-- Current-password confirmation on profile changes and data export now shares the login throttle with account erasure, so repeated wrong guesses are rate-limited.

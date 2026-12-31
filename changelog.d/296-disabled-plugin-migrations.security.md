@@ -1,1 +1,0 @@
-- Plugin migrations now run only for enabled plugins: staging, installing or updating a plugin never executes its SQL, and a disabled plugin's migrations stay unapplied (and do not raise the "database is behind" banner) until you enable it and run Database updates.

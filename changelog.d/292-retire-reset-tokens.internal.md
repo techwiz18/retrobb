@@ -1,1 +1,0 @@
-- Added `PasswordReset::retire(int $userId)` to retire every unused reset token for an account; `EmailVerification` now records and checks the address a token was issued for (migration 036).
