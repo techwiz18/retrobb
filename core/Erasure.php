@@ -231,6 +231,12 @@ final class Erasure
             [$table, $col] = explode('.', $key);
             $extra = $where === null ? '' : ' AND ' . $where;
             if ($verdict === 'repoint') {
+                if ($key === 'reports.reporter_id') {
+                    // Keep the existing sentinel report: repointing a second
+                    // reporter on the same post/status would violate uq_report_once.
+                    $pdo->prepare('DELETE r FROM reports r JOIN reports s ON s.post_id=r.post_id AND s.status=r.status AND s.reporter_id=? WHERE r.reporter_id=?')
+                        ->execute([$sentinel, $userId]);
+                }
                 $pdo->prepare("UPDATE `$table` SET `$col`=? WHERE `$col`=?$extra")->execute([$sentinel, $userId]);
             } else {
                 $pdo->prepare("DELETE FROM `$table` WHERE `$col`=?$extra")->execute([$userId]);
@@ -241,9 +247,10 @@ final class Erasure
     /**
      * Throttle keys are "<ip>|<lowercased login>" (AuthController::throttleKey,
      * capped at 191 characters), where the login is the username or email the
-     * visitor typed, or "erase-password:<username>" for the erase form
-     * (ErasureController). A capped key no longer ends in the login, so a long
-     * login is also matched by its leading part on a full-length key.
+     * visitor typed, or "confirm-password:<username>" for sensitive-action
+     * re-authentication (AuthController::confirmPassword). A capped key no
+     * longer ends in the login, so a long login is also matched by its leading
+     * part on a full-length key.
      *
      * @param list<string> $logins
      */
@@ -251,8 +258,13 @@ final class Erasure
     {
         $del = $pdo->prepare("DELETE FROM login_attempts WHERE ip LIKE ? ESCAPE '\\\\'");
         $capped = $pdo->prepare("DELETE FROM login_attempts WHERE CHAR_LENGTH(ip)=191 AND ip LIKE ? ESCAPE '\\\\'");
-        // $logins[0] is the username; the erase form keys on it.
-        $forms = array_merge($logins, ['erase-password:' . ($logins[0] ?? '')]);
+        // $logins[0] is the username. erase-password is the pre-#291 erase-form
+        // key, kept here so existing rows are still removed.
+        $username = $logins[0] ?? '';
+        $forms = array_merge($logins, [
+            'confirm-password:' . $username,
+            'erase-password:' . $username,
+        ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');
             $del->execute(['%|' . $key]);

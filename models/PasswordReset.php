@@ -41,6 +41,17 @@ class PasswordReset
         }
     }
 
+    /** Retire every unused token for an account (best effort). */
+    public static function retire(int $userId): void
+    {
+        try {
+            Db::pdo()->prepare('UPDATE password_resets SET used_at=? WHERE user_id=? AND used_at IS NULL')
+                ->execute([date('Y-m-d H:i:s'), $userId]);
+        } catch (\Throwable $t) {
+            error_log('RetroBB: could not retire password reset tokens: ' . $t->getMessage());
+        }
+    }
+
     /** The user behind a live token, or null (unknown, expired, or used). */
     public static function check(string $token): ?array
     {
