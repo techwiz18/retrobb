@@ -34,7 +34,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import BOARD_CONFIG
+from _webtest import BOARD_CONFIG, input_attrs
 
 try:  # Preferred; the openssl CLI fallback below needs no Python packages.
     from cryptography.hazmat.primitives import hashes as _hashes
@@ -1502,7 +1502,7 @@ try:
 
         status, _, page = get(plain_admin, '/admin/user/%s/erase' % pv_id)
         check('an unenrolled admin opens the erase confirmation without step-up',
-              status == 200 and 'name="username"' in page, status)
+              status == 200 and input_attrs(page, 'username') is not None, status)
         url, _ = post(plain_admin, '/admin/user/%s/erase' % pv_id,
                       {'csrf': csrf(page), 'username': ERASE_PLAIN_VICTIM})
         check('an unenrolled admin can erase without step-up',
