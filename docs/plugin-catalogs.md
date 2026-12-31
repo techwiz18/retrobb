@@ -10,6 +10,10 @@ A super administrator can install a plugin two ways, both of which stage it
 - upload a zip, or
 - install an entry from a **catalog** they added themselves.
 
+Staging, installing or updating never runs SQL: a disabled plugin's migrations
+do not run until the plugin is enabled, and the next Database updates applies
+them then.
+
 Hand-copying a folder into `plugins/` keeps working unchanged.
 
 ## Zip layout
@@ -117,8 +121,10 @@ and validated first. Then the old folder is renamed aside, the new one is moved
 in and the old is deleted only after that succeeds; on any failure the old
 folder is put back and keeps running. Only files change: the enabled or
 disabled state, settings and migration records are untouched, and nothing is
-enabled, loaded or migrated in that request. New files under `migrations/` show
-up as pending database updates, applied by the normal Database updates step.
+enabled, loaded or migrated in that request. New files under `migrations/`
+show up as pending database updates once the plugin is enabled; a disabled
+plugin's migrations stay unapplied until then. Apply them with the normal
+Database updates step.
 
 ## What the board does when it fetches
 

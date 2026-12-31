@@ -1,0 +1,1 @@
+- Unauthenticated post deletion and reaction actions now redirect to login without revealing hidden-forum topic titles or slugs.

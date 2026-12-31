@@ -20,3 +20,7 @@ each file must be safe to re-run.
 - **Numbering.** The next file is the next free `NNN_name.sql`; check the
   branch (and open PRs) before picking a number, because `020`/`021` land
   together.
+- **Plugin migrations.** `plugins/<name>/migrations/*.sql` run only for valid
+  enabled plugins, tracked per plugin in `plugin_migrations`. A disabled or
+  staged plugin's files stay unapplied (and do not show as pending) until it
+  is enabled and `Migrator::run()` runs again.
