@@ -12,6 +12,7 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
@@ -94,5 +95,43 @@ for mode, key in modes:
             check(line[5:], line.startswith('PASS '))
 
 check('crypto check exercised every key state', ran == len(modes), '%d/%d' % (ran, len(modes)))
+
+FAST_PHP = r'''<?php
+declare(strict_types=1);
+require '/app/core/helpers.php';
+$failed = 0;
+function ok(string $name, bool $cond): void
+{
+    global $failed;
+    if ($cond) {
+        echo "PASS $name\n";
+        return;
+    }
+    $failed++;
+    echo "FAIL $name\n";
+}
+$h = password_hash_safe('fast-check');
+$info = password_get_info($h);
+ok('test config uses cheap bcrypt cost 4',
+    $info['algoName'] === 'bcrypt' && ($info['options']['cost'] ?? 0) === 4);
+ok('fast test hash verifies', password_verify('fast-check', $h));
+exit($failed === 0 ? 0 : 1);
+'''
+
+with tempfile.TemporaryDirectory(prefix='retrobb-crypto-') as td:
+    cfg = os.path.join(td, 'config.php')
+    with open(cfg, 'w', encoding='utf-8') as fh:
+        fh.write("<?php return ['password_hash_test_fast' => true];\n")
+    proc = subprocess.run(
+        ['docker', 'run', '--rm', '-i', '-v', ROOT + '/core:/app/core',
+         '-v', cfg + ':/app/config.php:ro', '-w', '/app', 'retrobb-php', 'php'],
+        input=FAST_PHP, capture_output=True, text=True,
+    )
+    if proc.returncode != 0 and 'PASS' not in proc.stdout:
+        check('fast password hash check runs', False, (proc.stderr or proc.stdout).strip()[-300:])
+    else:
+        for line in proc.stdout.splitlines():
+            if line.startswith(('PASS ', 'FAIL ')):
+                check(line[5:], line.startswith('PASS '))
 
 finish()

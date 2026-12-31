@@ -1,6 +1,7 @@
 import os, re, struct, subprocess, sys, urllib.request, urllib.parse, urllib.error, zlib, http.cookiejar
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql as _webtest_sql
 from _webtest import csrf as csrf_token, field_value, input_attrs
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
@@ -322,9 +323,8 @@ post_theme(adm, {'skin': 'classic', 'mode': 'light', 'label': {'classic': ''}})
 # No layout engine in the suite: assert structure only — the served CSS rules
 # and row markup classes, one representative page per layout pattern.
 def sql(q):
-    r = os.popen('docker exec retrobb-mysql mysql -uroot -proot -N -B %s -e "%s"'
-                 % (os.environ.get('RETROBB_TEST_DB', 'retrobb_test'), q.replace('"', '\\"'))).read()
-    return r.strip()
+    return _webtest_sql(q)
+
 
 def media_block(css_text, width):
     m = re.search(r'@media \(max-width:%dpx\) \{(.*?)\n\}' % width, css_text, re.S)

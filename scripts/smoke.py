@@ -6,6 +6,10 @@ from _webtest import sql
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 cj = http.cookiejar.CookieJar()
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+check('shared sql returns multiple rows', sql('SELECT 1 UNION SELECT 2 ORDER BY 1') == '1\n2')
+check('shared sql survives a failed query',
+      sql('SELECT * FROM retrobb_no_such_table') == '' and sql('SELECT 1') == '1')
+
 
 html = op.open(base + '/login').read().decode()
 m = re.search(r'name="csrf" value="([^"]+)"', html)

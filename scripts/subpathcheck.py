@@ -9,6 +9,7 @@ import json
 import os, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import sql as _webtest_sql
 from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,9 +21,7 @@ PREFIX = '/forum'
 
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
 
 
 def php(snippet, env=None):

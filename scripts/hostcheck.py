@@ -22,6 +22,7 @@ import http.cookiejar, os, re, subprocess, sys, time
 import urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import sql as _webtest_sql
 from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,9 +35,7 @@ V6_PID = '/tmp/hostcheck-v6.pid'
 
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
 
 
 def set_board_url(v):

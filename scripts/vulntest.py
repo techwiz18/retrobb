@@ -1,13 +1,14 @@
-import re, subprocess, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
+import re, sys, urllib.request, urllib.parse, http.cookiejar, urllib.error
 import os as _os; base = _os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 DB = _os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 PASS, FAIL = [], []
 
+from _webtest import sql as _webtest_sql
+
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(_os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
+
 
 def check(name, cond, detail=''):
     (PASS if cond else FAIL).append(name)

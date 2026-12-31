@@ -34,6 +34,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import sql as _webtest_sql
 from _webtest import BOARD_CONFIG, input_attrs
 
 try:  # Preferred; the openssl CLI fallback below needs no Python packages.
@@ -133,9 +134,7 @@ def csrf(html):
 
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], cwd=ROOT, capture_output=True,
-                       text=True, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
 
 
 def probe_id():

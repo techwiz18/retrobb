@@ -18,10 +18,12 @@ serialisation (CODING_STANDARDS.md "Tests observe behaviour").
 `RETROBB_TEST_BASE` and `RETROBB_TEST_DB` come from the caller; `gate.sh` and
 `runtests.py` export them.
 """
+import atexit
 import http.cookiejar
 import os
 import re
 import subprocess
+import threading
 from html import unescape
 import urllib.error
 import urllib.parse
@@ -150,10 +152,77 @@ def migrate(admin):
     post(admin, '/admin/migrate', {'csrf': csrf(page)})
 
 
+class _SqlClient:
+    """One persistent mysql CLI per database: docker exec per query costs ~46ms."""
+
+    def __init__(self, db):
+        self.db = db
+        self.proc = None
+        self.counter = 0
+
+    def _start(self):
+        self.proc = subprocess.Popen(
+            ['docker', 'exec', '-i', 'retrobb-mysql', 'mysql', '-uroot', '-proot',
+             '-N', '-B', '--unbuffered', '--force', self.db],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, bufsize=1,
+        )
+
+    def query(self, query):
+        text = query.strip()
+        if not text:
+            return ''
+        if self.proc is None or self.proc.poll() is not None:
+            self._start()
+        self.counter += 1
+        marker = '__retrobb_sql_%d_%d__' % (os.getpid(), self.counter)
+        if not text.endswith(';'):
+            text += ';'
+        try:
+            self.proc.stdin.write(text + "\nSELECT '" + marker + "';\n")
+            self.proc.stdin.flush()
+            lines = []
+            while True:
+                line = self.proc.stdout.readline()
+                if line == '':
+                    break
+                line = line.rstrip('\n')
+                if line == marker:
+                    break
+                lines.append(line)
+            return '\n'.join(lines).strip()
+        except OSError:
+            self.close()
+            return ''
+
+    def close(self):
+        proc, self.proc = self.proc, None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.stdin.close()
+                proc.wait(timeout=1)
+            except Exception:
+                proc.terminate()
+
+
+_SQL_CLIENTS = {}
+_SQL_LOCK = threading.Lock()
+
+
+def _close_sql():
+    for client in _SQL_CLIENTS.values():
+        client.close()
+    _SQL_CLIENTS.clear()
+
+
+atexit.register(_close_sql)
+
+
 def sql(query, db=None):
     """Run a read/assert query against this run's DB; returns trimmed output."""
     target = safe_db_name(DB if db is None else db)
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', query], cwd=ROOT,
-                       capture_output=True, text=True,
-                       env=dict(os.environ, RETROBB_TEST_DB=target))
-    return r.stdout.strip()
+    with _SQL_LOCK:
+        client = _SQL_CLIENTS.get(target)
+        if client is None:
+            client = _SQL_CLIENTS[target] = _SqlClient(target)
+        return client.query(query)

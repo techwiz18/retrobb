@@ -10,6 +10,7 @@ ghosts, empty sources or prose.
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import sql as _webtest_sql
 from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,9 +18,8 @@ DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 MARK = 'rebuildcheck-%d' % os.getpid()
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
+
 
 def rebuild(*args):
     cfg = BOARD_CONFIG

@@ -43,6 +43,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from html import unescape
 from _harness import check, finish
+from _webtest import sql as _webtest_sql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8081')
@@ -64,9 +65,7 @@ AUX = {}
 # ---- plumbing -----------------------------------------------------------
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
 
 
 def php(snippet):

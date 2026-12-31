@@ -26,6 +26,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql as _webtest_sql
 from _webtest import BOARD_CONFIG
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
@@ -42,9 +43,7 @@ def sh(*args):
 
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
 
 
 def migrate():
