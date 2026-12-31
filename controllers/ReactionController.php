@@ -17,13 +17,15 @@ class ReactionController
     public function toggle(int $postId): void
     {
         Guard::requireFeature('reactions', '/post/' . $postId . '/react');
+        // Static next: a guest must not learn a hidden topic slug/title or
+        // whether the post exists before authentication.
+        Guard::requireLogin('/');
         $post = Post::find($postId);
         if (!$post) {
             redirect('/');
         }
         $topic = Topic::find((int) $post['topic_id']);
         $back = ($topic ? Slug::topicUrl($topic) : '/') . '#p' . $postId;
-        Guard::requireLogin($back);
         if ($topic) {
             ForumAccess::requireView(Auth::user(), (int) $topic['forum_id'], '/post/' . $postId . '/react');
         }
