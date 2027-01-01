@@ -1,0 +1,1 @@
+- Registration and profile email changes now refuse the Deleted user's reserved addresses, and the Deleted user account is created with a generated non-deliverable address, so a member holding the old address can no longer block Database updates or erasure.
