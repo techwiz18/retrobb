@@ -18,6 +18,8 @@ See `docs/adr/0006-versioning.md`.
 - After 1.0: `MAJOR.MINOR.PATCH`. MINOR = features + additive migrations,
   PATCH = fixes only, MAJOR = the only release that may break plugin hooks or
   the schema, or need an upgrade runbook. `-rc.N` only on a major.
+  A MINOR may raise the minimum PHP version, only past end-of-life versions and
+  announced one release earlier; a PATCH never does (ADR 0006).
 - `RETROBB_VERSION` is the single pin; `doccheck` keeps the README and
   CHANGELOG honest against it.
 - `--prerelease` on the GitHub release only while `RETROBB_VERSION` carries a

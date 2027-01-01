@@ -6,6 +6,18 @@ RetroBB versions are `0.MINOR.0-beta.N` until 1.0: a MINOR is a feature set, the
 
 Within a major, upgrades are drop-in: upload the release and run the database updates from the AdminCP. There is no downgrade path, and skipping a major requires that major's upgrade runbook.
 
+## Minimum PHP version
+
+A MINOR may raise the minimum PHP version. This is the one case where an upgrade inside a major can need a manual step on the host. It is allowed only when all of these hold:
+
+- Every version being dropped is past PHP's own end of life (security support has ended).
+- The raise was announced in the changelog of an earlier release.
+- The release being upgraded from already refuses an unsupported version with a clear message instead of a parse error (#355), so the check's own files must keep parsing on versions below the floor.
+
+A PATCH never raises it. Reaching end of life permits a raise; it does not require one.
+
+Requiring a MAJOR for every raise was rejected: it would tie dropping an unpatched PHP to a breaking release, and phpBB, for one, has raised its floor inside a release line. Allowing it in a PATCH was rejected because operators apply patches without expecting to change their host.
+
 **Considered options**: date-based versioning (breaks the existing tag, package-name, doccheck, and update-check plumbing for no user benefit) and a suffix on every release (the update check and doccheck assume `x.y.z` plus an optional pre-release, and users cannot tell a beta from a stable build).
 
 **Consequences**: `doccheck` enforces README/CHANGELOG agreement, so every version token in the README needs a changelog entry. Pre-releases exist only for majors after 1.0. The AdminCP update check must consider pre-releases, because every release before 1.0 is one.
