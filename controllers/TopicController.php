@@ -29,7 +29,7 @@ class TopicController
         }
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], $path);
-        if ((int) $topic['deleted'] === 1 && !Auth::isMod()) {
+        if ((int) $topic['deleted'] === 1 && !Auth::hasStaffPowers()) {
             Guard::notFound($path);
         }
         // "Moved" ghosts redirect straight to the topic's new home — unless
@@ -70,7 +70,7 @@ class TopicController
         $perPage = \RetroBB\Core\Settings::int('posts_per_page');
         // Staff see hidden posts in place (with restore/purge controls); a
         // hidden topic is a 404 for everyone else (#65).
-        $isStaff = Auth::isMod();
+        $isStaff = Auth::hasStaffPowers();
         $data = Topic::posts($id, Page::requestedPage(), $perPage, $isStaff);
         $page = Page::fromRequest($data['total'], $perPage);
         $page->redirectIfOutOfRange();
@@ -104,7 +104,7 @@ class TopicController
             'posts' => $data['posts'],
             'reactions' => $reactions,
             'postActions' => $postActions,
-            'canModerate' => Auth::isMod(),
+            'canModerate' => Auth::hasStaffPowers(),
             'canReply' => (int) $topic['deleted'] === 0
                 && ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY),
             'total' => $data['total'],

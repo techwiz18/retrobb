@@ -66,7 +66,7 @@ class Topic
         if (mb_strlen($bbcode) < 2 || mb_strlen($bbcode) > 20000) {
             return ['ok' => false, 'error' => 'Post body is too short or too long.'];
         }
-        $wait = self::floodWait($userId, \RetroBB\Core\Auth::isMod());
+        $wait = self::floodWait($userId, \RetroBB\Core\Auth::hasStaffPowers());
         if ($wait > 0) {
             return ['ok' => false, 'error' => "Slow down — please wait $wait more second(s)."];
         }
@@ -96,14 +96,14 @@ class Topic
         if ($userId <= 0) {
             return ['ok' => false, 'error' => 'Not logged in.'];
         }
-        if ((int) $topic['locked'] === 1 && !\RetroBB\Core\Auth::isMod()) {
+        if ((int) $topic['locked'] === 1 && !\RetroBB\Core\Auth::hasStaffPowers()) {
             return ['ok' => false, 'error' => 'This topic is locked.'];
         }
         $bbcode = trim($bbcode);
         if (mb_strlen($bbcode) < 2 || mb_strlen($bbcode) > 20000) {
             return ['ok' => false, 'error' => 'Reply is too short or too long.'];
         }
-        $wait = self::floodWait($userId, \RetroBB\Core\Auth::isMod());
+        $wait = self::floodWait($userId, \RetroBB\Core\Auth::hasStaffPowers());
         if ($wait > 0) {
             return ['ok' => false, 'error' => "Slow down — please wait $wait more second(s)."];
         }

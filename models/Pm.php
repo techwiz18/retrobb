@@ -32,7 +32,7 @@ class Pm
         }
         // Same anti-spam flood control as forum posts (mods bypass).
         $flood = \RetroBB\Core\Settings::int('flood_seconds');
-        if ($flood > 0 && !\RetroBB\Core\Auth::isMod()) {
+        if ($flood > 0 && !\RetroBB\Core\Auth::hasStaffPowers()) {
             $st = Db::pdo()->prepare('SELECT created_at FROM pms WHERE sender_id=? ORDER BY id DESC LIMIT 1');
             $st->execute([$senderId]);
             if ($last = $st->fetch()) {

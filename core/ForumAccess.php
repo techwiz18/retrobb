@@ -49,6 +49,10 @@ final class ForumAccess
     public static function group(?array $user): string
     {
         $g = (string) ($user['user_group'] ?? '');
+        // Staff an MFA policy names act as members until enrolled (#361).
+        if (($g === 'mod' || $g === 'admin') && \RetroBB\Models\Mfa::enrollmentRequired($user)) {
+            return 'member';
+        }
         if (in_array($g, self::GROUPS, true)) {
             return $g;
         }
@@ -129,8 +133,10 @@ final class ForumAccess
     private static function forumIds(?array $user, string $action = self::VIEW): array
     {
         $ids = [];
+        self::load();
+        $group = self::group($user);
         foreach (Db::pdo()->query('SELECT id FROM forums')->fetchAll() as $row) {
-            if (self::allowed($user, (int) $row['id'], $action)) {
+            if (self::resolve((int) $row['id'], $group, $action)) {
                 $ids[] = (int) $row['id'];
             }
         }

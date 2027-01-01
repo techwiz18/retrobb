@@ -145,7 +145,7 @@ class Moderation
         if ($err = self::staffPostError($post, (int) $me['id'], \RetroBB\Core\Auth::isSuper(), $action)) {
             return $err;
         }
-        if (\RetroBB\Core\Auth::isMod()) {
+        if (\RetroBB\Core\Auth::hasStaffPowers()) {
             return null;
         }
         if ((int) $post['user_id'] !== (int) $me['id']) {

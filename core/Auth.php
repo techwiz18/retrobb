@@ -175,6 +175,16 @@ class Auth
         return $u !== null && in_array($u['user_group'], ['admin', 'mod'], true);
     }
 
+    /**
+     * Staff, and free to act as staff: an account an MFA policy names has no
+     * powers on member routes until it enrolls (#361). Staff pages use
+     * Guard, which sends the same account to enrollment.
+     */
+    public static function hasStaffPowers(): bool
+    {
+        return self::isMod() && !\RetroBB\Models\Mfa::enrollmentRequired(self::user());
+    }
+
     /** Unrestricted tier: flagged super admins (first admin bootstrapped). */
     public static function isSuper(): bool
     {
