@@ -271,7 +271,10 @@ try:
     # A topic moved into the private forum is unreachable and un-postable.
     title = 'zz64 moved %d' % pid
     mark = 'zz64marker%d' % pid
-    post(super_s, '/new-topic/2', '/new-topic/2', {'title': title, 'body': 'zz64 body ' + mark})
+    # A mod's own topic (staff bypass the posting flood throttle), so the move
+    # exercises the forum permission rather than the #301 staff-topic shield,
+    # which modflow covers.
+    post(mod2, '/new-topic/2', '/new-topic/2', {'title': title, 'body': 'zz64 body ' + mark})
     tid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % title) or 0)
     seg = sql("SELECT CONCAT(slug, '.t', id) FROM topics WHERE id=%d" % tid)
     check('move fixture topic created', tid > 0 and seg != '', '%s %s' % (tid, seg))
@@ -306,7 +309,7 @@ try:
     form, _ = page(super_s, '/topic/%d/move' % tid)
     check('move picker keeps a forum the admin may post in', pname in form)
     other = 'zz64 target %d' % pid
-    post(super_s, '/new-topic/2', '/new-topic/2', {'title': other, 'body': 'zz64 body'})
+    post(mod2, '/new-topic/2', '/new-topic/2', {'title': other, 'body': 'zz64 body'})
     otid = int(sql("SELECT id FROM topics WHERE title='%s' ORDER BY id DESC LIMIT 1" % other) or 0)
     _, code = post(mod2, '/topic/%d/move' % otid, '/topic/%d/move' % otid, {'forum_id': str(pfor)})
     check('move into a forbidden forum is refused server-side', code == 403, code)
