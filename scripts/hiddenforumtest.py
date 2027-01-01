@@ -102,9 +102,11 @@ status = request(actor, '/mod/topics/bulk', {'csrf': token, 'action': 'move', 'f
                                              'topic_ids[]': [plain_tid]})[0]
 check('bulk move into an unviewable forum is refused',
       status == 403 and plain_forum() == str(plain), status)
-status = request(actor, '/topic/%d/merge' % plain_tid, {'csrf': token, 'target': str(hidden_tid)})[0]
-check('merge into an unviewable forum is refused',
-      status == 403 and sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d" % hidden_tid) == '1', status)
+for target in (hidden_tid, 99999999):
+    _, page = post(mod, '/topic/%d/merge' % plain_tid, {'csrf': token, 'target': str(target)})
+    check('merge into %s says not found' % ('an unviewable forum' if target == hidden_tid else 'nothing'),
+          'Topic not found.' in page)
+check('and moves nothing', sql("SELECT COUNT(*) FROM posts WHERE topic_id=%d" % hidden_tid) == '1')
 page = get(mod, '/topic/%d/move' % plain_tid)[2]
 check('the move picker does not list it', 'hfhidden ' + STAMP not in page)
 
