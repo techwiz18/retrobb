@@ -501,7 +501,7 @@ matrix.
 | R-5 | Low | **Fixed** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. **Fixed** (#359). |
 | R-6 | Low | **Fixed** | MFA code attempts throttled per IP+account only; no per-account counter. **Fixed** (#360). |
 | R-7 | Low | **Fixed** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). **Fixed** (#361). |
-| R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. |
+| R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. **Fixed** (#362). |
 | R-9 | Low | **Open** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. |
 | R-10 | Low | **Open** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). |
 | R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. |
@@ -515,7 +515,7 @@ account per hour; `Mfa::credentialState()` is tri-state (sign-in refuses,
 enrolment is demanded, remember-me does not resume on an unknown answer) and
 `ForumAccess` hides every forum when its table cannot be read. Regression
 tests: `sessiontest` section 9 (R-1 verified to fail without the fix, R-2,
-R-3); the R-4 paths are covered by review only. R-8 to R-12 remain open.
+R-3); the R-4 paths are covered by review only. R-9 to R-12 remain open.
 
 Fixed after this review: issue #160 (stop consulting `HTTP_REFERER`) now reads
 the header through one blessed `Guard::refererPath()` helper.
