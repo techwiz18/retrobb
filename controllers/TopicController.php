@@ -453,7 +453,7 @@ class TopicController
     {
         Guard::requireLogin('/post/' . $postId . '/edit');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
@@ -468,7 +468,7 @@ class TopicController
     {
         Guard::requireLogin('/post/' . $postId . '/edit');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
@@ -503,7 +503,7 @@ class TopicController
         // whether the post exists before authentication.
         Guard::requireLogin('/');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId);
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId);

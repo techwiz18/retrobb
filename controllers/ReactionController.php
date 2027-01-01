@@ -21,7 +21,7 @@ class ReactionController
         // whether the post exists before authentication.
         Guard::requireLogin('/');
         $post = Post::find($postId);
-        if (!$post) {
+        if (!$post || Post::isHiddenFromViewer($post)) {
             // The same answer as a post in a hidden forum.
             Guard::notFound('/post/' . $postId . '/react');
         }

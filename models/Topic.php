@@ -358,6 +358,10 @@ class Topic
         if (!$topic) {
             return ['ok' => false, 'error' => 'Topic not found.'];
         }
+        // The new topic would be visible, and so would the posts (#363).
+        if ((int) $topic['deleted'] === 1) {
+            return ['ok' => false, 'error' => 'Restore this topic before splitting it.'];
+        }
         if (mb_strlen($title) < 3 || mb_strlen($title) > 120) {
             return ['ok' => false, 'error' => 'New title must be 3–120 characters.'];
         }
@@ -397,6 +401,10 @@ class Topic
         $dst = self::find($targetId);
         if (!$src || !$dst) {
             return ['ok' => false, 'error' => 'Topic not found.'];
+        }
+        // Moved posts take the target's visibility (#363).
+        if ((int) $src['deleted'] === 1 && (int) $dst['deleted'] === 0) {
+            return ['ok' => false, 'error' => 'Restore this topic before merging it into a visible one.'];
         }
         $pdo = Db::pdo();
         return Db::transact(function () use ($pdo, $sourceId, $targetId, $src, $dst, $modId): array {
