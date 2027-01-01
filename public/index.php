@@ -2,6 +2,8 @@
 declare(strict_types=1);
 // Front controller. All pretty URLs rewrite here.
 $root = dirname(__DIR__);
+// Before anything that needs the required PHP to parse (#355).
+require $root . '/core/php-version.php';
 require_once $root . '/core/Bootstrap.php';
 \RetroBB\Core\Bootstrap::web($root);
 
@@ -29,7 +31,7 @@ require $root . '/config.php';
 $needsInstall = false;
 try {
     \RetroBB\Core\Db::pdo()->query('SELECT 1 FROM users LIMIT 1');
-} catch (Throwable) {
+} catch (Throwable $e) {
     $needsInstall = true;
 }
 if ($needsInstall && !$onInstall) {
@@ -55,7 +57,7 @@ if ($forceHost === false) {
     try {
         $cfgHost = require $root . '/config.php';
         $forceHost = !empty($cfgHost['force_board_host']) ? '1' : '';
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         $forceHost = '';
     }
 }

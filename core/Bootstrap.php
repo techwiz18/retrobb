@@ -23,6 +23,7 @@ final class Bootstrap
      * @var list<string>
      */
     public const FILES = [
+        'core/php-version.php',
         'core/Theme.php',
         'core/ThemePreview.php',
         'core/Settings.php',

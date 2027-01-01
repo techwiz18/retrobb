@@ -6,6 +6,8 @@ declare(strict_types=1);
 //
 // Thin CLI wrapper around RetroBB\Core\Migrator.
 $root = dirname(__DIR__);
+// Before anything that needs the required PHP to parse (#355).
+require $root . '/core/php-version.php';
 require_once $root . '/core/Bootstrap.php';
 \RetroBB\Core\Bootstrap::cli($root);
 
