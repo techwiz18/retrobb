@@ -16,6 +16,7 @@ import hashlib
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
@@ -693,6 +694,39 @@ try:
           sql("SELECT posts_count,last_post_at,last_post_user_id FROM topics WHERE title LIKE '%s mybb%%' ORDER BY id" % MARK) == my_cells
           and sql("SELECT topics_count,posts_count,last_topic_id FROM forums WHERE name LIKE '%s mybb%%' ORDER BY id" % MARK) == my_forum_cells
           and sql("SELECT id,posts_count FROM users WHERE id IN (%d,%d) ORDER BY id" % (guest, bob_id)) == my_member_cells)
+    # --- the connection string and stored credentials (#365) ----------------
+    def attempt(host, port='3306', password='retrobb'):
+        _, _, form = get(op, '/admin/import')
+        _, html = post(op, '/admin/import/test', {
+            'csrf': csrf(form), 'source': 'mybb', 'host': host, 'port': port,
+            'db': SRC, 'user': 'retrobb', 'pass': password, 'prefix': 'mybb_'})
+        return why(html)
+
+    for host in (SRC_HOST + ';dbname=mysql', SRC_HOST + ';unix_socket=/tmp/x', 'a b'):
+        said = attempt(host)
+        check('a host of %r is refused before connecting' % host, 'host' in said and 'invalid' in said, said)
+    closed, denied = attempt(SRC_HOST, port='1'), attempt(SRC_HOST, password='wrong')
+    check('a closed port and a refused login read the same',
+          closed == denied and 'Could not connect' in closed, (closed, denied))
+
+    counts_page = start(op, 'mybb', 'mybb_')
+    get(op, '/admin/import')  # walked away: back at the start
+    after = run_step(op, counts_page)
+    check('returning to the start drops the source credentials',
+          'name="host"' in after and 'Import finished' not in after, why(after))
+
+    counts_page = start(op, 'mybb', 'mybb_')
+    sql("INSERT INTO settings (`key`,`value`) VALUES ('import_credential_seconds','1') "
+        "ON DUPLICATE KEY UPDATE `value`='1'")
+    try:
+        time.sleep(2)
+        after = run_step(op, counts_page)
+        check('expired source credentials are dropped', 'name="host"' in after, why(after))
+    finally:
+        sql("DELETE FROM settings WHERE `key`='import_credential_seconds'")
+    after = run_step(op, counts_page)
+    check('and stay dropped', 'name="host"' in after, why(after))
+
     note('import rows now: users=%d categories=%d forums=%d topics=%d posts=%d' % rows())
 finally:
     cleanup()

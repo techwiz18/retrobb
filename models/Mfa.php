@@ -47,6 +47,12 @@ final class Mfa
         return $at > 0 && time() - $at <= self::stepUpWindow();
     }
 
+    public static function passwordRecentlyProven(): bool
+    {
+        $at = Auth::passwordProvenAt();
+        return $at > 0 && time() - $at <= self::stepUpWindow();
+    }
+
     /** Whether this account has any factor (TOTP or passkey). */
     public static function hasAnyCredential(int $userId): bool
     {
