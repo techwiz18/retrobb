@@ -1,1 +1,0 @@
-- Erasing a member now also removes the MFA sign-in and enrollment throttle rows keyed to their username, so the erased name no longer lingers in the login-throttle table or counts against a later account with the same name.

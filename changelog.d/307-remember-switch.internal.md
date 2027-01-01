@@ -1,1 +1,0 @@
-- `RememberToken::revokePresentedForOther()` drops a presented remember-me token that belongs to a different account on sign-in, and `RememberToken::revokeAllStrict()` deletes a member's tokens inside a caller's transaction.
