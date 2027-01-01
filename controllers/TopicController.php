@@ -327,7 +327,7 @@ class TopicController
         Guard::csrf(Slug::topicUrl($topic));
         self::staffTopicGuard($topic, 'move');
         $destId = (int) ($_POST['forum_id'] ?? 0);
-        if (!ForumAccess::allowed($me, $destId, ForumAccess::START)) {
+        if (!Board::forum($destId) || !ForumAccess::allowed($me, $destId, ForumAccess::START)) {
             Guard::forbidden('You cannot move topics into that forum.');
         }
         $res = Topic::move($id, $destId, isset($_POST['ghost']), (int) $me['id']);
@@ -432,6 +432,11 @@ class TopicController
             redirect('/topic/' . $id . '/merge');
         }
         $dst = Topic::find($targetId);
+        // A target the actor cannot view answers like a missing one (#362).
+        if ($dst && !ForumAccess::allowed($me, (int) $dst['forum_id'], ForumAccess::VIEW)) {
+            $_SESSION['flash_error'] = 'Topic not found.';
+            redirect(Slug::topicUrl($topic));
+        }
         if ($dst && !ForumAccess::allowed($me, (int) $dst['forum_id'], ForumAccess::REPLY)) {
             Guard::forbidden('You cannot merge into a forum where you cannot reply.');
         }
