@@ -39,7 +39,7 @@
     <span class="postdate"><?= time_html((string) $p['created_at']) ?></span>
     <?php if ($me): ?>
     <span class="postactions">
-      <button type="button" class="smallbtn quotebtn" data-post="<?= (int) $p['id'] ?>">Quote</button>
+      <button type="button" class="smallbtn quotebtn" data-post="<?= (int) $p['id'] ?>" data-quote="<?= e(\RetroBB\Core\BBCode::stripQuotes((string) $p['body_bbcode'])) ?>">Quote</button>
       <?php if (!empty($postActions[(int) $p['id']]['edit'])): ?>
         <a class="smallbtn" href="<?= e(url('/post/' . (int) $p['id'] . '/edit')) ?>">Edit</a>
       <?php endif; ?>

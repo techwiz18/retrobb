@@ -106,6 +106,16 @@ def compose_guard(page):
     check('guard: submitting does not warn', not page.evaluate(WARNS_JS))
 
 
+def quote_button(page):
+    """#347: Quote inserts the post's BBCode source, not its rendered text."""
+    page.goto(BASE + TOPIC, wait_until='load')
+    page.eval_on_selector('.quotebtn', "b => b.dataset.quote = '[b]from source[/b]'")
+    page.click('.quotebtn')
+    value = page.input_value('#replybox-ta')
+    check('quote: inserts the post source',
+          value.startswith('[quote=') and '[b]from source[/b][/quote]' in value, value[:200])
+
+
 def main():
     try:
         from playwright.sync_api import sync_playwright
@@ -169,6 +179,7 @@ def main():
             context.clear_cookies()
             sign_in(page)
             compose_guard(page)
+            quote_button(page)
         finally:
             browser.close()
     finish()

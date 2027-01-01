@@ -83,7 +83,8 @@ document.addEventListener('click', (ev) => {
   const ta = document.getElementById('replybox-ta');
   if (!bit || !ta) return;
   const user = bit.getAttribute('data-username') || 'user';
-  const body = (bit.querySelector('.postright')?.innerText || '').trim().slice(0, 2000);
+  // The BBCode source; imported rows without one fall back to the text.
+  const body = q.dataset.quote || (bit.querySelector('.postright')?.innerText || '').trim();
   const ins = '[quote=' + user + ']' + body + '[/quote]\n';
   ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n\n' : '') + ins;
   ta.focus();

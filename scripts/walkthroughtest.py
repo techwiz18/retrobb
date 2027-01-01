@@ -2,6 +2,7 @@
 """UI defects from the 1.0.3 walkthrough (#347-#350), over real HTTP."""
 import re
 import time
+from html import unescape
 
 from _harness import check, finish
 from _webtest import csrf, get, login, post, session, sql
@@ -68,5 +69,19 @@ try:
     check('#349 admin structure', '1 topic / 1 post' in shown and '1 topics' not in shown)
 finally:
     sql("UPDATE users SET posts_count=%d WHERE username='admin'" % int(saved))
+
+# --- #347 quoting uses the post's source ---------------------------------
+source = ('[quote=someone]inner words %s[/quote]\n[b]bold[/b] [code]x = 1[/code]\n'
+          '[list][*]one[/list] [url=https://example.com]link[/url] "<q>"' % STAMP)
+view = get(admin, topic_url[topic_url.index('/topic/'):])[2]
+post(admin, topic_url[topic_url.index('/topic/'):] + '/reply', {'csrf': csrf(view), 'body': source})
+view = get(admin, topic_url[topic_url.index('/topic/'):])[2]
+quotes = [unescape(q) for q in re.findall(r'data-quote="([^"]*)"', view)]
+quoted = next((q for q in quotes if '[b]bold' in q), '')
+check('#347 quote source keeps bold, code, lists and links',
+      all(x in quoted for x in ('[b]bold[/b]', '[code]x = 1[/code]', '[list][*]one[/list]',
+                                '[url=https://example.com]link[/url]', '"<q>"')), quoted)
+check('#347 nested quote is collapsed', quoted.startswith('[\u2026]') and 'inner words' not in quoted, quoted)
+check('#347 guests get no source', 'data-quote' not in get(session(), topic_url[topic_url.index('/topic/'):])[2])
 
 finish()
