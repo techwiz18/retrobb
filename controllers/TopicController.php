@@ -96,7 +96,8 @@ class TopicController
         // page_users first (issue #23): the starter plus this page's post
         // authors, so plugin caches are warm before the first postbit renders.
         page_users('topic', array_merge([(int) $topic['user_id']], array_column($data['posts'], 'user_id')));
-        $forumAncestors = $forum ? array_slice(Board::ancestry((int) $forum['id']), 0, -1) : [];
+        $forumAncestors = $forum
+            ? ForumAccess::visibleAncestors($me, array_slice(Board::ancestry((int) $forum['id']), 0, -1)) : [];
         View::render('topic/show', [
             'topic' => $topic,
             'forum' => $forum,
@@ -130,7 +131,7 @@ class TopicController
         }
         View::render('topic/new', [
             'forum' => $forum,
-            'ancestors' => array_slice(Board::ancestry($forumId), 0, -1),
+            'ancestors' => ForumAccess::visibleAncestors($me, array_slice(Board::ancestry($forumId), 0, -1)),
             'pageTitle' => 'New topic — ' . board_name(), 'error' => null,
         ]);
     }
@@ -153,7 +154,7 @@ class TopicController
         if (!$res['ok']) {
             View::render('topic/new', [
                 'forum' => $forum,
-                'ancestors' => array_slice(Board::ancestry($forumId), 0, -1),
+                'ancestors' => ForumAccess::visibleAncestors($me, array_slice(Board::ancestry($forumId), 0, -1)),
                 'pageTitle' => 'New topic', 'error' => $res['error'],
             ]);
             return;

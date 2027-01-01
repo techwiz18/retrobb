@@ -22,7 +22,8 @@ class ReactionController
         Guard::requireLogin('/');
         $post = Post::find($postId);
         if (!$post) {
-            redirect('/');
+            // The same answer as a post in a hidden forum.
+            Guard::notFound('/post/' . $postId . '/react');
         }
         $topic = Topic::find((int) $post['topic_id']);
         $back = ($topic ? Slug::topicUrl($topic) : '/') . '#p' . $postId;

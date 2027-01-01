@@ -83,7 +83,14 @@ final class ForumAccess
     public static function allowed(?array $user, int $forumId, string $action): bool
     {
         self::load();
-        return self::resolve($forumId, self::group($user), $action);
+        return self::may($forumId, self::group($user), $action);
+    }
+
+    /** Replying or starting where the forum cannot be viewed is not a thing (#362). */
+    private static function may(int $forumId, string $group, string $action): bool
+    {
+        return self::resolve($forumId, $group, self::VIEW)
+            && ($action === self::VIEW || self::resolve($forumId, $group, $action));
     }
 
     /**
@@ -105,6 +112,15 @@ final class ForumAccess
             }
         }
         return (bool) (self::defaults($group)[$action] ?? false);
+    }
+
+    /** Breadcrumb ancestors without the ones this viewer may not see. */
+    public static function visibleAncestors(?array $user, array $chain): array
+    {
+        return array_values(array_filter(
+            $chain,
+            fn(array $f): bool => self::allowed($user, (int) $f['id'], self::VIEW)
+        ));
     }
 
     /** 404, not 403, so a hidden forum is indistinguishable from a missing one. */
@@ -136,7 +152,7 @@ final class ForumAccess
         self::load();
         $group = self::group($user);
         foreach (Db::pdo()->query('SELECT id FROM forums')->fetchAll() as $row) {
-            if (self::resolve((int) $row['id'], $group, $action)) {
+            if (self::may((int) $row['id'], $group, $action)) {
                 $ids[] = (int) $row['id'];
             }
         }
