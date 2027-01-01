@@ -37,4 +37,36 @@ page = get(admin, '/settings/profile')[2]
 check('#350 avatar file input is named', named(page, 'input', 'avatar'))
 check('#350 avatar URL input is named', named(page, 'input', 'avatar_url'))
 
+# --- #349 a count of one is singular -------------------------------------
+def text(path):
+    """Visible text of a page, tags dropped and whitespace collapsed."""
+    html = get(admin, path)[2]
+    return ' '.join(re.sub(r'<[^>]+>', ' ', html.replace('<br>', ' ')).split())
+
+
+cat = int(sql("SELECT category_id FROM forums WHERE id=%d" % fid))
+sql("INSERT INTO forums (category_id,name,slug,description,sort) "
+    "VALUES (%d,'solo %s','solo-%s','',0)" % (cat, STAMP, STAMP))
+solo = int(sql("SELECT id FROM forums WHERE slug='solo-%s'" % STAMP))
+saved = sql("SELECT posts_count FROM users WHERE username='admin'")
+try:
+    form = get(admin, '/new-topic/%d' % solo)[2]
+    url, _ = post(admin, '/new-topic/%d' % solo, {
+        'csrf': csrf(form), 'title': 'solo topic ' + STAMP, 'body': 'onlyword' + STAMP})
+    one = int(sql("SELECT id FROM topics WHERE forum_id=%d" % solo))
+    sql("UPDATE topics SET views=1 WHERE id=%d" % one)
+    sql("UPDATE users SET posts_count=1 WHERE username='admin'")
+    shown = text(url[url.index('/topic/'):])
+    check('#349 topic header: 1 view', re.search(r'\b1 view\b', shown), re.findall(r'by admin.{0,40}', shown))
+    check('#349 postbit: 1 post', re.search(r'\b1 post Joined', shown))
+    shown = text('/forum/solo-%s.f%d' % (STAMP, solo))
+    check('#349 forum page: 1 topic', re.search(r'\b1 topic ·', shown), re.findall(r'.{30}page 1.{20}', shown) or shown[200:500])
+    check('#349 board index row', 'solo %s 1 post 1 topic' % STAMP in text('/'))
+    check('#349 search result', re.search(r'\b1 post\b', text('/search?q=onlyword' + STAMP)))
+    check('#349 members list', re.search(r'\b1 post\b', text('/members')))
+    shown = text('/admin/structure')
+    check('#349 admin structure', '1 topic / 1 post' in shown and '1 topics' not in shown)
+finally:
+    sql("UPDATE users SET posts_count=%d WHERE username='admin'" % int(saved))
+
 finish()

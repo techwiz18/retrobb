@@ -2,7 +2,7 @@
 <div class="breadcrumb"><a href="<?= e(url('/')) ?>">Index</a> &raquo; <?php foreach ($forumAncestors as $a): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($a)) ?>"><?= e($a['name']) ?></a> &raquo; <?php endforeach; ?><?php if ($forum): ?><a href="<?= e(\RetroBB\Core\Slug::forumUrl($forum)) ?>"><?= e($forum['name']) ?></a> &raquo;<?php endif; ?> <?= e($topic['title']) ?></div>
 <h1 class="maintitle"><?= e($topic['title']) ?></h1>
 <div class="actionrow">
-  <span class="muted">by <?= username_html(['user_id' => $topic['user_id'], 'username' => $topic['author']]) ?> · <?= (int) $topic['views'] ?> views</span>
+  <span class="muted">by <?= username_html(['user_id' => $topic['user_id'], 'username' => $topic['author']]) ?> · <?= (int) $topic['views'] ?> <?= noun((int) $topic['views'], 'view') ?></span>
 </div>
 <?php if ($canModerate): ?>
 <div class="modbar">
@@ -58,7 +58,7 @@
       <b class="postuser"><?= username_html($p) ?></b>
       <span class="group group-<?= e($p['user_group']) ?>"><?= e($p['user_group']) ?></span>
       <?php \RetroBB\Core\Hooks::render_template_hook('postbit_user', ['post' => $p]); ?>
-      <small class="postmeta"><?= (int) $p['user_posts'] ?> posts<br>Joined <?= date_only_html((string) $p['user_since']) ?></small>
+      <small class="postmeta"><?= (int) $p['user_posts'] ?> <?= noun((int) $p['user_posts'], 'post') ?><br>Joined <?= date_only_html((string) $p['user_since']) ?></small>
     </div>
     <div class="postright"><?= \RetroBB\Core\PostBody::display($p['body_bbcode'], $p['body_html']) ?><?php $editedTs = strtotime((string) ($p['edited_at'] ?? '')); ?><?php if ($editedTs > 0): ?><div class="editedmark">Edited <?= time_html((string) $p['edited_at']) ?></div><?php endif; ?></div>
   </div>
