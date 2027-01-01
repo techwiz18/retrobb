@@ -272,6 +272,9 @@ try:
     ins('login_attempts', ip=('127.0.0.1|' + email.lower())[:191], attempts=2, last_at=NOW)   # as throttleKey caps it
     ins('login_attempts', ip='127.0.0.1|erase-password:' + VICTIM.lower(), attempts=1, last_at=NOW)
     ins('login_attempts', ip='127.0.0.1|confirm-password:' + VICTIM.lower(), attempts=1, last_at=NOW)
+    ins('login_attempts', ip='127.0.0.1|mfa-verify:' + VICTIM.lower(), attempts=1, last_at=NOW)
+    ins('login_attempts', ip='127.0.0.1|mfa-enroll:' + VICTIM.lower(), attempts=1, last_at=NOW)
+    ins('login_attempts', ip='127.0.0.1|mfa-verify:someoneelse' + STAMP, attempts=1, last_at=NOW)
     ins('login_attempts', ip='127.0.0.1|someoneelse' + STAMP, attempts=1, last_at=NOW)
 
     def refs(key, uid):
@@ -336,6 +339,12 @@ try:
           num("SELECT COUNT(*) FROM login_attempts WHERE ip LIKE %s OR ip LIKE %s" % (
               q('%|erase-password:' + VICTIM.lower()),
               q('%|confirm-password:' + VICTIM.lower()))) == 0)
+    check('the MFA throttle rows are gone',
+          num("SELECT COUNT(*) FROM login_attempts WHERE ip LIKE %s OR ip LIKE %s" % (
+              q('%|mfa-verify:' + VICTIM.lower()),
+              q('%|mfa-enroll:' + VICTIM.lower()))) == 0)
+    check("another member's MFA throttle row stays",
+          num("SELECT COUNT(*) FROM login_attempts WHERE ip=%s" % q('127.0.0.1|mfa-verify:someoneelse' + STAMP)) == 1)
     check("another login's throttle row stays",
           num("SELECT COUNT(*) FROM login_attempts WHERE ip=%s" % q('127.0.0.1|someoneelse' + STAMP)) == 1)
 

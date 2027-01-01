@@ -264,6 +264,8 @@ final class Erasure
         $forms = array_merge($logins, [
             'confirm-password:' . $username,
             'erase-password:' . $username,
+            'mfa-verify:' . $username,
+            'mfa-enroll:' . $username,
         ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');
