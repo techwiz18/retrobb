@@ -30,7 +30,12 @@ abstract class Base
                 throw new \RuntimeException('Source host, database and user are required.');
             }
         }
-        if (!preg_match('/^[A-Za-z0-9_]+$/', (string) ($cfg['db'] ?? ''))) {
+        // The host goes into the connection string, where ";" would start
+        // another parameter: a host name, an IPv4 or an IPv6 address only.
+        if (!preg_match('/^(?:[A-Za-z0-9_.-]{1,253}|\\[?[0-9A-Fa-f:.]{2,45}\\]?)$/D', (string) $cfg['host'])) {
+            throw new \RuntimeException('Source host looks invalid.');
+        }
+        if (!preg_match('/^[A-Za-z0-9_]+$/D', (string) ($cfg['db'] ?? ''))) {
             throw new \RuntimeException('Source database name looks invalid.');
         }
         if (!preg_match('/^[A-Za-z0-9_]*$/', (string) ($cfg['prefix'] ?? ''))) {
@@ -41,10 +46,15 @@ abstract class Base
                 'mysql:host=' . $cfg['host'] . ';port=' . ((int) ($cfg['port'] ?? 3306) ?: 3306) . ';dbname=' . $cfg['db'] . ';charset=utf8mb4',
                 (string) ($cfg['user'] ?? ''),
                 (string) ($cfg['pass'] ?? ''),
-                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
+                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    PDO::ATTR_TIMEOUT => 5]
             );
         } catch (\PDOException $e) {
-            throw new \RuntimeException('Could not connect to the source database (' . $e->getMessage() . ')');
+            // One message for every cause: the driver's text would tell a
+            // closed port from a listening one.
+            error_log('RetroBB import: could not connect to the source database: ' . $e->getMessage());
+            throw new \RuntimeException('Could not connect to the source database. Check the host, port,'
+                . ' database name, user and password; the PHP error log has the details.');
         }
     }
 

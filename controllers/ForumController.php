@@ -40,6 +40,7 @@ class ForumController
         ));
         $ancestors = Board::ancestry($id);
         array_pop($ancestors);
+        $ancestors = ForumAccess::visibleAncestors($me, $ancestors);
         $children = ForumAccess::visibleChildren($me, Board::children($id));
         View::render('forum/show', [
             'forum' => $forum,
