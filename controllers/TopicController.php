@@ -176,6 +176,10 @@ class TopicController
         }
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $segment);
+        // A refusal would redirect to the slug, which is the deleted title.
+        if ((int) $topic['deleted'] === 1 && !Auth::hasStaffPowers()) {
+            Guard::notFound('/topic/' . $segment);
+        }
         if (!ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY)) {
             Guard::forbidden('Replies are closed in this forum.');
         }
@@ -453,7 +457,7 @@ class TopicController
     {
         Guard::requireLogin('/post/' . $postId . '/edit');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
@@ -468,7 +472,7 @@ class TopicController
     {
         Guard::requireLogin('/post/' . $postId . '/edit');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
@@ -503,7 +507,7 @@ class TopicController
         // whether the post exists before authentication.
         Guard::requireLogin('/');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId);
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId);

@@ -47,7 +47,8 @@ class Moderation
         $st = Db::pdo()->prepare(
             'SELECT w.*, u.username AS warned_by_name, t.slug AS topic_slug
              FROM warnings w JOIN users u ON u.id=w.warned_by
-             LEFT JOIN topics t ON t.id=w.topic_id AND ' . ForumAccess::visibleSql($viewer, 't.forum_id') . '
+             LEFT JOIN topics t ON t.id=w.topic_id AND ' . ForumAccess::visibleSql($viewer, 't.forum_id')
+            . (\RetroBB\Core\Auth::hasStaffPowers() ? '' : ' AND t.deleted=0') . '
              WHERE w.user_id=? ORDER BY w.id DESC'
         );
         $st->execute([$userId]);

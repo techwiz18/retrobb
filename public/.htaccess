@@ -1,3 +1,9 @@
+# Files are served as stored (uploads included): browsers must not guess a
+# different type from the bytes.
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+</IfModule>
+
 RewriteEngine On
 
 # Direct subpath access (pre-cutover testing without the proxy): if the
