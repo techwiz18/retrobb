@@ -83,6 +83,8 @@ class User
         }
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Invalid email address.';
+        } elseif (DeletedUser::isReservedEmail($email)) {
+            $errors[] = 'That email address is reserved.';
         }
         if (strlen($password) < 8) {
             $errors[] = 'Password must be at least 8 characters.';
@@ -233,6 +235,11 @@ class User
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'error' => 'Invalid email address.'];
         }
+        $cur = self::find($id);
+        $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
+        if ($changed && DeletedUser::isReservedEmail($email)) {
+            return ['ok' => false, 'error' => 'That email address is reserved.'];
+        }
         $chk = Db::pdo()->prepare(self::lookupIsCaseInsensitive()
             ? 'SELECT id FROM users WHERE email=? AND id != ? LIMIT 1'
             : 'SELECT id FROM users WHERE LOWER(email)=LOWER(?) AND id != ? LIMIT 1');
@@ -240,13 +247,11 @@ class User
         if ($chk->fetch()) {
             return ['ok' => false, 'error' => 'That email is already in use.'];
         }
-        $cur = self::find($id);
-        if ($cur !== null && strcasecmp((string) $cur['email'], $email) !== 0 && Moderation::emailBanned($email)) {
+        if ($changed && Moderation::emailBanned($email)) {
             return ['ok' => false, 'error' => 'That email address cannot be used.'];
         }
         // Canonical empty: real NULL, never '' — one representation, no ambiguity.
         $bio = trim($bio) === '' ? null : mb_substr(trim($bio), 0, 1000);
-        $changed = $cur !== null && strcasecmp((string) $cur['email'], $email) !== 0;
         if ($changed) {
             // Old recovery and verification links must not survive a new address (audit M-2).
             PasswordReset::retire($id);

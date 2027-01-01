@@ -13,9 +13,10 @@ final class DeletedUser
     public const NAME = 'Deleted user';
     /** A group no sign-in, staff or permission check recognises. */
     public const GROUP = 'deleted';
-    private const EMAIL = 'deleted-user@retrobb.invalid';
+    /** The canonical address; reserved from members even when unused. */
+    public const EMAIL = 'deleted-user@retrobb.invalid';
     /** Never a valid password hash, so no password can verify against it. */
-    private const LOCKED_HASH = '!';
+    public const LOCKED_HASH = '!';
 
     private static ?int $id = null;
 
@@ -49,6 +50,34 @@ final class DeletedUser
         return mb_strtolower(trim($username)) === mb_strtolower(self::NAME);
     }
 
+    /** Is this an email nobody may claim (any letter case, outer space ignored)? */
+    public static function isReservedEmail(string $email): bool
+    {
+        $email = mb_strtolower(trim($email));
+        if ($email === mb_strtolower(self::EMAIL)) {
+            return true;
+        }
+        try {
+            $st = Db::pdo()->prepare('SELECT 1 FROM users WHERE user_group=? AND LOWER(email)=? LIMIT 1');
+            $st->execute([self::GROUP, $email]);
+            return (bool) $st->fetchColumn();
+        } catch (\Throwable $t) {
+            // Pre-migration board: the canonical address is still reserved.
+            return false;
+        }
+    }
+
+    /** A generated address under the reserved .invalid TLD, unique in users. */
+    public static function generateEmail(\PDO $pdo, string $prefix): string
+    {
+        $taken = $pdo->prepare('SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) LIMIT 1');
+        do {
+            $email = $prefix . '-' . bin2hex(random_bytes(8)) . '@retrobb.invalid';
+            $taken->execute([$email]);
+        } while ($taken->fetchColumn());
+        return $email;
+    }
+
     /** SQL fragment keeping the sentinel out of a member listing on alias $alias. */
     public static function excludeSql(string $alias = ''): string
     {
@@ -59,7 +88,9 @@ final class DeletedUser
     /**
      * Create the sentinel if absent (Database update; safe to re-run). A real
      * member already holding the name, in any letter case, is renamed to a name
-     * with a random number first. Returns the sentinel's id.
+     * with a random number first. Its email is generated as a non-deliverable
+     * address, so a member who already holds the canonical address is left
+     * alone and the insert never rewrites their row. Returns the sentinel's id.
      */
     public static function ensure(\PDO $pdo): int
     {
@@ -81,7 +112,7 @@ final class DeletedUser
             echo 'Renamed member "' . $squatter['username'] . '" to "' . $new . '" (the name is reserved for the Deleted user).' . "\n";
         }
         $pdo->prepare('INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) VALUES (?,?,?,?,1,?)')
-            ->execute([self::NAME, self::EMAIL, self::LOCKED_HASH, self::GROUP, date('Y-m-d H:i:s')]);
+            ->execute([self::NAME, self::generateEmail($pdo, 'deleted-user'), self::LOCKED_HASH, self::GROUP, date('Y-m-d H:i:s')]);
         echo "Created the Deleted user account.\n";
         return self::$id = (int) $pdo->lastInsertId();
     }

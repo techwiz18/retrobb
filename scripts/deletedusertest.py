@@ -3,8 +3,10 @@
 Erasure re-attributes content to one shared, locked account. This suite proves
 the foundation over HTTP and the database: the Database update creates exactly
 one such row (idempotent), renames a real member who already holds the name,
-registration refuses the reserved name in any case, and the account is absent
-from every member listing, cannot be signed in to, banned or promoted.
+leaves an email squatter's address untouched while generating the sentinel's
+own undeliverable one, registration and profile email changes refuse the
+reserved placeholder addresses, and the account is absent from every member
+listing, cannot be signed in to, banned or promoted.
 
 Self-contained: it restores the board to a migrated state and removes every
 fixture it makes, including the topic it posts for the mention probe.
@@ -45,6 +47,7 @@ def register(username, email):
 
 
 fixtures = []
+modlog_before = 0
 try:
     # --- the Database update creates it, once ------------------------------
     migrate(admin)
@@ -76,6 +79,70 @@ try:
     sid = sentinel_id()
     sql("DELETE FROM users WHERE id=%d" % squatter)
     fixtures.remove(squatter)
+
+    # --- an email squatter is left alone; the sentinel gets a fresh address -
+    sql("DELETE FROM users WHERE id=%d" % sid)
+    squatter_name = 'dutest%semail' % STAMP
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "VALUES ('%s', 'deleted-user@retrobb.invalid', 'x', 'member', 1, NOW())" % squatter_name)
+    email_squatter = num("SELECT id FROM users WHERE username='%s'" % squatter_name)
+    fixtures.append(email_squatter)
+    migrate(admin)
+    sid = sentinel_id()
+    sentinel_email = sql("SELECT email FROM users WHERE id=%d" % sid)
+    check('an email squatter does not block the sentinel', sid > 0 and sentinel_rows() == 1)
+    check('the email squatter keeps their address',
+          sql("SELECT email FROM users WHERE id=%d" % email_squatter) == 'deleted-user@retrobb.invalid')
+    check('the sentinel gets a generated non-deliverable address',
+          sentinel_email != 'deleted-user@retrobb.invalid'
+          and sentinel_email.endswith('@retrobb.invalid'), sentinel_email)
+
+    # --- erasure works after an email squatter was present at migration -----
+    victim_name = 'dutest%svictim' % STAMP
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "SELECT '%s', '%s@example.com', password_hash, 'member', 1, NOW() FROM users WHERE username='dialup_dan'"
+        % (victim_name, victim_name))
+    victim = num("SELECT id FROM users WHERE username='%s'" % victim_name)
+    fixtures.append(victim)
+    sql("INSERT INTO topics (forum_id, user_id, title, created_at, last_post_at) "
+        "VALUES (%d, %d, 'dutest victim %s', NOW(), NOW())" % (FORUM, victim, STAMP))
+    modlog_before = num("SELECT IFNULL(MAX(id), 0) FROM modlog")
+    _, _, confirm = get(admin, '/admin/user/%d/erase' % victim)
+    post(admin, '/admin/user/%d/erase' % victim,
+         {'csrf': csrf(confirm), 'username': victim_name})
+    check('erasure succeeds with a squatted sentinel address',
+          num("SELECT COUNT(*) FROM users WHERE id=%d" % victim) == 0
+          and num("SELECT user_id FROM topics WHERE title='dutest victim %s'" % STAMP) == sid)
+    sql("DELETE FROM users WHERE id=%d" % email_squatter)
+    fixtures.remove(email_squatter)
+
+    # --- placeholder emails are reserved even when the address is free ------
+    for i, variant in enumerate(('deleted-user@retrobb.invalid', 'DELETED-USER@RETROBB.INVALID')):
+        uname = 'dureg%se%d' % (STAMP, i)
+        register(uname, variant)
+        created = num("SELECT COUNT(*) FROM users WHERE username='%s'" % uname)
+        sql("DELETE FROM users WHERE username='%s'" % uname)
+        check('register with placeholder email "%s" refused' % variant, created == 0)
+    uname = 'dureg%se6' % STAMP
+    register(uname, sentinel_email)
+    created = num("SELECT COUNT(*) FROM users WHERE username='%s'" % uname)
+    sql("DELETE FROM users WHERE username='%s'" % uname)
+    check('register with the sentinel\'s generated email refused', created == 0)
+
+    mail_name = 'dutest%smail' % STAMP
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "SELECT '%s', '%s@example.com', password_hash, 'member', 1, NOW() FROM users WHERE username='dialup_dan'"
+        % (mail_name, mail_name))
+    mail_id = num("SELECT id FROM users WHERE username='%s'" % mail_name)
+    fixtures.append(mail_id)
+    mailer = session()
+    login(mailer, mail_name, 'password123')
+    _, _, profile = get(mailer, '/settings/profile')
+    post(mailer, '/settings/profile',
+         {'csrf': csrf(profile), 'form': 'profile',
+          'email': 'deleted-user@retrobb.invalid', 'email_password': 'password123', 'bio': ''})
+    check('profile email change to a placeholder email is refused',
+          sql("SELECT email FROM users WHERE id=%d" % mail_id) == '%s@example.com' % mail_name)
 
     # --- registration refuses the reserved name, any case ------------------
     # With the sentinel absent, only the reserved-name rule can refuse it.
@@ -131,9 +198,13 @@ try:
           num("SELECT COUNT(*) FROM warnings WHERE user_id=%d" % sid) == 0)
 finally:
     for f in fixtures:
+        sql("DELETE FROM email_verifications WHERE user_id=%d" % f)
         sql("DELETE FROM users WHERE id=%d" % f)
     sql("DELETE FROM topics WHERE title='dutest mention %s'" % STAMP)
+    sql("DELETE FROM topics WHERE title='dutest victim %s'" % STAMP)
     sql("DELETE FROM bans WHERE reason='dutest ban'")
-    sql("DELETE FROM users WHERE email LIKE 'dureg%@example.com' OR email LIKE 'dutest%@example.com'")
+    sql("DELETE FROM modlog WHERE id > %d AND action='erase_member'" % modlog_before)
+    sql("DELETE FROM users WHERE email LIKE 'dureg%@example.com' OR email LIKE 'dutest%@example.com'"
+        " OR username LIKE 'dureg%' OR username LIKE 'dutest%'")
     migrate(admin)
 finish()
