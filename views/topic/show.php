@@ -86,7 +86,7 @@
   <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply">
     <?= \RetroBB\Core\Csrf::field() ?>
     <?php \RetroBB\Core\View::partial('partials/bbtoolbar'); ?>
-    <textarea id="replybox-ta" name="body" rows="6" required placeholder="Write like it's 2003... (BBCode supported)"></textarea>
+    <textarea id="replybox-ta" name="body" aria-label="Your reply" rows="6" required placeholder="Write like it's 2003... (BBCode supported)"></textarea>
     <button class="btn" type="submit">Submit reply</button>
   </form>
   <?php endif; ?>

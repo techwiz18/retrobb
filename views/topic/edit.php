@@ -8,6 +8,6 @@
   <label>Subject (renames the thread)<br><input type="text" name="title" value="<?= e($post['topic_title']) ?>" maxlength="120" required style="width:100%"></label><br><br>
   <?php endif; ?>
   <?php \RetroBB\Core\View::partial('partials/bbtoolbar'); ?>
-  <textarea name="body" rows="8" required style="width:100%"><?= e($post['body_bbcode']) ?></textarea><br><br>
+  <textarea name="body" aria-label="Message (BBCode)" rows="8" required style="width:100%"><?= e($post['body_bbcode']) ?></textarea><br><br>
   <button class="btn" type="submit">Save edit</button>
 </form>
