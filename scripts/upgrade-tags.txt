@@ -2,5 +2,5 @@
 # Release checklist step: append each newly published tag and drop the
 # oldest, keeping the two most recent tags. Only list tags whose GitHub
 # release has the retrobb-<tag>.zip asset.
-v1.0.2
 v1.0.3
+v1.0.4
