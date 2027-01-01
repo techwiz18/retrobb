@@ -505,7 +505,7 @@ matrix.
 | R-9 | Low | **Fixed** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. **Fixed** (#363). |
 | R-10 | Low | **Fixed** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). **Fixed** (#364). |
 | R-11 | Low | **Fixed** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. **Fixed** (#365). |
-| R-12 | Low | Informational | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. **Fixed** (#366): `nosniff`, the Secure flag and the upgrade guide; the rest is informational. |
+| R-12 | Low | **Fixed** | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. **Fixed** (#366): `nosniff`, the Secure flag and the upgrade guide; the rest is informational. |
 
 R-1 to R-4 were fixed after this review: `Mfa::resetForUser`/`activateTotp`/
 `addPasskey` revoke remember tokens and `Auth::rememberResume` refuses an
