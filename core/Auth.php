@@ -97,7 +97,7 @@ class Auth
         $_SESSION['seen_at'] = time();
         $_SESSION['credential'] = self::credential($user);
         unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
-            $_SESSION['webauthn_challenge']);
+            $_SESSION['webauthn_challenge'], $_SESSION['erasure_cancel']);
         // A new sign-in has not proven a factor yet; the challenge marks it.
         unset($_SESSION['mfa_recent_at']);
         $_SESSION['user'] = [
@@ -125,7 +125,8 @@ class Auth
         }
         unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential'],
             $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'],
-            $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch']);
+            $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch'],
+            $_SESSION['erasure_cancel']);
         session_regenerate_id(true);
     }
 

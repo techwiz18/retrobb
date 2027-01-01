@@ -122,6 +122,17 @@ def signed_in(op):
     return 'Log out' in get(op, '/')[2]
 
 
+def session_id(op):
+    for handler in op.handlers:
+        jar = getattr(handler, 'cookiejar', None)
+        if jar is None:
+            continue
+        for cookie in jar:
+            if cookie.name == 'PHPSESSID':
+                return cookie.value
+    return ''
+
+
 def request_erasure(op, password=PASSWORD):
     """POST /settings/erase as the signed-in member; returns the page it ends on."""
     _, _, form = get(op, '/settings/erase')
@@ -309,6 +320,43 @@ try:
     check('an expired link is refused and nothing changes', is_pending(mid))
     check('a made-up token is refused',
           'invalid' in post(anon, '/erase-account/cancel', {'csrf': csrf(page), 'token': 'f' * 64})[1].lower())
+
+    # --- session state from a hold cannot outlive a normal sign-in (#306) ----
+    hp = 'sxh' + STAMP
+    hp_id = mkmember(hp)
+    made.append(hp_id)
+    request_erasure(member_session(hp))
+    hb = session()
+    _, _, lf = get(hb, '/login')
+    before_hold = session_id(hb)
+    post(hb, '/login', {'csrf': csrf(lf), 'login': hp, 'password': PASSWORD})
+    held_id = session_id(hb)
+    check('starting an erasure hold rotates the session id',
+          before_hold != '' and held_id != '' and before_hold != held_id,
+          '%s -> %s' % (before_hold, held_id))
+    check('the held browser sees only the cancel page',
+          'Erasure pending' in get(hb, '/login/erasure')[2])
+
+    # The same browser then signs in as another account and signs out.
+    bystander = 'sxj' + STAMP
+    bystander_id = mkmember(bystander)
+    made.append(bystander_id)
+    _, _, lf = get(hb, '/login')
+    post(hb, '/login', {'csrf': csrf(lf), 'login': bystander, 'password': PASSWORD})
+    check('the normal sign-in replaces the held visitor', signed_in(hb))
+    home = get(hb, '/')[2]
+    post(hb, '/logout', {'csrf': csrf(home)})
+    check('the ordinary account signed out', not signed_in(hb))
+    _, _, lf = get(hb, '/login')
+    post(hb, '/login/erasure', {'csrf': csrf(lf)})
+    check('a stale hold cannot cancel after another account signed in and out',
+          is_pending(hp_id) and not signed_in(hb))
+
+    out, err = php('\\RetroBB\\Core\\Auth::startSession(); '
+                   '$_SESSION["erasure_cancel"] = ["uid" => 1]; '
+                   '\\RetroBB\\Core\\Auth::logout(); '
+                   'echo isset($_SESSION["erasure_cancel"]) ? "set" : "unset"; session_destroy();')
+    check('signing out clears a left-over erasure hold', out == 'unset', out + err)
 
     # --- a failing database leaves a trace (CODING_STANDARDS) -------------------
     broken = ('class BadPdo extends \\PDO { public function __construct() {} '

@@ -163,6 +163,10 @@ class ErasureController
      */
     public static function holdForCancel(array $user, bool $proofComplete): never
     {
+        // A hold is a fresh privilege on this session: never keep the id it
+        // was started with (or one a sign-in on this browser has seen).
+        Auth::startSession();
+        Auth::rotate();
         $_SESSION['erasure_cancel'] = [
             'uid' => (int) $user['id'],
             'at' => time(),
