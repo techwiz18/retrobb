@@ -499,7 +499,7 @@ matrix.
 | R-3 | Low–Medium | **Fixed** | Verification mail unthrottled (`EmailVerification::issue`, `resendVerification`); with R-2 it mails arbitrary addresses. |
 | R-4 | Medium | **Fixed** | MFA gate fails open on a DB error (`Mfa::hasAnyCredential` returns false in `catch Throwable`); violates "security defaults fail closed". `ForumAccess::load` likewise falls back to defaults (opens every forum). |
 | R-5 | Low | **Fixed** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. **Fixed** (#359). |
-| R-6 | Low | **Open** | MFA code attempts throttled per IP+account only; no per-account counter. **Fixed** (#360). |
+| R-6 | Low | **Fixed** | MFA code attempts throttled per IP+account only; no per-account counter. **Fixed** (#360). |
 | R-7 | Low | **Open** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). |
 | R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. |
 | R-9 | Low | **Open** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. |
