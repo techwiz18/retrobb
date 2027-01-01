@@ -276,6 +276,7 @@ final class Erasure
             'erase-password:' . $username,
             \RetroBB\Models\Mfa::VERIFY_THROTTLE_PREFIX . $username,
             \RetroBB\Models\Mfa::ENROLL_THROTTLE_PREFIX . $username,
+            \RetroBB\Models\Mfa::ACCOUNT_THROTTLE_PREFIX . $username,
         ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');

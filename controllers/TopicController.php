@@ -29,7 +29,7 @@ class TopicController
         }
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], $path);
-        if ((int) $topic['deleted'] === 1 && !Auth::isMod()) {
+        if ((int) $topic['deleted'] === 1 && !Auth::hasStaffPowers()) {
             Guard::notFound($path);
         }
         // "Moved" ghosts redirect straight to the topic's new home — unless
@@ -70,7 +70,7 @@ class TopicController
         $perPage = \RetroBB\Core\Settings::int('posts_per_page');
         // Staff see hidden posts in place (with restore/purge controls); a
         // hidden topic is a 404 for everyone else (#65).
-        $isStaff = Auth::isMod();
+        $isStaff = Auth::hasStaffPowers();
         $data = Topic::posts($id, Page::requestedPage(), $perPage, $isStaff);
         $page = Page::fromRequest($data['total'], $perPage);
         $page->redirectIfOutOfRange();
@@ -96,7 +96,8 @@ class TopicController
         // page_users first (issue #23): the starter plus this page's post
         // authors, so plugin caches are warm before the first postbit renders.
         page_users('topic', array_merge([(int) $topic['user_id']], array_column($data['posts'], 'user_id')));
-        $forumAncestors = $forum ? array_slice(Board::ancestry((int) $forum['id']), 0, -1) : [];
+        $forumAncestors = $forum
+            ? ForumAccess::visibleAncestors($me, array_slice(Board::ancestry((int) $forum['id']), 0, -1)) : [];
         View::render('topic/show', [
             'topic' => $topic,
             'forum' => $forum,
@@ -104,7 +105,7 @@ class TopicController
             'posts' => $data['posts'],
             'reactions' => $reactions,
             'postActions' => $postActions,
-            'canModerate' => Auth::isMod(),
+            'canModerate' => Auth::hasStaffPowers(),
             'canReply' => (int) $topic['deleted'] === 0
                 && ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY),
             'total' => $data['total'],
@@ -130,7 +131,7 @@ class TopicController
         }
         View::render('topic/new', [
             'forum' => $forum,
-            'ancestors' => array_slice(Board::ancestry($forumId), 0, -1),
+            'ancestors' => ForumAccess::visibleAncestors($me, array_slice(Board::ancestry($forumId), 0, -1)),
             'pageTitle' => 'New topic — ' . board_name(), 'error' => null,
         ]);
     }
@@ -153,7 +154,7 @@ class TopicController
         if (!$res['ok']) {
             View::render('topic/new', [
                 'forum' => $forum,
-                'ancestors' => array_slice(Board::ancestry($forumId), 0, -1),
+                'ancestors' => ForumAccess::visibleAncestors($me, array_slice(Board::ancestry($forumId), 0, -1)),
                 'pageTitle' => 'New topic', 'error' => $res['error'],
             ]);
             return;
@@ -175,6 +176,10 @@ class TopicController
         }
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $segment);
+        // A refusal would redirect to the slug, which is the deleted title.
+        if ((int) $topic['deleted'] === 1 && !Auth::hasStaffPowers()) {
+            Guard::notFound('/topic/' . $segment);
+        }
         if (!ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY)) {
             Guard::forbidden('Replies are closed in this forum.');
         }
@@ -326,7 +331,7 @@ class TopicController
         Guard::csrf(Slug::topicUrl($topic));
         self::staffTopicGuard($topic, 'move');
         $destId = (int) ($_POST['forum_id'] ?? 0);
-        if (!ForumAccess::allowed($me, $destId, ForumAccess::START)) {
+        if (!Board::forum($destId) || !ForumAccess::allowed($me, $destId, ForumAccess::START)) {
             Guard::forbidden('You cannot move topics into that forum.');
         }
         $res = Topic::move($id, $destId, isset($_POST['ghost']), (int) $me['id']);
@@ -431,6 +436,11 @@ class TopicController
             redirect('/topic/' . $id . '/merge');
         }
         $dst = Topic::find($targetId);
+        // A target the actor cannot view answers like a missing one (#362).
+        if ($dst && !ForumAccess::allowed($me, (int) $dst['forum_id'], ForumAccess::VIEW)) {
+            $_SESSION['flash_error'] = 'Topic not found.';
+            redirect(Slug::topicUrl($topic));
+        }
         if ($dst && !ForumAccess::allowed($me, (int) $dst['forum_id'], ForumAccess::REPLY)) {
             Guard::forbidden('You cannot merge into a forum where you cannot reply.');
         }
@@ -447,7 +457,7 @@ class TopicController
     {
         Guard::requireLogin('/post/' . $postId . '/edit');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
@@ -462,7 +472,7 @@ class TopicController
     {
         Guard::requireLogin('/post/' . $postId . '/edit');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/edit');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/edit');
@@ -497,7 +507,7 @@ class TopicController
         // whether the post exists before authentication.
         Guard::requireLogin('/');
         $post = \RetroBB\Models\Post::find($postId);
-        if (!$post) {
+        if (!$post || \RetroBB\Models\Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId);
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId);

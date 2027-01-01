@@ -498,14 +498,14 @@ matrix.
 | R-2 | Medium | **Fixed** | Changing the email keeps `email_verified`, needs no current password; with forgot-password a hijacked session can take over the account (`User::updateProfile`). |
 | R-3 | Low–Medium | **Fixed** | Verification mail unthrottled (`EmailVerification::issue`, `resendVerification`); with R-2 it mails arbitrary addresses. |
 | R-4 | Medium | **Fixed** | MFA gate fails open on a DB error (`Mfa::hasAnyCredential` returns false in `catch Throwable`); violates "security defaults fail closed". `ForumAccess::load` likewise falls back to defaults (opens every forum). |
-| R-5 | Low | **Open** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. |
-| R-6 | Low | **Open** | MFA code attempts throttled per IP+account only; no per-account counter. |
-| R-7 | Low | **Open** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). |
-| R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. |
-| R-9 | Low | **Open** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. |
-| R-10 | Low | **Open** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). |
-| R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. |
-| R-12 | Low | Informational | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. |
+| R-5 | Low | **Fixed** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. **Fixed** (#359). |
+| R-6 | Low | **Fixed** | MFA code attempts throttled per IP+account only; no per-account counter. **Fixed** (#360). |
+| R-7 | Low | **Fixed** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). **Fixed** (#361). |
+| R-8 | Low | **Fixed** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. **Fixed** (#362). |
+| R-9 | Low | **Fixed** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. **Fixed** (#363). |
+| R-10 | Low | **Fixed** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). **Fixed** (#364). |
+| R-11 | Low | **Fixed** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. **Fixed** (#365). |
+| R-12 | Low | **Fixed** | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. **Fixed** (#366): `nosniff`, the Secure flag and the upgrade guide; the rest is informational. |
 
 R-1 to R-4 were fixed after this review: `Mfa::resetForUser`/`activateTotp`/
 `addPasskey` revoke remember tokens and `Auth::rememberResume` refuses an
@@ -515,7 +515,7 @@ account per hour; `Mfa::credentialState()` is tri-state (sign-in refuses,
 enrolment is demanded, remember-me does not resume on an unknown answer) and
 `ForumAccess` hides every forum when its table cannot be read. Regression
 tests: `sessiontest` section 9 (R-1 verified to fail without the fix, R-2,
-R-3); the R-4 paths are covered by review only. R-5 to R-12 remain open.
+R-3); the R-4 paths are covered by review only. R-5 to R-12 were fixed later; each row names its issue.
 
 Fixed after this review: issue #160 (stop consulting `HTTP_REFERER`) now reads
 the header through one blessed `Guard::refererPath()` helper.
