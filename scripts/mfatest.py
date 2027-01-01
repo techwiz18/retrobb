@@ -1020,11 +1020,31 @@ try:
     check('probe has two credentials before the step-up checks', len(creds) == 2, creds)
     phone = creds[0][0] if creds else '0'
 
+    # A half-finished enrollment must not outlive the proof that started it
+    # (issue #297): start one while recent, then let the step-up window expire.
+    pending_secret, pending_page = enroll(probe, 'Pending #297')
+    check('a pending enrollment starts while the factor proof is recent',
+          bool(pending_secret) and 'totp-secret' in pending_page)
+
     # The step-up before the second enrollment is stale now. Shorten the window
     # through the test seam so every protected action must refuse itself.
     set_stepup('1')
     try:
         time.sleep(2)
+        status, loc, body = get_noredirect(probe, '/settings/security/enroll')
+        check('the pending enrollment page needs a recent proof again',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('the pending secret is not shown after the window expires',
+              pending_secret not in body)
+        _, _, sec2 = get(probe, '/settings/security')
+        status, loc, _ = post_noredirect(probe, '/settings/security/enroll/confirm',
+                                         {'csrf': csrf(sec2),
+                                          'code': totp(pending_secret)})
+        check('confirming a pending enrollment without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('confirming without recent auth stores no credential',
+              count('mfa_credentials') == '2')
+
         _, _, sec = get(probe, '/settings/security')
         status, loc, _ = post_noredirect(probe, '/settings/security/remove',
                                          {'csrf': csrf(sec), 'credential': phone})
