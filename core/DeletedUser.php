@@ -109,6 +109,7 @@ final class DeletedUser
             }
         } catch (\Throwable $t) {
             // Pre-migration board: the canonical values are still reserved.
+            error_log('RetroBB placeholder identity lookup failed: ' . $t->getMessage());
         }
         return self::$placeholders = $rows;
     }
@@ -131,6 +132,7 @@ final class DeletedUser
             $st->execute([$id]);
             return $st->fetchColumn() ? $id : 0;
         } catch (\Throwable $t) {
+            error_log('RetroBB import placeholder lookup failed: ' . $t->getMessage());
             return 0;
         }
     }
