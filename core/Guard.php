@@ -159,7 +159,9 @@ final class Guard
      */
     public static function boardClosed(string $path = ''): void
     {
-        if (Auth::isMod()) {
+        // Staff who still owe enrollment pass only to go and enroll (#361).
+        if (Auth::hasStaffPowers() || (Auth::isMod() && str_starts_with(
+            Router::stripBase($path !== '' ? $path : Router::currentPath()) ?? '', '/settings/security'))) {
             return;
         }
         $schemaBehind = Migrator::coreBehind();
