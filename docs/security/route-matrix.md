@@ -200,6 +200,7 @@ page (or flashes and returns) and the action never runs.
 | 144 | POST | `/admin/forum/(\d+)/permissions/staff-only` | Admin\StructureAdminController::staffOnlyPosting | admin | session | yes |
 | 145 | GET | `/erase-account/now` | ErasureController::nowLinkPage | public | — | — |
 | 146 | POST | `/erase-account/now` | ErasureController::nowLinkSubmit | public | session | yes |
+| 147 | POST | `/settings/security/codes/dismiss` | MfaController::dismissCodes | member | session | yes |
 
 ## Notes
 

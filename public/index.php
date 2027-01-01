@@ -157,6 +157,7 @@ $r->get('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::cl
 $r->post('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpSubmit']);
 $r->post('#^/settings/security/remove$#', [\RetroBB\Controllers\MfaController::class, 'removeCredential']);
 $r->post('#^/settings/security/regenerate$#', [\RetroBB\Controllers\MfaController::class, 'regenerateCodes']);
+$r->post('#^/settings/security/codes/dismiss$#', [\RetroBB\Controllers\MfaController::class, 'dismissCodes']);
 $r->get('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyNewForm']);
 $r->post('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyAdd']);
 $r->get('#^/members/([^/]+)$#', [\RetroBB\Controllers\ProfileController::class, 'show']);

@@ -3,11 +3,15 @@
 <h1 class="maintitle">Security</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($codes !== []): ?>
-<div class="flash-ok">Save these recovery codes now — each works once and they will not be shown again.</div>
+<div class="flash-ok">Save these recovery codes now — each works once. They stay on this page until you confirm you have saved them, for up to 15 minutes.</div>
 <form class="form narrow">
   <label>Recovery codes<br>
   <textarea id="recovery-codes" readonly rows="<?= count($codes) ?>" style="width:100%;font-family:monospace"><?= e(implode("\n", $codes)) ?></textarea></label><br><br>
   <button class="btn" type="button" onclick="var t=document.getElementById('recovery-codes');t.select();document.execCommand('copy');">Copy recovery codes</button>
+</form>
+<form method="post" action="<?= e(url('/settings/security/codes/dismiss')) ?>" class="form narrow">
+  <?= \RetroBB\Core\Csrf::field() ?>
+  <button class="btn" type="submit">I have saved these codes</button>
 </form>
 <?php endif; ?>
 <h2 class="maintitle">Passkeys</h2>

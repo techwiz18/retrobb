@@ -875,8 +875,8 @@ try:
     check('confirming a live code lands on the security page',
           url.endswith('/settings/security'), url)
     check('the QR code is gone after confirmation', 'Scan this code' not in page)
-    check('activation warns the recovery codes are shown once',
-          'will not be shown again' in page)
+    check('activation asks the member to save the recovery codes',
+          'confirm you have saved them' in page)
 
     # --- stored truth ------------------------------------------------------
     row = sql("SELECT factor_type, label, secret_ciphertext, last_accepted_step"
@@ -910,7 +910,13 @@ try:
     _, _, page = get(probe, '/settings/security')
     check('secret is not shown on later page loads', secret not in page)
     check('otpauth URI is not shown on later page loads', 'otpauth://' not in page)
-    check('recovery codes are not shown on later page loads', 'recovery-codes' not in page)
+    # A GET the member did not ask for must not use up the only display (#359).
+    _, _, page = get(probe, '/settings/security')
+    check('undismissed recovery codes survive another visit',
+          all(c in page for c in codes))
+    _, page = post(probe, '/settings/security/codes/dismiss', {'csrf': csrf(page)})
+    _, _, page = get(probe, '/settings/security')
+    check('recovery codes are not shown after dismissal', 'recovery-codes' not in page)
     check('the enrolled credential is listed', 'Test phone' in page)
     check('an enrolled factor adds the recovery-codes section',
           'Recovery codes' in headings(page), headings(page))
@@ -1168,7 +1174,10 @@ try:
           sql("SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=%s AND code_hash='%s'"
               % (probe_id(), old_hash)) == '0')
     _, _, page = get(probe, '/settings/security')
-    check('regenerated codes are not shown on the next load', 'recovery-codes' not in page)
+    check('regenerated codes stay until dismissed', all(c in page for c in new_codes))
+    post(probe, '/settings/security/codes/dismiss', {'csrf': csrf(page)})
+    _, _, page = get(probe, '/settings/security')
+    check('dismissed codes are gone', 'recovery-codes' not in page)
 
     before_used = used_codes()
     status, _, page = step_up(probe, {'recovery': old_code})
@@ -1912,7 +1921,10 @@ try:
                            ' FROM mfa_recovery_codes WHERE user_id=%s'
                            % uid(PASSKEY_PROBE)) for c in pk_codes))
     _, _, page = get(pk_user, '/settings/security')
-    check('the passkey recovery codes are not shown again',
+    if 'recovery-codes' in page:
+        post(pk_user, '/settings/security/codes/dismiss', {'csrf': csrf(page)})
+        _, _, page = get(pk_user, '/settings/security')
+    check('the passkey recovery codes are gone once dismissed',
           'recovery-codes' not in page)
     check('the passkey is listed on the security page', 'Test passkey' in page)
 

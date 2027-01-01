@@ -70,8 +70,9 @@ Passkeys and two-step verification**, or `/settings/security` directly.
    proposed secret, so a mistyped secret cannot lock the member out.
 3. **Save the recovery codes.** On the first successful enrollment — the first
    authenticator app or the first passkey — the board shows ten single-use
-   codes, grouped `xxxx-xxxx-xxxx-xxxx`; they are shown exactly once and only
-   hashes are stored.
+   codes, grouped `xxxx-xxxx-xxxx-xxxx`; only hashes are stored. The codes
+   stay on the Security page until the member confirms they are saved, and for
+   at most 15 minutes after first being shown.
 
 The Security page lists every enrolled credential and passkey with its label,
 created time and last-used time, so an unrecognised device is visible. Adding
@@ -252,6 +253,7 @@ State-changing requests carry the board CSRF token.
 | GET, POST | `/settings/security/stepup` | prove a factor for recent authentication |
 | POST | `/settings/security/remove` | remove a credential or passkey |
 | POST | `/settings/security/regenerate` | replace unused recovery codes |
+| POST | `/settings/security/codes/dismiss` | hide new recovery codes once saved |
 | GET, POST | `/settings/security/passkey/new` | register a passkey |
 | GET, POST | `/login/mfa` | sign-in challenge after the password |
 | GET | `/login/passkey` | fresh assertion challenge for the login page's passkey button (404 on an insecure Board URL) |
