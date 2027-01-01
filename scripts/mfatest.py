@@ -87,10 +87,15 @@ OVERVIEW_PREFIX = 'mfa_overview_%d' % os.getpid()
 ERASE_VICTIM = 'mfa_erase_victim'
 ERASE_PLAIN_VICTIM = 'mfa_erase_plain_victim'
 ERASE_PLAIN_ADMIN = 'mfa_erase_plain_admin'
+# Super-tier step-up probes (issue #303): a member for the group change and a
+# non-super admin for the super grant.
+GRANT_TARGET = 'mfa_grant_target'
+SUPER_TARGET = 'mfa_super_target'
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
                SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD, LIFE, LIFE_PW, LIFE_RESET,
-               ERASE_VICTIM, ERASE_PLAIN_VICTIM, ERASE_PLAIN_ADMIN]
+               ERASE_VICTIM, ERASE_PLAIN_VICTIM, ERASE_PLAIN_ADMIN,
+               GRANT_TARGET, SUPER_TARGET]
 BANNER = 'Two-step verification is required for staff'
 BANNER_EVERYONE = 'Two-step verification is required for every account'
 PASSKEY_ERROR = 'could not be added'
@@ -1020,11 +1025,31 @@ try:
     check('probe has two credentials before the step-up checks', len(creds) == 2, creds)
     phone = creds[0][0] if creds else '0'
 
+    # A half-finished enrollment must not outlive the proof that started it
+    # (issue #297): start one while recent, then let the step-up window expire.
+    pending_secret, pending_page = enroll(probe, 'Pending #297')
+    check('a pending enrollment starts while the factor proof is recent',
+          bool(pending_secret) and 'totp-secret' in pending_page)
+
     # The step-up before the second enrollment is stale now. Shorten the window
     # through the test seam so every protected action must refuse itself.
     set_stepup('1')
     try:
         time.sleep(2)
+        status, loc, body = get_noredirect(probe, '/settings/security/enroll')
+        check('the pending enrollment page needs a recent proof again',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('the pending secret is not shown after the window expires',
+              pending_secret not in body)
+        _, _, sec2 = get(probe, '/settings/security')
+        status, loc, _ = post_noredirect(probe, '/settings/security/enroll/confirm',
+                                         {'csrf': csrf(sec2),
+                                          'code': totp(pending_secret)})
+        check('confirming a pending enrollment without recent auth goes to step-up',
+              status == 302 and '/settings/security/stepup' in loc, loc)
+        check('confirming without recent auth stores no credential',
+              count('mfa_credentials') == '2')
+
         _, _, sec = get(probe, '/settings/security')
         status, loc, _ = post_noredirect(probe, '/settings/security/remove',
                                          {'csrf': csrf(sec), 'credential': phone})
@@ -1070,6 +1095,30 @@ try:
         check('a bio-only edit still works without step-up', 'Profile updated' in page)
         check('the bio-only edit keeps the email',
               sql('SELECT email FROM users WHERE id=%s' % probe_id()) == before_email)
+
+        # Unknown credential state must fail closed (audit L-3): a lookup
+        # error must not make an enrolled account look unenrolled and skip
+        # step-up. A table without user_id produces a SQLSTATE other than the
+        # missing-table 42S02, so credentialState() returns null.
+        sql("RENAME TABLE mfa_credentials TO mfa_credentials_l3")
+        try:
+            sql("CREATE TABLE mfa_credentials (id INT PRIMARY KEY)")
+            _, _, prof = get(probe, '/settings/profile')
+            status, loc, _ = post_noredirect(probe, '/settings/profile',
+                                             {'csrf': csrf(prof), 'form': 'password',
+                                              'current': PASS, 'new': 'a', 'new2': 'b'})
+            check('an unknown credential state still demands step-up',
+                  status == 302 and '/settings/security/stepup' in loc, loc)
+            _, url, page = get(probe,
+                               '/settings/security/stepup?next=/settings/security')
+            check('step-up refuses while the credential state is unknown',
+                  url.endswith('/settings/security')
+                  and 'Add a second factor first' in page, url)
+        finally:
+            sql("DROP TABLE IF EXISTS mfa_credentials")
+            sql("RENAME TABLE mfa_credentials_l3 TO mfa_credentials")
+        check('the refused password change changed nothing',
+              count('mfa_credentials') == '2')
     finally:
         restore_stepup()
 
@@ -1508,6 +1557,138 @@ try:
               url.endswith('/admin/users') and uid(ERASE_PLAIN_VICTIM) == '0', url)
     finally:
         restore_stepup()
+
+    # --- super-tier role and plugin management require step-up (issue #303) --
+    set_policy('off')
+    make_user(GRANT_TARGET)
+    make_user(SUPER_TARGET, 'admin', 0)
+    grant_id = uid(GRANT_TARGET)
+    super_id = uid(SUPER_TARGET)
+    plug303 = 'zz303-stepup-%d' % os.getpid()
+    pdir303 = os.path.join(ROOT, 'plugins', plug303)
+    os.makedirs(pdir303)
+    with open(os.path.join(pdir303, 'plugin.json'), 'w') as f:
+        f.write('{"id":"%s","name":"%s","version":"0","description":"stepup probe","author":"test"}'
+                % (plug303, plug303))
+    with open(os.path.join(pdir303, 'bootstrap.php'), 'w') as f:
+        f.write('<?php\ndeclare(strict_types=1);\n')
+    catalog_row = sql(
+        "SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs'")
+    catalog_prev = sql(
+        "SELECT `value` FROM settings WHERE `key`='plugin_catalogs'")
+    _, _, admin_page = get(probe_admin, '/admin/users')
+    admin_csrf = csrf(admin_page)
+    users_stepup = ('/settings/security/stepup?next='
+                    + urllib.parse.quote('/admin/users', safe=''))
+    plugins_stepup = ('/settings/security/stepup?next='
+                      + urllib.parse.quote('/admin/plugins', safe=''))
+
+    set_stepup('1')
+    try:
+        time.sleep(2)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/user/%s/group' % grant_id,
+            {'csrf': admin_csrf, 'group': 'admin'})
+        check('changing a member group without recent auth goes to step-up',
+              status == 302 and loc == users_stepup, loc)
+        check('the refused group change leaves the member a member',
+              sql("SELECT user_group FROM users WHERE id=%s" % grant_id) == 'member')
+
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/user/%s/super' % super_id,
+            {'csrf': admin_csrf})
+        check('granting super without recent auth goes to step-up',
+              status == 302 and loc == users_stepup, loc)
+        check('the refused super grant leaves the admin non-super',
+              sql("SELECT is_super FROM users WHERE id=%s" % super_id) == '0')
+
+        sql("DELETE FROM plugins WHERE name='%s'" % plug303)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugin/' + plug303, {'csrf': admin_csrf})
+        check('enabling a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused enable leaves the plugin off',
+              sql("SELECT COUNT(*) FROM plugins WHERE name='%s'" % plug303) == '0')
+
+        sql("INSERT INTO plugins (name, enabled) VALUES ('%s', 1)" % plug303)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugin/' + plug303, {'csrf': admin_csrf})
+        check('disabling a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused disable leaves the plugin on',
+              sql("SELECT enabled FROM plugins WHERE name='%s'" % plug303) == '1')
+
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugin/%s/uninstall' % plug303,
+            {'csrf': admin_csrf})
+        check('uninstalling a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused uninstall leaves the plugin row and files',
+              sql("SELECT COUNT(*) FROM plugins WHERE name='%s'" % plug303) == '1'
+              and os.path.isdir(pdir303))
+
+        boundary = 'zz303' + os.urandom(8).hex()
+        body = ('--%s\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n%s\r\n'
+                '--%s--\r\n' % (boundary, admin_csrf, boundary)).encode()
+        sub = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(jar_of(probe_admin)), NoRedirect())
+        try:
+            r = sub.open(urllib.request.Request(
+                base + '/admin/plugins/upload', data=body,
+                headers={'Content-Type': 'multipart/form-data; boundary=' + boundary}))
+            status, loc = r.status, r.url
+        except urllib.error.HTTPError as e:
+            status, loc = e.code, e.headers.get('Location', '')
+        check('uploading a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+
+        sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303.json'})
+        check('adding a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused catalog add stores nothing',
+              sql("SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs'") == '0')
+
+        sql("INSERT INTO settings (`key`, `value`) VALUES"
+            " ('plugin_catalogs', 'https://example.invalid/zz303-existing.json')"
+            " ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)")
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/remove',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303-existing.json'})
+        check('removing a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused catalog remove keeps the catalog',
+              sql("SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs'"
+                  " AND `value` LIKE '%%zz303-existing%%'") == '1')
+
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/install',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303.json',
+             'id': 'zz303-none'})
+        check('installing from a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/update',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303.json',
+             'id': 'zz303-none'})
+        check('updating from a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/refresh', {'csrf': admin_csrf})
+        check('refreshing catalogs without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+    finally:
+        restore_stepup()
+        sql("DELETE FROM plugins WHERE name='%s'" % plug303)
+        shutil.rmtree(pdir303, ignore_errors=True)
+        if catalog_row == '0':
+            sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+        else:
+            sql("INSERT INTO settings (`key`, `value`) VALUES ('plugin_catalogs', '%s')"
+                " ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)"
+                % catalog_prev.replace("\\", "\\\\").replace("'", "\\'"))
 
     # --- an MFA reset evicts the target's live sessions ---------------------
     set_policy('off')
@@ -2272,6 +2453,25 @@ try:
     check('after a password reset the passkey still signs in',
           status == 302 and 'Log out' in home, (status, loc))
     logout(op)
+
+    # Removing the last factor must revoke remembered browsers (audit L-2): a
+    # remember-me token issued at passkey sign-in becomes usable again once
+    # every credential is gone, and the removed device must not resume.
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life, remember=True)
+    check('a remembered passkey browser has a token before the removal',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '1')
+    life_cred = sql("SELECT id FROM mfa_credentials WHERE user_id=%s" % uid(LIFE))
+    _, _, sec = get(op, '/settings/security')
+    status, loc, _ = post_noredirect(op, '/settings/security/remove',
+                                     {'csrf': csrf(sec), 'credential': life_cred})
+    check('removing the last passkey succeeds while recent',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('removing the last passkey leaves no credential',
+          count_for(LIFE, 'mfa_credentials') == '0')
+    check('removing the last factor revokes remember-me tokens',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '0')
 
     # AdminCP MFA reset removes passkeys with everything else.
     reset_user = make_user(LIFE_RESET)

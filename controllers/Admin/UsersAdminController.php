@@ -78,6 +78,7 @@ class UsersAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin');
+        MfaController::requireRecent('/admin/users');
         // never demote yourself
         if (Auth::user() && (int) Auth::user()['id'] === $id) {
             redirect('/admin');
@@ -92,6 +93,7 @@ class UsersAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin');
+        MfaController::requireRecent('/admin/users');
         $me = Auth::user();
         if ($me && (int) $me['id'] === $id) {
             redirect('/admin/users');

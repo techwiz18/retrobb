@@ -68,6 +68,10 @@ class MfaController
     public function enrollmentPage(): void
     {
         Guard::requireLogin('/settings/security/enroll');
+        // The pending secret must not outlive the factor proof that started
+        // the enrollment (audit L-1): ENROLL_TTL is longer than the step-up
+        // window. A first factor has nothing to prove, so this is a no-op.
+        self::requireRecent('/settings/security/enroll');
         $me = Auth::user();
         $pending = $this->pendingEnrollment();
         if ($pending === null) {
@@ -80,6 +84,9 @@ class MfaController
     {
         Guard::requireLogin('/settings/security/enroll');
         Guard::csrf('/settings/security/enroll');
+        // Confirming swaps the authenticator, so it needs the same recent
+        // proof as starting the enrollment (audit L-1).
+        self::requireRecent('/settings/security/enroll');
         $me = Auth::user();
         $pending = $this->pendingEnrollment();
         if ($pending === null) {
@@ -336,7 +343,14 @@ class MfaController
     public static function requireRecent(string $next): void
     {
         $me = Auth::user();
-        if ($me === null || !Mfa::hasAnyCredential((int) $me['id']) || Mfa::recentlyAuthenticated()) {
+        if ($me === null) {
+            return;
+        }
+        $state = Mfa::credentialState((int) $me['id']);
+        // Only a definite "no credential" skips step-up. Unknown (a DB fault)
+        // is treated as having a factor so the request is sent to step-up,
+        // whose own hasAnyCredential gate fails closed too (audit L-3).
+        if ($state === false || Mfa::recentlyAuthenticated()) {
             return;
         }
         redirect('/settings/security/stepup?next=' . rawurlencode(Guard::localPath($next)));
