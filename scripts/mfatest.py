@@ -2293,6 +2293,25 @@ try:
           status == 302 and 'Log out' in home, (status, loc))
     logout(op)
 
+    # Removing the last factor must revoke remembered browsers (audit L-2): a
+    # remember-me token issued at passkey sign-in becomes usable again once
+    # every credential is gone, and the removed device must not resume.
+    auth_life.count += 1
+    op = session()
+    passkeyless_signin(op, auth_life, remember=True)
+    check('a remembered passkey browser has a token before the removal',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '1')
+    life_cred = sql("SELECT id FROM mfa_credentials WHERE user_id=%s" % uid(LIFE))
+    _, _, sec = get(op, '/settings/security')
+    status, loc, _ = post_noredirect(op, '/settings/security/remove',
+                                     {'csrf': csrf(sec), 'credential': life_cred})
+    check('removing the last passkey succeeds while recent',
+          status == 302 and loc.endswith('/settings/security'), loc)
+    check('removing the last passkey leaves no credential',
+          count_for(LIFE, 'mfa_credentials') == '0')
+    check('removing the last factor revokes remember-me tokens',
+          sql("SELECT COUNT(*) FROM remember_tokens WHERE user_id=%s" % uid(LIFE)) == '0')
+
     # AdminCP MFA reset removes passkeys with everything else.
     reset_user = make_user(LIFE_RESET)
     auth_rst = SoftwareAuthenticator(rp_id, origin)

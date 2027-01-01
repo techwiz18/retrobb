@@ -355,12 +355,15 @@ final class Mfa
     /**
      * Remove one credential. The last one to go also drops the recovery
      * codes: they are the other half of the same factor, and an account with
-     * no factor must not keep dead codes behind.
+     * no factor must not keep dead codes behind. It also revokes remember-me
+     * tokens: a token minted at a passkey sign-in must not resume the member
+     * once every factor is gone (audit L-2).
      */
     public static function removeCredential(int $userId, int $credentialId): bool
     {
         $pdo = Db::pdo();
         $pdo->beginTransaction();
+        $last = false;
         try {
             $del = $pdo->prepare('DELETE FROM mfa_credentials WHERE id=? AND user_id=?');
             $del->execute([$credentialId, $userId]);
@@ -372,15 +375,19 @@ final class Mfa
             $left->execute([$userId]);
             if ((int) $left->fetchColumn() === 0) {
                 $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
+                $last = true;
             }
             $pdo->commit();
-            return true;
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             return false;
         }
+        if ($last) {
+            RememberToken::revokeAll($userId);
+        }
+        return true;
     }
 
     /**
