@@ -337,86 +337,85 @@ function url(string $path): string
 }
 
 /**
- * Latest-release check against GitHub. Cached 24h in settings; never fatal
- * (offline hosts, disabled URL wrappers, and API hiccups all degrade to
- * 'unknown'). Returns [latest|null, upToDate|null].
+ * Release check against GitHub (Releases::scan decides what counts). Cached
+ * 24h in settings; never fatal (offline hosts, disabled URL wrappers, and API
+ * hiccups all degrade to 'unknown'). Returns [latest|null, upToDate|null,
+ * newer|null]: the newest release on this board's own line, whether the board
+ * has it, and the newest of any later line.
  */
 function update_check(): array
 {
-    $cached = setting('update_latest', '');
-    $at = (int) setting('update_checked_at', '0');
-    if ($at > time() - 86400) {
-        return [$cached !== '' ? $cached : null, $cached !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=') : null];
-    }
-    $latest = null;
-    // /releases/latest skips pre-releases, and before 1.0 every RetroBB
-    // release is one; take the newest published entry from the list instead.
-    $pick = static function (array $list): ?array {
-        foreach ($list as $rel) {
-            if (empty($rel['draft']) && !empty($rel['tag_name'])) {
-                return $rel;
-            }
-        }
-        return null;
+    // A cached answer belongs to the version that asked for it.
+    $mine = setting('update_checked_for', '') === RETROBB_VERSION;
+    $cached = $mine ? setting('update_latest', '') : '';
+    $cachedNewer = $mine ? setting('update_newer', '') : '';
+    $answer = static function (string $latest, string $newer): array {
+        return [
+            $latest !== '' ? $latest : null,
+            $latest !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($latest, 'v'), '>=') : null,
+            $newer !== '' ? $newer : null,
+        ];
     };
-    $url = 'https://api.github.com/repos/techwiz18/retrobb/releases?per_page=10';
-    // Only a 200 counts: a 403 rate-limit or 404 body is valid JSON too.
-    $fetchers = [
-        static function () use ($url): ?string {
-            if (!ini_get('allow_url_fopen')) {
-                return null;
-            }
-            $ctx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
-            $body = @file_get_contents($url, false, $ctx);
-            $code = 0;
-            if (isset($http_response_header[0]) && preg_match('~\s(\d{3})\b~', $http_response_header[0], $m)) {
-                $code = (int) $m[1];
-            }
-            return $body !== false && $code === 200 ? $body : null;
-        },
-        static function () use ($url): ?string {
-            if (!function_exists('curl_init')) {
-                return null;
-            }
-            $ch = curl_init($url);
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_FOLLOWLOCATION => true, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
-            $body = curl_exec($ch);
-            $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            curl_close($ch);
-            return is_string($body) && $code === 200 ? $body : null;
-        },
-    ];
-    foreach ($fetchers as $fetch) {
-        try {
-            $json = $fetch();
-            $data = $json !== null ? json_decode($json, true) : null;
-            $rel = is_array($data) ? $pick($data) : null;
-            if ($rel !== null) {
-                $latest = (string) $rel['tag_name'];
-                break;
-            }
-        } catch (\Throwable) {
-        }
+    if ($mine && (int) setting('update_checked_at', '0') > time() - 86400) {
+        return $answer($cached, $cachedNewer);
     }
-    if ($latest !== null) {
-        try {
-            $pdo = \RetroBB\Core\Db::pdo();
-            $up = $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)');
-            $up->execute(['update_latest', $latest]);
-            $up->execute(['update_checked_at', (string) time()]);
-        } catch (\Throwable) {
-        }
-        return [$latest, version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($latest, 'v'), '>=')];
-    }
-    // Remember the failure for an hour so an offline host does not stall
-    // every dashboard load on two 5s timeouts.
+    $found = \RetroBB\Core\Releases::scan(static function (int $n): ?array {
+        $body = fetch_release_page($n);
+        $data = $body !== null ? json_decode($body, true) : null;
+        return is_array($data) ? $data : null;
+    }, RETROBB_VERSION);
     try {
         $pdo = \RetroBB\Core\Db::pdo();
-        $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
-            ->execute(['update_checked_at', (string) (time() - 86400 + 3600)]);
+        $up = $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)');
+        if ($found !== null) {
+            $up->execute(['update_latest', (string) $found['latest']]);
+            $up->execute(['update_newer', (string) $found['newer']]);
+            $up->execute(['update_checked_at', (string) time()]);
+        } else {
+            // Remember the failure for an hour so an offline host does not
+            // stall every dashboard load on two 5s timeouts.
+            if (!$mine) {
+                $up->execute(['update_latest', '']);
+                $up->execute(['update_newer', '']);
+            }
+            $up->execute(['update_checked_at', (string) (time() - 86400 + 3600)]);
+        }
+        $up->execute(['update_checked_for', RETROBB_VERSION]);
     } catch (\Throwable) {
     }
-    return [$cached !== '' ? $cached : null, $cached !== '' ? version_compare(ltrim(RETROBB_VERSION, 'v'), ltrim($cached, 'v'), '>=') : null];
+    return $found !== null
+        ? $answer((string) $found['latest'], (string) $found['newer'])
+        : $answer($cached, $cachedNewer);
+}
+
+/** One page of the project's releases list, or null if it could not be read. */
+function fetch_release_page(int $page): ?string
+{
+    $url = 'https://api.github.com/repos/techwiz18/retrobb/releases?per_page=100&page=' . $page;
+    // Only a 200 counts: a 403 rate-limit or 404 body is valid JSON too.
+    if (ini_get('allow_url_fopen')) {
+        $ctx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
+        $body = @file_get_contents($url, false, $ctx);
+        $code = 0;
+        if (isset($http_response_header[0]) && preg_match('~\s(\d{3})\b~', $http_response_header[0], $m)) {
+            $code = (int) $m[1];
+        }
+        if ($body !== false && $code === 200) {
+            return $body;
+        }
+    }
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_FOLLOWLOCATION => true, CURLOPT_USERAGENT => 'RetroBB', CURLOPT_HTTPHEADER => ['Accept: application/json']]);
+        $body = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if (is_string($body) && $code === 200) {
+            return $body;
+        }
+    }
+    error_log('RetroBB update check: could not read ' . $url);
+    return null;
 }
 
 /** Board-wide feature flag (definitions in core/Settings.php). Unknown features default ON (opt-out model). */
