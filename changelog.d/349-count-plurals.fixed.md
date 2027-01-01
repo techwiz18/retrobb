@@ -1,1 +1,0 @@
-- Counts of one read "1 post", "1 topic", "1 view" and "1 member".

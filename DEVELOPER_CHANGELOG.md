@@ -4,6 +4,17 @@ Internal changes for developers and contributors, release by release. For board 
 
 ## [Unreleased]
 
+## [1.0.4] - 2027-01-01
+
+### Internal
+- New `Auth::hasStaffPowers()` replaces `Auth::isMod()` on member routes;
+  `ForumAccess::group()` answers `member` for staff who owe enrolment.
+- `update_check()` returns `[latest, upToDate, newer]`; the choice of release
+  lives in `Releases::scan()`.
+- Versioning policy (ADR 0006): a minor release may raise the minimum PHP
+  version, only to drop end-of-life versions and with notice in an earlier
+  release; a patch release never does.
+
 ## [1.0.3] - 2027-01-01
 ### Internal
 - Test suites share one persistent `mysql` client per database instead of a `docker exec` per query (~46ms each), cutting the full regression suite from ~9 minutes to under 3 minutes locally; the test board also sets `password_hash_test_fast` (bcrypt cost 4) so logins and account creation do not pay Argon2id's ~150ms per hash. Production boards keep Argon2id.

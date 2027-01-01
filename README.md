@@ -11,13 +11,9 @@ MIT licensed. Made with nostalgia by [techwiz.dad](https://techwiz.dad).
 
 ## 🚦 Status
 
-RetroBB **1.0.3 is released** (2027-01-01): the v1.0 feature set is built and
+RetroBB **1.0.4 is released** (2027-01-01): the v1.0 feature set is built and
 security-audited. Known gaps:
 
-- **Open audit findings:** the low-severity items R-5 to R-12 in the
-  [1.0 security audit](docs/security/audit-1.0.md), plus #343, a follow-up to
-  the [2026-12-27 audit](docs/security/audit-2026-12-27.md) covering step-up on
-  the remaining super-admin POSTs, are still open.
 - **Importers** handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten
   sub-forums deeper than the board allows and skip polls, attachments, PMs,
   bans, avatars, and permissions (the same for all three sources).
@@ -327,19 +323,15 @@ scope, findings with status, residual risk and the go/no-go decision.
 
 ## 🗺 What's next
 
-**Current release — `1.0.3`**
+**Current release — `1.0.4`**
 
-A security release fixing the fourteen low-severity findings from the
-2026-12-27 follow-up audit. Completing a pending authenticator enrollment,
-changing a member's group, granting or revoking super-admin status, and plugin
-management now require a recent second factor; removing the last factor or
-signing in as another account revokes remembered browsers. Pending erasure
-cancellation can no longer race an erasure, the cancel hold is cleared on
-sign-in, erased members' MFA throttle rows are removed, and the erasure
-placeholder identities can no longer be squatted. Board statistics on the home
-page count only visible forums, the staff-topic shield covers move, pin/lock
-and bulk actions, stale-token and installer retry pages stop echoing secrets,
-and a new plugin is always installed as explicitly disabled.
+A security and bug-fix release that closes the remaining low-severity audit
+findings. Hidden forums and deleted topics leak less, staff who still owe
+two-step verification have no staff powers, more super-admin actions require a
+recent second factor, and setting up a first factor needs your password.
+Quoting keeps formatting, the compose forms warn about unsent text, and the
+update check compares version numbers. RetroBB 1.1 will require PHP 8.3 or
+newer; 1.0.x continues to run on 8.1.
 
 Drop-in upgrade — no database changes.
 
