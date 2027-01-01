@@ -1,0 +1,1 @@
+- Cancelling a pending erasure now takes the same database lock as the erasure triggers and the erasure re-checks the pending state under the locked member row, so a cancellation that lands between the decision to erase and the erasure itself can no longer be followed by an irreversible erasure.
