@@ -1,16 +1,18 @@
 // RetroBB tiny JS: BBCode toolbar + quote buttons + user dropdown + compose guard. No deps.
-// Compose guard: PM compose/draft forms warn on navigating away with
-// unsent changes (compared against the values present at page load, so a
+// Compose guard: composers (PM, reply, new topic, post edit) warn on
+// navigating away with unsent changes (compared against the values present at page load, so a
 // prefilled reply quote doesn't count until edited). Submitting (Send or
 // Save draft) persists the content, so no warning after that.
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.querySelector('form[data-compose-guard]');
   if (!form) return;
-  const fields = () => Array.from(form.querySelectorAll('input[name="to"], input[name="subject"], textarea[name="body"]'));
+  const fields = () => Array.from(form.querySelectorAll('input[name="to"], input[name="subject"], input[name="title"], textarea[name="body"]'));
   const snapshot = () => fields().map((f) => f.value).join('\n');
   const initial = snapshot();
   let submitted = false;
   form.addEventListener('submit', () => { submitted = true; });
+  // Back after sending restores the page: guard it again.
+  window.addEventListener('pageshow', (ev) => { if (ev.persisted) submitted = false; });
   window.addEventListener('beforeunload', (ev) => {
     if (!submitted && snapshot() !== initial) {
       ev.preventDefault();

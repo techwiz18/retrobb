@@ -83,7 +83,7 @@
     <div class="locked"><?= icon('lock') ?> This topic is locked.</div>
   <?php else: ?>
   <h2 class="maintitle">Post a reply</h2>
-  <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply">
+  <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply" data-compose-guard>
     <?= \RetroBB\Core\Csrf::field() ?>
     <?php \RetroBB\Core\View::partial('partials/bbtoolbar'); ?>
     <textarea id="replybox-ta" name="body" aria-label="Your reply" rows="6" required placeholder="Write like it's 2003... (BBCode supported)"></textarea>
