@@ -364,7 +364,6 @@ class MfaController
                     : 'That password did not match. Try again.', $next);
                 return;
             }
-            Auth::markPasswordProven();
             redirect($next);
         }
         if (!Mfa::hasAnyCredential((int) $me['id'])) {

@@ -91,6 +91,7 @@ class AuthController
             return 'wrong';
         }
         self::loginCleared($tkey);
+        Auth::markPasswordProven();
         return 'ok';
     }
 
