@@ -23,6 +23,10 @@ final class Mfa
     /** Failed factor proofs allowed per IP+account before a 15-minute pause. */
     public const MAX_SIGNIN_FAILURES = 5;
 
+    /** Throttle-key prefixes shared by the challenge, step-up and erasure cleanup. */
+    public const VERIFY_THROTTLE_PREFIX = 'mfa-verify:';
+    public const ENROLL_THROTTLE_PREFIX = 'mfa-enroll:';
+
     /** How long a proven factor counts for step-up; test seam in settings. */
     public static function stepUpWindow(): int
     {
@@ -355,13 +359,18 @@ final class Mfa
     /**
      * Remove one credential. The last one to go also drops the recovery
      * codes: they are the other half of the same factor, and an account with
-     * no factor must not keep dead codes behind.
+     * no factor must not keep dead codes behind. It also revokes remember-me
+     * tokens: a token minted at a passkey sign-in must not resume the member
+     * once every factor is gone (audit L-2).
      */
     public static function removeCredential(int $userId, int $credentialId): bool
     {
         $pdo = Db::pdo();
         $pdo->beginTransaction();
         try {
+            // Serialise removals for this account: each removal's last-credential
+            // check must see the other removal's result.
+            $pdo->prepare('SELECT id FROM users WHERE id=? FOR UPDATE')->execute([$userId]);
             $del = $pdo->prepare('DELETE FROM mfa_credentials WHERE id=? AND user_id=?');
             $del->execute([$credentialId, $userId]);
             if ($del->rowCount() !== 1) {
@@ -372,15 +381,18 @@ final class Mfa
             $left->execute([$userId]);
             if ((int) $left->fetchColumn() === 0) {
                 $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
+                // In the same transaction: a failure rolls the removal back
+                // instead of leaving a remembered browser behind (audit L-2).
+                RememberToken::revokeAllStrict($userId);
             }
             $pdo->commit();
-            return true;
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             return false;
         }
+        return true;
     }
 
     /**

@@ -100,8 +100,10 @@ class PluginInstaller
     }
 
     /** Stage, then move into plugins/. Refuses an existing folder. The new
-     *  plugin gets no state row, so it reads as disabled. A non-empty
-     *  $expectName (the catalog entry id) must equal the zip's folder name.
+     *  plugin gets an explicit disabled state row before its folder is moved
+     *  into place, so staging never depends on the one-time backfill marker
+     *  and no request can load the folder in between. A non-empty $expectName
+     *  (the catalog entry id) must equal the zip's folder name.
      *  @return array{ok:bool,error:string,name:string} */
     public static function install(string $zipPath, string $expectName = ''): array
     {
@@ -118,7 +120,34 @@ class PluginInstaller
             self::discard($st['work']);
             return ['ok' => false, 'error' => 'A plugin folder named "' . $st['name'] . '" already exists, so nothing was installed.', 'name' => $st['name']];
         }
+        $state = Db::pdo();
+        $prior = null;
+        try {
+            // Record the disabled state before the folder becomes visible: a
+            // row-less directory reads as enabled before the one-time backfill
+            // marker exists, so the two writes must happen in this order.
+            $had = $state->prepare('SELECT enabled FROM plugins WHERE name=?');
+            $had->execute([$st['name']]);
+            $old = $had->fetchColumn();
+            $prior = $old === false ? null : (int) $old;
+            $state->prepare('INSERT INTO plugins (name, enabled) VALUES (?, 0) ON DUPLICATE KEY UPDATE enabled=0')
+                ->execute([$st['name']]);
+        } catch (\Throwable $t) {
+            error_log('RetroBB plugin installer: could not record ' . $st['name'] . ' as disabled: ' . $t->getMessage());
+            self::discard($st['work']);
+            return ['ok' => false, 'error' => 'Could not record the plugin as disabled, so nothing was installed.', 'name' => $st['name']];
+        }
         if (!@rename($st['dir'], $target)) {
+            // Put the state row back the way it was before this attempt.
+            try {
+                if ($prior === null) {
+                    $state->prepare('DELETE FROM plugins WHERE name=?')->execute([$st['name']]);
+                } else {
+                    $state->prepare('UPDATE plugins SET enabled=? WHERE name=?')->execute([$prior, $st['name']]);
+                }
+            } catch (\Throwable $t) {
+                error_log('RetroBB plugin installer: could not restore the state row for ' . $st['name'] . ': ' . $t->getMessage());
+            }
             self::logLast('install move into ' . $target);
             self::discard($st['work']);
             return ['ok' => false, 'error' => 'Could not move the plugin into plugins/ (is it writable?).', 'name' => $st['name']];

@@ -86,8 +86,15 @@ final class Erasure
         ['notifications', 'detail'],
     ];
 
-    /** @param int $actorId who asked for it (the member themself, or an admin) */
-    public static function run(int $userId, int $actorId): ErasureResult
+    /**
+     * @param int $actorId who asked for it (the member themself, or an admin)
+     * @param ?callable(array): bool $stillPending checked against the locked
+     *        user row before anything changes; false refuses with
+     *        ErasureResult::NOT_DUE.
+     *        PendingErasure passes this so a cancellation that wins the race
+     *        cannot be followed by an erasure.
+     */
+    public static function run(int $userId, int $actorId, ?callable $stillPending = null): ErasureResult
     {
         $pdo = Db::pdo();
         if ($pdo->inTransaction()) {
@@ -104,13 +111,16 @@ final class Erasure
 
         $avatar = '';
         try {
-            Db::transact(function () use ($pdo, $userId, $actorId, $sentinel, &$avatar): void {
+            Db::transact(function () use ($pdo, $userId, $actorId, $sentinel, &$avatar, $stillPending): void {
                 // Locked read: the admin count below must not change under us.
-                $st = $pdo->prepare('SELECT id, username, email, user_group, is_super, avatar_file FROM users WHERE id=? FOR UPDATE');
+                $st = $pdo->prepare('SELECT id, username, email, user_group, is_super, avatar_file, erasure_requested_at FROM users WHERE id=? FOR UPDATE');
                 $st->execute([$userId]);
                 $user = $st->fetch();
                 if (!$user) {
                     throw new \DomainException(ErasureResult::NOT_FOUND);
+                }
+                if ($stillPending !== null && !$stillPending($user)) {
+                    throw new \DomainException(ErasureResult::NOT_DUE);
                 }
                 if ($user['user_group'] === DeletedUser::GROUP) {
                     throw new \DomainException(ErasureResult::DELETED_USER);
@@ -264,6 +274,8 @@ final class Erasure
         $forms = array_merge($logins, [
             'confirm-password:' . $username,
             'erase-password:' . $username,
+            \RetroBB\Models\Mfa::VERIFY_THROTTLE_PREFIX . $username,
+            \RetroBB\Models\Mfa::ENROLL_THROTTLE_PREFIX . $username,
         ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');

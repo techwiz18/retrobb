@@ -7,7 +7,7 @@ require_once __DIR__ . '/ProxyTrust.php';
 // Global helpers (no namespace for brevity in views).
 
 /** Current package version. Bump on release; -dev/-beta suffixes sort below releases. */
-const RETROBB_VERSION = '1.0.2';
+const RETROBB_VERSION = '1.0.3';
 
 /**
  * Inline SVG icon from the layout sprite. Decorative by default; pass $label
@@ -52,6 +52,10 @@ function redirect(string $url, int $code = 302): never
 /** Argon2id where available, bcrypt fallback for minimal shared hosts. */
 function password_hash_safe(string $password): string
 {
+    // Test boards set password_hash_test_fast so logins do not spend ~150ms per hash.
+    if (config_value('password_hash_test_fast', false) === true) {
+        return (string) password_hash($password, PASSWORD_BCRYPT, ['cost' => 4]);
+    }
     $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
     $hash = password_hash($password, $algo);
     if ($hash === false) {
