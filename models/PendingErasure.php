@@ -205,7 +205,7 @@ final class PendingErasure
         return match (true) {
             $res === null => 'busy',
             $res->ran, $res->refusal === ErasureResult::NOT_FOUND => 'erased',
-            $res->refusal === 'not_due' => 'dead',
+            $res->refusal === ErasureResult::NOT_DUE => 'dead',
             default => 'refused',
         };
     }
@@ -221,6 +221,7 @@ final class PendingErasure
         }
         $pdo = Db::pdo();
         $userId = 0;
+        $locked = false;
         try {
             // The lock is taken before any row lock, in the same order as
             // process(), so cancellation and an erasure trigger serialise.
@@ -234,6 +235,7 @@ final class PendingErasure
             if (!self::acquireLock($userId)) {
                 return null;
             }
+            $locked = true;
             return Db::transact(function () use ($pdo, $token): ?int {
                 $st = $pdo->prepare('SELECT id, user_id FROM erasure_cancels WHERE token_hash=? AND used_at IS NULL AND expires_at > ? FOR UPDATE');
                 $st->execute([hash('sha256', $token), date('Y-m-d H:i:s')]);
@@ -249,7 +251,7 @@ final class PendingErasure
             self::logFailure('cancel with token', $t);
             return null;
         } finally {
-            if ($userId > 0) {
+            if ($locked) {
                 self::releaseLock($userId);
             }
         }
@@ -259,10 +261,12 @@ final class PendingErasure
     public static function cancelSignedIn(int $userId): bool
     {
         $pdo = Db::pdo();
+        $locked = false;
         try {
             if (!self::acquireLock($userId)) {
                 return false;
             }
+            $locked = true;
             return (bool) Db::transact(function () use ($pdo, $userId): bool {
                 $pdo->prepare('UPDATE erasure_cancels SET used_at=? WHERE user_id=? AND used_at IS NULL')
                     ->execute([date('Y-m-d H:i:s'), $userId]);
@@ -272,7 +276,9 @@ final class PendingErasure
             self::logFailure('cancel after sign-in', $t);
             return false;
         } finally {
-            self::releaseLock($userId);
+            if ($locked) {
+                self::releaseLock($userId);
+            }
         }
     }
 
@@ -308,6 +314,29 @@ final class PendingErasure
     }
 
     /**
+     * Admin-initiated instant erasure. Takes the same per-member lock as
+     * cancellation and the pending-erasure triggers so they never overlap;
+     * it deliberately neither requires nor clears a pending request. Null when
+     * another trigger holds the lock.
+     */
+    public static function eraseDirect(int $userId, int $actorId): ?ErasureResult
+    {
+        try {
+            if (!self::acquireLock($userId)) {
+                return null;
+            }
+        } catch (\Throwable $t) {
+            self::logFailure('direct erase lock', $t);
+            return null;
+        }
+        try {
+            return Erasure::run($userId, $actorId);
+        } finally {
+            self::releaseLock($userId);
+        }
+    }
+
+    /**
      * @param callable(array): bool $allowed asked under the lock, with the fresh pending member
      * @param int $wait seconds to wait for another trigger's lock
      */
@@ -328,14 +357,14 @@ final class PendingErasure
                 return new ErasureResult(false, ErasureResult::NOT_FOUND);
             }
             if (!self::isPending($user) || !$allowed($user)) {
-                return new ErasureResult(false, 'not_due');
+                return new ErasureResult(false, ErasureResult::NOT_DUE);
             }
             // The pending mark is re-checked under Erasure::run()'s locked
             // user read: a cancellation that committed after the decision
             // above (for example from another trigger holding the same lock
             // on this connection) must win.
             $result = Erasure::run($userId, $actorId, static fn(array $user): bool => self::isPending($user));
-            if (!$result->ran && $result->refusal !== 'not_due') {
+            if (!$result->ran && $result->refusal !== ErasureResult::NOT_DUE) {
                 error_log('RetroBB pending erasure of member ' . $userId . ' not run: '
                     . ($result->refusal ?? $result->error ?? 'unknown'));
             }

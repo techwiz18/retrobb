@@ -59,27 +59,26 @@ final class DeletedUser
     /** Is this a name nobody may register or import (any letter case, outer space ignored)? */
     public static function isReservedName(string $username): bool
     {
-        $name = mb_strtolower(trim($username));
-        if ($name === mb_strtolower(self::NAME) || $name === mb_strtolower(self::IMPORT_NAME)) {
-            return true;
-        }
-        foreach (self::placeholderIdentities() as $row) {
-            if (mb_strtolower(trim((string) $row['username'])) === $name) {
-                return true;
-            }
-        }
-        return false;
+        return self::isReservedValue($username, [self::NAME, self::IMPORT_NAME], 'username');
     }
 
     /** Is this an email nobody may claim (any letter case, outer space ignored)? */
     public static function isReservedEmail(string $email): bool
     {
-        $email = mb_strtolower(trim($email));
-        if ($email === mb_strtolower(self::EMAIL) || $email === mb_strtolower(self::IMPORT_EMAIL)) {
-            return true;
+        return self::isReservedValue($email, [self::EMAIL, self::IMPORT_EMAIL], 'email');
+    }
+
+    /** A canonical placeholder value or one in use by a placeholder account. */
+    private static function isReservedValue(string $value, array $canonical, string $field): bool
+    {
+        $value = mb_strtolower(trim($value));
+        foreach ($canonical as $candidate) {
+            if ($value === mb_strtolower($candidate)) {
+                return true;
+            }
         }
         foreach (self::placeholderIdentities() as $row) {
-            if (mb_strtolower(trim((string) $row['email'])) === $email) {
+            if (mb_strtolower(trim((string) ($row[$field] ?? ''))) === $value) {
                 return true;
             }
         }

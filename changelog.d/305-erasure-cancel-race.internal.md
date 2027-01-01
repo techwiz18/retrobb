@@ -1,0 +1,1 @@
+- `Erasure::run()` accepts an optional `$stillPending` predicate checked against the locked member row; `ErasureResult::NOT_DUE` names that refusal and `PendingErasure::eraseDirect()` holds the per-member erasure lock around a direct AdminCP erase.

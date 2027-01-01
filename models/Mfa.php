@@ -23,6 +23,10 @@ final class Mfa
     /** Failed factor proofs allowed per IP+account before a 15-minute pause. */
     public const MAX_SIGNIN_FAILURES = 5;
 
+    /** Throttle-key prefixes shared by the challenge, step-up and erasure cleanup. */
+    public const VERIFY_THROTTLE_PREFIX = 'mfa-verify:';
+    public const ENROLL_THROTTLE_PREFIX = 'mfa-enroll:';
+
     /** How long a proven factor counts for step-up; test seam in settings. */
     public static function stepUpWindow(): int
     {
@@ -363,8 +367,10 @@ final class Mfa
     {
         $pdo = Db::pdo();
         $pdo->beginTransaction();
-        $last = false;
         try {
+            // Serialise removals for this account: each removal's last-credential
+            // check must see the other removal's result.
+            $pdo->prepare('SELECT id FROM users WHERE id=? FOR UPDATE')->execute([$userId]);
             $del = $pdo->prepare('DELETE FROM mfa_credentials WHERE id=? AND user_id=?');
             $del->execute([$credentialId, $userId]);
             if ($del->rowCount() !== 1) {
@@ -375,7 +381,9 @@ final class Mfa
             $left->execute([$userId]);
             if ((int) $left->fetchColumn() === 0) {
                 $pdo->prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?')->execute([$userId]);
-                $last = true;
+                // In the same transaction: a failure rolls the removal back
+                // instead of leaving a remembered browser behind (audit L-2).
+                RememberToken::revokeAllStrict($userId);
             }
             $pdo->commit();
         } catch (\Throwable) {
@@ -383,9 +391,6 @@ final class Mfa
                 $pdo->rollBack();
             }
             return false;
-        }
-        if ($last) {
-            RememberToken::revokeAll($userId);
         }
         return true;
     }

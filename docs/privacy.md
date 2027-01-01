@@ -10,7 +10,8 @@ Erasure removes a member's identity and personal data. Their contributions stay,
 - The user row: email, bio, avatar URL, password hash, username.
 - The avatar file.
 - Reactions the member gave and alerts they received.
-- Read-tracking, drafts, password resets, login-throttle rows, remember-me tokens.
+- Read-tracking, drafts, password resets, login and two-step verification
+  throttle rows, remember-me tokens.
 - MFA credentials and recovery codes, and email verification records.
 - A pending self-service request's emailed-link tokens (the request itself is the member's row).
 

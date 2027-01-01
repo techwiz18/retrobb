@@ -89,7 +89,8 @@ final class Erasure
     /**
      * @param int $actorId who asked for it (the member themself, or an admin)
      * @param ?callable(array): bool $stillPending checked against the locked
-     *        user row before anything changes; false refuses with "not_due".
+     *        user row before anything changes; false refuses with
+     *        ErasureResult::NOT_DUE.
      *        PendingErasure passes this so a cancellation that wins the race
      *        cannot be followed by an erasure.
      */
@@ -119,7 +120,7 @@ final class Erasure
                     throw new \DomainException(ErasureResult::NOT_FOUND);
                 }
                 if ($stillPending !== null && !$stillPending($user)) {
-                    throw new \DomainException('not_due');
+                    throw new \DomainException(ErasureResult::NOT_DUE);
                 }
                 if ($user['user_group'] === DeletedUser::GROUP) {
                     throw new \DomainException(ErasureResult::DELETED_USER);
@@ -273,8 +274,8 @@ final class Erasure
         $forms = array_merge($logins, [
             'confirm-password:' . $username,
             'erase-password:' . $username,
-            'mfa-verify:' . $username,
-            'mfa-enroll:' . $username,
+            \RetroBB\Models\Mfa::VERIFY_THROTTLE_PREFIX . $username,
+            \RetroBB\Models\Mfa::ENROLL_THROTTLE_PREFIX . $username,
         ]);
         foreach ($forms as $login) {
             $key = addcslashes(mb_strtolower(trim($login)), '\\%_');

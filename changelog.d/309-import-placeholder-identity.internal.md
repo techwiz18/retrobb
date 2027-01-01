@@ -1,0 +1,1 @@
+- `DeletedUser` now exposes the placeholder-identity reservation helpers (`isReservedName()`, `isReservedEmail()`, `importPlaceholderId()`, `setImportPlaceholderId()`, `generateEmail()`) and the canonical placeholder names and addresses; `isReservedName()` now also refuses an in-use placeholder name, and `DeletedUser::ensure()` generates its own sentinel address.

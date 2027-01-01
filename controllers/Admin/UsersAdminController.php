@@ -5,7 +5,6 @@ namespace RetroBB\Controllers\Admin;
 
 use RetroBB\Controllers\MfaController;
 use RetroBB\Core\Auth;
-use RetroBB\Core\Erasure;
 use RetroBB\Core\ErasureResult;
 use RetroBB\Core\Guard;
 use RetroBB\Core\View;
@@ -195,7 +194,10 @@ class UsersAdminController
         if (trim((string) ($_POST['username'] ?? '')) !== $target['username']) {
             Guard::flashThenReturn($back, 'The username you typed did not match, so nothing was erased.');
         }
-        $result = Erasure::run($id, (int) Auth::user()['id']);
+        $result = PendingErasure::eraseDirect($id, (int) Auth::user()['id']);
+        if ($result === null) {
+            Guard::flashThenReturn($back, 'Another erasure or cancellation is running for this member, so nothing was erased. Try again.');
+        }
         if (!$result->ran) {
             $why = match ($result->refusal) {
                 ErasureResult::SUPER_ADMIN => 'A super admin cannot be erased.',

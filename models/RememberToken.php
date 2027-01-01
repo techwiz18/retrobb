@@ -135,6 +135,8 @@ class RememberToken
                 $row = self::find($m[1]);
             } catch (\Throwable $t) {
                 error_log('RetroBB remember-me: could not check the presented token on sign-in: ' . $t->getMessage());
+                self::delete($m[1]);
+                self::clearCookie();
                 return;
             }
             if ($row !== null) {
@@ -151,9 +153,15 @@ class RememberToken
     public static function revokeAll(int $userId): void
     {
         try {
-            Db::pdo()->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$userId]);
+            self::revokeAllStrict($userId);
         } catch (\Throwable) {
         }
+    }
+
+    /** Delete every token for a member and throw if the database refuses (transactional callers). */
+    public static function revokeAllStrict(int $userId): void
+    {
+        Db::pdo()->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$userId]);
     }
 
     private static function find(string $selector): ?array

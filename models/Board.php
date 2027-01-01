@@ -233,10 +233,9 @@ class Board
     public static function stats(?array $viewer = null, bool $allForums = false): array
     {
         $pdo = Db::pdo();
-        $unscoped = $allForums;
-        $topicScope = $unscoped ? null : ForumAccess::visibleSql($viewer, 'forum_id');
-        $postScope = $unscoped ? null : ForumAccess::visibleSql($viewer, 't.forum_id');
         try {
+            $topicScope = $allForums ? null : ForumAccess::visibleSql($viewer, 'forum_id');
+            $postScope = $allForums ? null : ForumAccess::visibleSql($viewer, 't.forum_id');
             return [
                 'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql())->fetch()['c'],
                 'posts' => (int) $pdo->query(
@@ -252,7 +251,8 @@ class Board
                 'newest' => $pdo->query('SELECT username FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
                 'newest_id' => (int) ($pdo->query('SELECT id FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
             ];
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            error_log('RetroBB board statistics failed: ' . $t->getMessage());
             return ['users' => 0, 'posts' => 0, 'topics' => 0, 'newest' => '—'];
         }
     }

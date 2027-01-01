@@ -131,7 +131,7 @@ class ImportController
         try {
             if ($step === 'users') {
                 if ($offset === 0) {
-                    $this->ensureGuest();
+                    $this->ensureImportPlaceholder();
                 }
                 $rows = $reader->fetchUsers($offset, self::CHUNK);
                 $n = 0;
@@ -258,15 +258,10 @@ class ImportController
         ]);
     }
 
-    private function guestId(): int
+    /** Placeholder account owning unmatched imported content. Reused across runs. */
+    private function ensureImportPlaceholder(): void
     {
-        return DeletedUser::importPlaceholderId();
-    }
-
-    /** Placeholder account owning guest-authored imports. Reused across runs. */
-    private function ensureGuest(): void
-    {
-        if ($this->guestId() > 0) {
+        if (DeletedUser::importPlaceholderId() > 0) {
             return;
         }
         $pdo = Db::pdo();
@@ -382,7 +377,7 @@ class ImportController
         }
         $starter = $this->guard->local('user', (int) $r['starter_old']);
         if ($starter <= 0) {
-            $starter = $this->guestId();
+            $starter = DeletedUser::importPlaceholderId();
         }
         $title = $r['title'] !== '' ? mb_substr($r['title'], 0, 120) : '(no subject)';
         Db::pdo()->prepare(
@@ -405,7 +400,7 @@ class ImportController
         }
         $author = $this->guard->local('user', (int) $r['author_old']);
         if ($author <= 0) {
-            $author = $this->guestId();
+            $author = DeletedUser::importPlaceholderId();
         }
         $postId = PostBody::insert($topicId, $author, $r['body'], $r['created']);
         $this->guard->put('post', (int) $r['old_id'], $postId);

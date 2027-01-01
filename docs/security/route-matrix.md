@@ -217,8 +217,9 @@ page (or flashes and returns) and the action never runs.
   members whose 14 days have ended; `Run now` on a staff member needs a super
   admin.
 
-- **Step-up and credential routes.** `/settings/security/*` POSTs,
-  `/admin/security*`, `/admin/user/N/mfa-reset`, direct member erasure
+- **Step-up and credential routes.** `/settings/security/*` POSTs and the
+  enrollment GET (`GET /settings/security/enroll`), `/admin/security*`,
+  `/admin/user/N/mfa-reset`, direct member erasure
   (`GET`/`POST /admin/user/N/erase`), super-tier group and super grants
   (`POST /admin/user/N/group`, `/admin/user/N/super`), plugin management
   (`POST /admin/plugins/upload`, `/admin/plugin/NAME`,
