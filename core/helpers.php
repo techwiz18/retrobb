@@ -381,7 +381,8 @@ function update_check(): array
             $up->execute(['update_checked_at', (string) (time() - 86400 + 3600)]);
         }
         $up->execute(['update_checked_for', RETROBB_VERSION]);
-    } catch (\Throwable) {
+    } catch (\Throwable $t) {
+        error_log('RetroBB update check: could not cache the answer: ' . $t->getMessage());
     }
     return $found !== null
         ? $answer((string) $found['latest'], (string) $found['newer'])
@@ -393,10 +394,10 @@ function fetch_release_page(int $page): ?string
 {
     $url = 'https://api.github.com/repos/techwiz18/retrobb/releases?per_page=100&page=' . $page;
     // Only a 200 counts: a 403 rate-limit or 404 body is valid JSON too.
+    $code = 0;
     if (ini_get('allow_url_fopen')) {
         $ctx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true, 'header' => "User-Agent: RetroBB\r\nAccept: application/json\r\n"]]);
         $body = @file_get_contents($url, false, $ctx);
-        $code = 0;
         if (isset($http_response_header[0]) && preg_match('~\s(\d{3})\b~', $http_response_header[0], $m)) {
             $code = (int) $m[1];
         }
@@ -414,7 +415,8 @@ function fetch_release_page(int $page): ?string
             return $body;
         }
     }
-    error_log('RetroBB update check: could not read ' . $url);
+    error_log('RetroBB update check: could not read ' . $url
+        . ($code > 0 ? ' (HTTP ' . $code . ')' : ' (no reply)'));
     return null;
 }
 
