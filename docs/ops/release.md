@@ -20,6 +20,10 @@ See `docs/adr/0006-versioning.md`.
   the schema, or need an upgrade runbook. `-rc.N` only on a major.
   A MINOR may raise the minimum PHP version, only past end-of-life versions and
   announced one release earlier; a PATCH never does (ADR 0006).
+- **Until 1.1.0 ships**, every 1.0.x release repeats this under `### Upgrading`.
+  Each release consumes its fragment, so add a new one every time:
+  "RetroBB 1.1 will require PHP 8.3 or newer. RetroBB 1.0.x continues to run on
+  8.1. Check your host's PHP version before upgrading."
 - `RETROBB_VERSION` is the single pin; `doccheck` keeps the README and
   CHANGELOG honest against it.
 - `--prerelease` on the GitHub release only while `RETROBB_VERSION` carries a
