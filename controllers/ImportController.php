@@ -5,6 +5,7 @@ namespace RetroBB\Controllers;
 
 use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
+use RetroBB\Core\DeletedUser;
 use RetroBB\Core\Guard;
 use RetroBB\Core\Import\Guard as ImportGuard;
 use RetroBB\Core\Import\Sources;
@@ -259,14 +260,7 @@ class ImportController
 
     private function guestId(): int
     {
-        try {
-            $row = Db::pdo()->query("SELECT id FROM users WHERE username='Guest' LIMIT 1")->fetch();
-            if ($row) {
-                return (int) $row['id'];
-            }
-        } catch (\Throwable) {
-        }
-        return 0;
+        return DeletedUser::importPlaceholderId();
     }
 
     /** Placeholder account owning guest-authored imports. Reused across runs. */
@@ -275,17 +269,27 @@ class ImportController
         if ($this->guestId() > 0) {
             return;
         }
-        $name = 'Guest';
-        $email = 'guest@example.invalid';
-        $chk = Db::pdo()->prepare(\RetroBB\Models\User::lookupIsCaseInsensitive()
-            ? 'SELECT id FROM users WHERE username=? OR email=? LIMIT 1'
-            : 'SELECT id FROM users WHERE LOWER(username)=LOWER(?) OR LOWER(email)=LOWER(?) LIMIT 1');
-        $chk->execute([$name, $email]);
-        if ($chk->fetch()) {
-            $name = 'Guest_imported';
+        $pdo = Db::pdo();
+        $name = DeletedUser::IMPORT_NAME;
+        $chk = $pdo->prepare(\RetroBB\Models\User::lookupIsCaseInsensitive()
+            ? 'SELECT 1 FROM users WHERE username=?'
+            : 'SELECT 1 FROM users WHERE LOWER(username)=LOWER(?)');
+        for ($i = 0; $i < 50; $i++) {
+            $chk->execute([$name]);
+            if (!$chk->fetchColumn()) {
+                break;
+            }
+            $name = 'Guest_imported' . ($i > 0 ? $i : '');
         }
-        Db::pdo()->prepare('INSERT INTO users (username, email, password_hash, user_group, posts_count, email_verified, created_at) VALUES (?,?,?,?,?,1,?)')
-            ->execute([$name, $email, password_hash_safe(bin2hex(random_bytes(16))), 'member', 0, date('Y-m-d H:i:s')]);
+        if ($i >= 50) {
+            do {
+                $name = 'Guest_' . bin2hex(random_bytes(4));
+                $chk->execute([$name]);
+            } while ($chk->fetchColumn());
+        }
+        $pdo->prepare('INSERT INTO users (username, email, password_hash, user_group, posts_count, email_verified, created_at) VALUES (?,?,?,?,?,1,?)')
+            ->execute([$name, DeletedUser::generateEmail($pdo, 'import-placeholder'), DeletedUser::LOCKED_HASH, 'member', 0, date('Y-m-d H:i:s')]);
+        DeletedUser::setImportPlaceholderId((int) $pdo->lastInsertId());
     }
 
     /** Free username+email for an import, suffixing on collision. */
@@ -299,8 +303,11 @@ class ImportController
         $try = $name;
         for ($i = 0; $i < 50; $i++) {
             $tryEmail = $i === 0 ? $email : '';
+            $reserved = DeletedUser::isReservedName($try)
+                || ($tryEmail !== '' && DeletedUser::isReservedEmail($tryEmail));
             $chk->execute([$try, $tryEmail]);
-            if (!$chk->fetch()) {
+            $taken = (bool) $chk->fetch();
+            if (!$reserved && !$taken) {
                 return [$try, $tryEmail !== '' ? $tryEmail : 'imported-' . $oldId . '@example.invalid'];
             }
             $try = mb_substr($name, 0, 40) . '_imported' . ($i > 0 ? $i : '');

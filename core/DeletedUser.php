@@ -7,6 +7,11 @@ namespace RetroBB\Core;
  * The Deleted user: one shared, locked account that content is attributed to
  * after an erasure (ADR 0008). It is a real `users` row so every existing join
  * keeps working; nothing may hard-code its id, ask this class instead.
+ *
+ * Also owns the reservation rule for both placeholder identities (ADR 0010):
+ * the Deleted user and the Import placeholder. Registration, profile email
+ * changes and the importer's own user creation ask this class before claiming
+ * either the canonical or an in-use placeholder name or address.
  */
 final class DeletedUser
 {
@@ -15,10 +20,17 @@ final class DeletedUser
     public const GROUP = 'deleted';
     /** The canonical address; reserved from members even when unused. */
     public const EMAIL = 'deleted-user@retrobb.invalid';
+    /** The Import placeholder's canonical display name and reserved address. */
+    public const IMPORT_NAME = 'Guest';
+    public const IMPORT_EMAIL = 'guest@example.invalid';
+    /** Internal setting recording the Import placeholder's user id. */
+    public const IMPORT_ID_SETTING = 'import_placeholder_user_id';
     /** Never a valid password hash, so no password can verify against it. */
     public const LOCKED_HASH = '!';
 
     private static ?int $id = null;
+    /** Cached (username, email) rows of in-use placeholder identities. */
+    private static ?array $placeholders = null;
 
     /** The sentinel's user id, or 0 when the Database update has not run yet. */
     public static function id(): int
@@ -44,27 +56,91 @@ final class DeletedUser
         return $userId > 0 && $userId === self::id();
     }
 
-    /** Is this a name nobody may register (any letter case, outer space ignored)? */
+    /** Is this a name nobody may register or import (any letter case, outer space ignored)? */
     public static function isReservedName(string $username): bool
     {
-        return mb_strtolower(trim($username)) === mb_strtolower(self::NAME);
+        $name = mb_strtolower(trim($username));
+        if ($name === mb_strtolower(self::NAME) || $name === mb_strtolower(self::IMPORT_NAME)) {
+            return true;
+        }
+        foreach (self::placeholderIdentities() as $row) {
+            if (mb_strtolower(trim((string) $row['username'])) === $name) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Is this an email nobody may claim (any letter case, outer space ignored)? */
     public static function isReservedEmail(string $email): bool
     {
         $email = mb_strtolower(trim($email));
-        if ($email === mb_strtolower(self::EMAIL)) {
+        if ($email === mb_strtolower(self::EMAIL) || $email === mb_strtolower(self::IMPORT_EMAIL)) {
             return true;
         }
-        try {
-            $st = Db::pdo()->prepare('SELECT 1 FROM users WHERE user_group=? AND LOWER(email)=? LIMIT 1');
-            $st->execute([self::GROUP, $email]);
-            return (bool) $st->fetchColumn();
-        } catch (\Throwable $t) {
-            // Pre-migration board: the canonical address is still reserved.
-            return false;
+        foreach (self::placeholderIdentities() as $row) {
+            if (mb_strtolower(trim((string) $row['email'])) === $email) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    /** @return list<array{username:string,email:string}> */
+    private static function placeholderIdentities(): array
+    {
+        if (self::$placeholders !== null) {
+            return self::$placeholders;
+        }
+        $rows = [];
+        try {
+            $pdo = Db::pdo();
+            $st = $pdo->prepare('SELECT username, email FROM users WHERE user_group=?');
+            $st->execute([self::GROUP]);
+            $rows = $st->fetchAll();
+            $id = self::importPlaceholderId();
+            if ($id > 0) {
+                $st = $pdo->prepare('SELECT username, email FROM users WHERE id=?');
+                $st->execute([$id]);
+                $row = $st->fetch();
+                if ($row) {
+                    $rows[] = $row;
+                }
+            }
+        } catch (\Throwable $t) {
+            // Pre-migration board: the canonical values are still reserved.
+        }
+        return self::$placeholders = $rows;
+    }
+
+    /**
+     * The Import placeholder's user id, or 0 when no placeholder exists (or
+     * its row was removed). Never locates a member by the name `Guest`.
+     */
+    public static function importPlaceholderId(): int
+    {
+        try {
+            $pdo = Db::pdo();
+            $st = $pdo->prepare('SELECT `value` FROM settings WHERE `key`=?');
+            $st->execute([self::IMPORT_ID_SETTING]);
+            $id = (int) (string) $st->fetchColumn();
+            if ($id <= 0) {
+                return 0;
+            }
+            $st = $pdo->prepare('SELECT 1 FROM users WHERE id=?');
+            $st->execute([$id]);
+            return $st->fetchColumn() ? $id : 0;
+        } catch (\Throwable $t) {
+            return 0;
+        }
+    }
+
+    /** Record a new Import placeholder id, for later import runs and this request. */
+    public static function setImportPlaceholderId(int $id): void
+    {
+        Db::pdo()->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)')
+            ->execute([self::IMPORT_ID_SETTING, (string) $id]);
+        self::$placeholders = null;
     }
 
     /** A generated address under the reserved .invalid TLD, unique in users. */
@@ -114,6 +190,7 @@ final class DeletedUser
         $pdo->prepare('INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) VALUES (?,?,?,?,1,?)')
             ->execute([self::NAME, self::generateEmail($pdo, 'deleted-user'), self::LOCKED_HASH, self::GROUP, date('Y-m-d H:i:s')]);
         echo "Created the Deleted user account.\n";
+        self::$placeholders = null;
         return self::$id = (int) $pdo->lastInsertId();
     }
 }

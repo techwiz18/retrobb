@@ -6,6 +6,11 @@ the same fixture: a second run must insert zero users, categories, forums,
 topics and posts, and must leave the recount cells (topic/forum counts and
 last-post columns) untouched. An interrupted run (only the first user chunk)
 must resume without duplicating the users it already imported.
+
+It also proves the Import placeholder (ADR 0010) is never adopted from a member
+named Guest, that its user id is recorded internally, and that placeholder
+names and addresses are reserved from registration, profile email changes and
+imported members.
 """
 import hashlib
 import os
@@ -348,7 +353,14 @@ def cleanup():
     sql("DELETE FROM topics WHERE title LIKE '%%%s%%' OR title LIKE '%%smf topic%%'" % MARK)
     sql("DELETE FROM forums WHERE name LIKE '%%%s%%'" % MARK)
     sql("DELETE FROM categories WHERE title LIKE '%%%s%%'" % MARK)
+    sql("DELETE FROM email_verifications WHERE user_id IN"
+        " (SELECT id FROM users WHERE username LIKE '%s%%' OR email LIKE '%s%%')" % (MARK, MARK))
     sql("DELETE FROM users WHERE username LIKE '%s%%'" % MARK)
+    sql("DELETE FROM users WHERE email LIKE '%s%%'" % MARK)
+    placeholder = num("SELECT `value` FROM settings WHERE `key`='import_placeholder_user_id'")
+    if placeholder > 0:
+        sql("DELETE FROM users WHERE id=%d" % placeholder)
+    sql("DELETE FROM settings WHERE `key`='import_placeholder_user_id'")
     sql("DELETE FROM users WHERE email='guest@example.invalid'")
     sql("DELETE FROM import_links WHERE source LIKE '%%%s%%'" % SRC)
     sql("DROP DATABASE IF EXISTS `%s`" % SRC)
@@ -394,6 +406,42 @@ try:
     check('unknown source is rejected',
           'Pick phpBB, SMF or MyBB.' in start(op, 'nosuch', 'x_'))
 
+    # --- placeholder identities are reserved before any import runs --------
+    reg = session()
+    _, _, rform = get(reg, '/register')
+    post(reg, '/register', {'csrf': csrf(rform), 'username': 'Guest',
+                            'email': '%sregname@example.invalid' % MARK, 'password': 'zzpass1234'})
+    check('registration refuses the Guest placeholder name before an import',
+          num("SELECT COUNT(*) FROM users WHERE email='%sregname@example.invalid'" % MARK) == 0)
+    sql("DELETE FROM users WHERE email='%sregname@example.invalid'" % MARK)
+    reg = session()
+    _, _, rform = get(reg, '/register')
+    post(reg, '/register', {'csrf': csrf(rform), 'username': '%sregmail' % MARK,
+                            'email': 'guest@example.invalid', 'password': 'zzpass1234'})
+    check('registration refuses the Guest placeholder email before an import',
+          num("SELECT COUNT(*) FROM users WHERE username='%sregmail'" % MARK) == 0)
+    sql("DELETE FROM users WHERE username='%sregmail'" % MARK)
+    profile_name = 'zzph%smail' % MARK
+    profile_email = '%smail@example.invalid' % MARK
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "SELECT '%s', '%s', password_hash, 'member', 1, NOW() FROM users WHERE username='dialup_dan'"
+        % (profile_name, profile_email))
+    profile_op = session()
+    login(profile_op, profile_name, 'password123')
+    _, _, prof = get(profile_op, '/settings/profile')
+    post(profile_op, '/settings/profile',
+         {'csrf': csrf(prof), 'form': 'profile', 'email': 'guest@example.invalid',
+          'email_password': 'password123', 'bio': ''})
+    check('profile email change to the Guest placeholder email refused',
+          sql("SELECT email FROM users WHERE username='%s'" % profile_name)
+          == profile_email)
+
+    # --- a member who claimed the Guest name before this release -----------
+    squatter_email = '%sguest-squat@example.invalid' % MARK
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "VALUES ('Guest', '%s', 'x', 'member', 1, NOW())" % squatter_email)
+    guest_squatter = num("SELECT id FROM users WHERE email='%s'" % squatter_email)
+
     # --- phpBB: interrupted run, then resume -------------------------------
     before = rows()
     run_step(op, start(op, 'phpbb', 'phpbb_'))
@@ -403,6 +451,25 @@ try:
 
     run1 = drive(op, start(op, 'phpbb', 'phpbb_'))
     check('phpbb import finished', 'Import finished.' in run1, why(run1))
+    placeholder = num("SELECT `value` FROM settings WHERE `key`='import_placeholder_user_id'")
+    placeholder_name = (sql("SELECT username FROM users WHERE id=%d" % placeholder)
+                        if placeholder > 0 else '')
+    placeholder_email = (sql("SELECT email FROM users WHERE id=%d" % placeholder)
+                         if placeholder > 0 else '')
+    check('importer creates its own placeholder instead of adopting the Guest member',
+          placeholder > 0 and placeholder != guest_squatter)
+    check('the Guest squatter is left untouched',
+          sql("SELECT email FROM users WHERE id=%d" % guest_squatter) == squatter_email)
+    check('the placeholder gets a unique name and a generated non-deliverable email',
+          placeholder_name != '' and placeholder_name != 'Guest'
+          and placeholder_email.endswith('@retrobb.invalid')
+          and placeholder_email not in ('guest@example.invalid', squatter_email),
+          (placeholder_name, placeholder_email))
+    probe = session()
+    if placeholder_name != '':
+        login(probe, placeholder_name, 'password123')
+    check('the import placeholder cannot be signed in to',
+          'Log out' not in get(probe, '/')[2])
     after = rows()
     check('phpbb import adds members/category/forum/topics/posts',
           after[0] == before[0] + 3 and after[1] == before[1] + 1
@@ -442,6 +509,52 @@ try:
                " WHERE name='%s forum'" % MARK) == forum_cells)
     check('phpbb re-run leaves member post counts alone',
           sql("SELECT p.posts_count FROM users p WHERE p.username='%s-alice'" % MARK) == member_cells)
+
+    # --- an email squatter does not block a fresh placeholder --------------
+    old_placeholder = placeholder
+    sql("DELETE FROM users WHERE id=%d" % old_placeholder)
+    sql("DELETE FROM settings WHERE `key`='import_placeholder_user_id'")
+    sql("INSERT INTO users (username, email, password_hash, user_group, email_verified, created_at) "
+        "VALUES ('zzph%sesquat', 'guest@example.invalid', 'x', 'member', 1, NOW())" % MARK)
+    run2c = drive(op, start(op, 'phpbb', 'phpbb_'))
+    check('phpbb re-run with a Guest email squatter finished',
+          'Import finished.' in run2c, why(run2c))
+    placeholder = num("SELECT `value` FROM settings WHERE `key`='import_placeholder_user_id'")
+    check('an email squatter does not block a fresh placeholder',
+          placeholder > 0 and placeholder != old_placeholder)
+    check('the fresh placeholder ignores the squatted canonical email',
+          sql("SELECT email FROM users WHERE id=%d" % placeholder) != 'guest@example.invalid'
+          and sql("SELECT email FROM users WHERE id=%d" % placeholder).endswith('@retrobb.invalid'))
+
+    # --- a source member may not claim a placeholder identity --------------
+    # With both squatters gone the canonical names are free; the placeholder
+    # keeps its own generated identity, so only the reservation rule can stop
+    # the source member from taking the canonical values.
+    sql("DELETE FROM users WHERE id=%d" % guest_squatter)
+    sql("DELETE FROM users WHERE username='zzph%sesquat'" % MARK)
+    sql("INSERT INTO `%s`.phpbb_users VALUES "
+        "(3,'Guest','%s-guestname@example.invalid','$H$9imp',1,1000000002,0,0),"
+        "(4,'%s-carl','deleted-user@retrobb.invalid','$H$9imp',1,1000000003,0,0),"
+        "(5,'%s-guestmail','guest@example.invalid','$H$9imp',1,1000000004,0,0)"
+        % (SRC, MARK, MARK, MARK))
+    run2b = drive(op, start(op, 'phpbb', 'phpbb_'))
+    check('phpbb re-run with reserved-identity members finished',
+          'Import finished.' in run2b, why(run2b))
+    c3 = num("SELECT local_id FROM import_links WHERE source LIKE '%%%s%%'"
+             " AND entity='user' AND source_id=3" % SRC)
+    c4 = num("SELECT local_id FROM import_links WHERE source LIKE '%%%s%%'"
+             " AND entity='user' AND source_id=4" % SRC)
+    c5 = num("SELECT local_id FROM import_links WHERE source LIKE '%%%s%%'"
+             " AND entity='user' AND source_id=5" % SRC)
+    check('importer does not create a member named Guest',
+          num("SELECT COUNT(*) FROM users WHERE username='Guest' AND id<>%d" % placeholder) == 0
+          and c3 > 0 and c3 != placeholder)
+    check('importer suffixes the Guest source name',
+          c3 > 0 and sql("SELECT username FROM users WHERE id=%d" % c3) != 'Guest')
+    check('importer does not give a member the reserved Deleted-user email',
+          c4 > 0 and sql("SELECT email FROM users WHERE id=%d" % c4) != 'deleted-user@retrobb.invalid')
+    check('importer does not give a member the reserved Guest email',
+          c5 > 0 and sql("SELECT email FROM users WHERE id=%d" % c5) != 'guest@example.invalid')
 
     # --- SMF: same guard, same two-run shape -------------------------------
     before_smf = rows()
@@ -545,7 +658,7 @@ try:
     check('mybb quote converted to our dialect',
           num("SELECT COUNT(*) FROM posts p JOIN topics t ON t.id=p.topic_id"
               " WHERE t.title='%s mybb topic A' AND p.body_bbcode='[quote=Bob]earlier[/quote]hello'" % MARK) == 1)
-    guest = num("SELECT id FROM users WHERE email='guest@example.invalid'")
+    guest = num("SELECT `value` FROM settings WHERE `key`='import_placeholder_user_id'")
     bob_id = num("SELECT id FROM users WHERE username='%s'" % mybb_name('bob'))
     check('mybb guest and non-imported authors post as Guest',
           guest > 0 and bob_id > 0
