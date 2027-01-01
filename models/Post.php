@@ -22,6 +22,16 @@ class Post
     }
 
     /**
+     * Deleted content (the post, or the topic holding it) does not exist for
+     * anyone without staff powers (#363). $post comes from find().
+     */
+    public static function isHiddenFromViewer(array $post): bool
+    {
+        return ((int) $post['deleted'] === 1 || (int) $post['topic_deleted'] === 1)
+            && !\RetroBB\Core\Auth::hasStaffPowers();
+    }
+
+    /**
      * Soft-delete a post (#65). The opening post anchors its topic, so hiding
      * it hides the whole topic; returns the topic id, or null when the topic
      * went with it (the caller redirects to the forum, as the hard delete did).

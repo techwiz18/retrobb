@@ -200,6 +200,7 @@ page (or flashes and returns) and the action never runs.
 | 144 | POST | `/admin/forum/(\d+)/permissions/staff-only` | Admin\StructureAdminController::staffOnlyPosting | admin | session | yes |
 | 145 | GET | `/erase-account/now` | ErasureController::nowLinkPage | public | — | — |
 | 146 | POST | `/erase-account/now` | ErasureController::nowLinkSubmit | public | session | yes |
+| 147 | POST | `/settings/security/codes/dismiss` | MfaController::dismissCodes | member | session | yes |
 
 ## Notes
 
@@ -224,7 +225,10 @@ page (or flashes and returns) and the action never runs.
   (`POST /admin/user/N/group`, `/admin/user/N/super`), plugin management
   (`POST /admin/plugins/upload`, `/admin/plugin/NAME`,
   `/admin/plugin/NAME/uninstall`) and catalog management
-  (`POST /admin/plugins/catalog*`), and the profile email/password POSTs
+  (`POST /admin/plugins/catalog*`), settings and theme saves
+  (`POST /admin/settings`, `/admin/features`, `/admin/theme/*`), the importer
+  (`POST /admin/import/*`), maintenance (`POST /admin/migrate`,
+  `/admin/repair-html`), and the profile email/password POSTs
   carry the tier guard plus `MfaController::requireRecent` (step-up).
   `/login/mfa` is public but needs an `mfa_pending` session;
   `POST /login/passkey` is public and the single-use challenge plus a

@@ -39,7 +39,7 @@
 <?php if (!empty($activeBan)): ?>
 <div class="flash-error"><?= icon('lock') ?> Banned <?= ban_term_html($activeBan) ?> — <?= e($activeBan['reason']) ?></div>
 <?php endif; ?>
-<?php if (\RetroBB\Core\Auth::isMod() && \RetroBB\Core\Auth::user()['id'] !== (int) $profile['id'] && \RetroBB\Models\Moderation::canPunish((int) $profile['id'])): ?>
+<?php if (\RetroBB\Core\Auth::hasStaffPowers() && \RetroBB\Core\Auth::user()['id'] !== (int) $profile['id'] && \RetroBB\Models\Moderation::canPunish((int) $profile['id'])): ?>
 <h2 class="maintitle">Moderate <?= username_html($profile, false) ?></h2>
 <div class="admin-grid">
 <form method="post" action="<?= e(url('/members/' . (int) $profile['id'] . '/warn')) ?>" class="form">

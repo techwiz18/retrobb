@@ -7,7 +7,7 @@
     <a class="forum-name" href="<?= e(\RetroBB\Core\Slug::forumUrl($f)) ?>"><?= e($f['name']) ?></a><?php if ($hasNew): ?> <span class="pill topic-flag">New</span><?php endif; ?>
     <div class="forum-desc"><?= e($f['description']) ?></div>
   </div>
-  <div class="forum-stats"><b><?= (int) $f['posts_count'] ?></b> posts<br><b><?= (int) $f['topics_count'] ?></b> topics</div>
+  <div class="forum-stats"><b><?= (int) $f['posts_count'] ?></b> <?= noun((int) $f['posts_count'], 'post') ?><br><b><?= (int) $f['topics_count'] ?></b> <?= noun((int) $f['topics_count'], 'topic') ?></div>
   <div class="forum-last">
     <?php if (!empty($f['last_topic_id'])): ?>
       <?php $lastUrl = \RetroBB\Core\Slug::topicUrl(['id' => $f['last_topic_id'], 'slug' => $f['last_slug'], 'title' => $f['last_title'] ?? '']); ?>

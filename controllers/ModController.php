@@ -71,7 +71,8 @@ class ModController
         $destId = 0;
         if ($action === 'move') {
             $destId = (int) ($_POST['forum_id'] ?? 0);
-            if (!ForumAccess::allowed(Auth::user(), $destId, ForumAccess::START)) {
+            if (!\RetroBB\Models\Board::forum($destId)
+                    || !ForumAccess::allowed(Auth::user(), $destId, ForumAccess::START)) {
                 Guard::forbidden('You cannot move topics into that forum.');
             }
         }

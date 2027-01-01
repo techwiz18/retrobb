@@ -62,10 +62,58 @@ FOCUS_JS = """() => {
   return { active: a.className, outline: [cs.outlineStyle, cs.outlineWidth, cs.outlineColor] };
 }"""
 
+# True when leaving now would ask the visitor to confirm.
+WARNS_JS = """() => {
+  const ev = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(ev);
+  return ev.defaultPrevented;
+}"""
+
 TOUCH_JS = """() => [...document.querySelectorAll('.skinswitch .switchbtn')].map(b => {
   const r = b.getBoundingClientRect();
   return { label: b.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height) };
 })"""
+
+
+def sign_in(page):
+    page.goto(BASE + '/login', wait_until='load')
+    page.fill('input[name="login"]', 'admin')
+    page.fill('input[name="password"]', 'admin123')
+    page.click('form:has(input[name="password"]) button[type="submit"]')
+    page.wait_for_load_state('load')
+
+
+def compose_guard(page):
+    """#348: leaving a composer with unsent changes asks first."""
+    page.goto(BASE + TOPIC, wait_until='load')
+    check('guard: untouched reply box does not warn', not page.evaluate(WARNS_JS))
+    page.fill('#replybox-ta', 'half a thought')
+    check('guard: typed reply warns', page.evaluate(WARNS_JS))
+    forum = page.get_attribute('.breadcrumb a >> nth=-1', 'href')
+    fid = forum.rsplit('.f', 1)[1]
+    page.goto(BASE + '/new-topic/' + fid, wait_until='load')
+    check('guard: untouched new topic does not warn', not page.evaluate(WARNS_JS))
+    page.fill('input[name="title"]', 'a subject')
+    check('guard: typed subject warns', page.evaluate(WARNS_JS))
+    page.goto(BASE + '/post/1/edit', wait_until='load')
+    check('guard: prefilled post edit does not warn', not page.evaluate(WARNS_JS))
+    page.fill('textarea[name="body"]', 'rewritten')
+    check('guard: edited post warns', page.evaluate(WARNS_JS))
+    # Submitting sends the text, so leaving is fine from then on.
+    page.eval_on_selector('textarea[name="body"]',
+                          "t => t.form.addEventListener('submit', e => e.preventDefault())")
+    page.click('textarea[name="body"] ~ button[type="submit"]')
+    check('guard: submitting does not warn', not page.evaluate(WARNS_JS))
+
+
+def quote_button(page):
+    """#347: Quote inserts the post's BBCode source, not its rendered text."""
+    page.goto(BASE + TOPIC, wait_until='load')
+    page.eval_on_selector('.quotebtn', "b => b.dataset.quote = '[b]from source[/b]'")
+    page.click('.quotebtn')
+    value = page.input_value('#replybox-ta')
+    check('quote: inserts the post source',
+          value.startswith('[quote=') and '[b]from source[/b][/quote]' in value, value[:200])
 
 
 def main():
@@ -127,6 +175,11 @@ def main():
                             check('%s: skin/theme buttons are at least 44x44' % tag,
                                   bool(targets) and all(t['w'] >= 44 and t['h'] >= 44 for t in targets),
                                   targets)
+
+            context.clear_cookies()
+            sign_in(page)
+            compose_guard(page)
+            quote_button(page)
         finally:
             browser.close()
     finish()

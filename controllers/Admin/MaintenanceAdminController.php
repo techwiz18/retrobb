@@ -85,6 +85,7 @@ class MaintenanceAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/maintenance');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/maintenance');
         $preview = ($_POST['op'] ?? '') === 'preview';
         // Advanced ops knob: bound one scan so a large board cannot time out.
         // Blank, zero or junk keeps the default; anything else is clamped.
@@ -147,6 +148,7 @@ class MaintenanceAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/maintenance');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/maintenance');
         try {
             @set_time_limit(120);
             // Plain migrate: the web path never takes CLI arguments.
