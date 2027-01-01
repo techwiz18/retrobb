@@ -50,7 +50,7 @@ class ProfileController
         $st = $pdo->prepare('SELECT t.id, t.title, t.slug, p.created_at FROM posts p JOIN topics t ON t.id=p.topic_id WHERE p.user_id=? AND p.deleted=0 AND t.deleted=0 AND ' . \RetroBB\Core\ForumAccess::visibleSql(\RetroBB\Core\Auth::user(), 't.forum_id') . ' ORDER BY p.id DESC LIMIT 10');
         $st->execute([$id]);
         $recent = $st->fetchAll();
-        $isMod = \RetroBB\Core\Auth::isMod();
+        $isMod = \RetroBB\Core\Auth::hasStaffPowers();
         $me = \RetroBB\Core\Auth::user();
         $isSelf = $me !== null && (int) $me['id'] === $id;
         View::render('profile/show', [
