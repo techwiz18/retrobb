@@ -1,0 +1,1 @@
+- Moving, locking, pinning or unpinning another staff member's topic now requires a super admin, for both single-topic and bulk actions, matching the existing rule for deleting, merging and splitting.
