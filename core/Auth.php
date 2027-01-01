@@ -102,6 +102,7 @@ class Auth
         $_SESSION['credential'] = self::credential($user);
         unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
             $_SESSION['webauthn_challenge'], $_SESSION['erasure_cancel']);
+        self::forgetImportSource();
         // A new sign-in has not proven a factor yet; the challenge marks it.
         unset($_SESSION['mfa_recent_at'], $_SESSION['password_at']);
         $_SESSION['user'] = [
@@ -131,6 +132,7 @@ class Auth
             $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['password_at'], $_SESSION['mfa_new_codes'],
             $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch'],
             $_SESSION['erasure_cancel']);
+        self::forgetImportSource();
         session_regenerate_id(true);
     }
 
@@ -152,6 +154,22 @@ class Auth
     {
         self::startSession();
         $_SESSION['password_at'] = time();
+    }
+
+    /** Drop the importer's source-database credentials from the session. */
+    public static function forgetImportSource(): void
+    {
+        unset($_SESSION['import_cfg'], $_SESSION['import_cfg_at'], $_SESSION['import_token'],
+            $_SESSION['import_tally']);
+    }
+
+    /** They lapse 30 minutes after the last step of a run (#365). */
+    private static function expireImportSource(): void
+    {
+        $ttl = (int) \setting('import_credential_seconds', '0');
+        if (time() - (int) ($_SESSION['import_cfg_at'] ?? 0) > ($ttl > 0 ? $ttl : 1800)) {
+            self::forgetImportSource();
+        }
     }
 
     /** Unix time of the last password proof in this session, or 0. */
@@ -295,6 +313,9 @@ class Auth
         }
         if (!empty($_SESSION['mfa_pending'])) {
             self::expireMfaPending();
+        }
+        if (isset($_SESSION['import_cfg'])) {
+            self::expireImportSource();
         }
         if (empty($_SESSION['user'])) {
             if (empty($_COOKIE[\RetroBB\Models\RememberToken::COOKIE]) || !self::rememberResume()) {
