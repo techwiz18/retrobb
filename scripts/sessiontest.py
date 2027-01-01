@@ -424,12 +424,12 @@ else:
     CFG = BOARD_CONFIG
     ORIG_CFG = open(CFG).read() if os.path.isfile(CFG) else None
 
-    def set_session_limits(idle, abs_):
+    def set_session_limits(idle, abs_, proxies='10.0.0.0/8'):
         if ORIG_CFG is None:
             return
         extra = ("    'session_idle_seconds' => %d,\n"
                  "    'session_absolute_seconds' => %d,\n"
-                 "    'trusted_proxy_ips' => '10.0.0.0/8',\n];" % (idle, abs_))
+                 "    'trusted_proxy_ips' => '%s',\n];" % (idle, abs_, proxies))
         open(CFG, 'w').write(ORIG_CFG.replace('];', extra, 1))
         time.sleep(0.1)  # flush the write; the test board disables opcache
 
@@ -484,6 +484,14 @@ else:
                        '$_SERVER["HTTP_X_FORWARDED_PROTO"]="https, http"; '
                        'echo request_is_https() ? "1" : "0";')
         check('a multi-valued forwarded protocol is not trusted', multi == '0', multi)
+
+        # The anonymous switcher cookie follows the same HTTPS answer (#366).
+        set_session_limits(600, 3600, '172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,10.0.0.0/8')
+        reply = urllib.request.urlopen(urllib.request.Request(
+            base + '/', headers={'X-Forwarded-Proto': 'https'}))
+        anon = [c for c in reply.headers.get_all('Set-Cookie', []) if c.startswith('retrobb_csrf=')]
+        check('the anonymous CSRF cookie is Secure behind a trusted HTTPS proxy',
+              bool(anon) and 'secure' in anon[0].lower(), anon)
 
         # Ordinary sessions still expire at the configured idle and absolute
         # limits, with the same message as before.
