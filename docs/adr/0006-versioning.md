@@ -18,6 +18,16 @@ A PATCH never raises it. Reaching end of life permits a raise; it does not requi
 
 Requiring a MAJOR for every raise was rejected: it would tie dropping an unpatched PHP to a breaking release, and phpBB, for one, has raised its floor inside a release line. Allowing it in a PATCH was rejected because operators apply patches without expecting to change their host.
 
+## Support for the 1.0 line
+
+1.0.x is maintained for 12 months from the day 1.1.0 ships:
+
+- Months 1 to 6: security fixes, and fixes for serious bugs (data loss, lockouts, broken upgrades, crashes).
+- Months 7 to 12: security fixes only.
+- After 12 months: no further releases.
+
+New features and cosmetic fixes go to the current line only. The 1.0 line exists so boards that cannot yet meet 1.1's PHP minimum are not left unpatched; longer support would mean patching for PHP versions that get no security fixes of their own. This window is a decision about 1.0, not a promise for later minors.
+
 **Considered options**: date-based versioning (breaks the existing tag, package-name, doccheck, and update-check plumbing for no user benefit) and a suffix on every release (the update check and doccheck assume `x.y.z` plus an optional pre-release, and users cannot tell a beta from a stable build).
 
 **Consequences**: `doccheck` enforces README/CHANGELOG agreement, so every version token in the README needs a changelog entry. Pre-releases exist only for majors after 1.0. The AdminCP update check must consider pre-releases, because every release before 1.0 is one.

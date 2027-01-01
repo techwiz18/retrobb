@@ -23,7 +23,13 @@ See `docs/adr/0006-versioning.md`.
 - **Until 1.1.0 ships**, every 1.0.x release repeats this under `### Upgrading`.
   Each release consumes its fragment, so add a new one every time:
   "RetroBB 1.1 will require PHP 8.3 or newer. RetroBB 1.0.x continues to run on
-  8.1. Check your host's PHP version before upgrading."
+  8.1. Check your host's PHP version before upgrading. 1.0.x gets security and
+  serious bug fixes for 6 months after 1.1.0, then security fixes only for
+  another 6."
+- **Two release lines** (support window in ADR 0006). Before 1.1 work lands on
+  `main`, cut a protected `release/1.0` branch with CI on it, still testing PHP
+  8.1. Fix once, then cherry-pick to the other line. Publish 1.0.x releases made
+  after 1.1.0 with `gh release create --latest=false`.
 - `RETROBB_VERSION` is the single pin; `doccheck` keeps the README and
   CHANGELOG honest against it.
 - `--prerelease` on the GitHub release only while `RETROBB_VERSION` carries a
