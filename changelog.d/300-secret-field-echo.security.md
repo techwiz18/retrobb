@@ -1,0 +1,1 @@
+- Stale-token retry pages no longer echo password, secret or token-like form fields back into the page, and the installer no longer redisplays the database password after a failed connection.

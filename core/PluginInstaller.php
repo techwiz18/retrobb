@@ -100,8 +100,9 @@ class PluginInstaller
     }
 
     /** Stage, then move into plugins/. Refuses an existing folder. The new
-     *  plugin gets no state row, so it reads as disabled. A non-empty
-     *  $expectName (the catalog entry id) must equal the zip's folder name.
+     *  plugin gets an explicit disabled state row, so staging never depends on
+     *  the one-time backfill marker. A non-empty $expectName (the catalog
+     *  entry id) must equal the zip's folder name.
      *  @return array{ok:bool,error:string,name:string} */
     public static function install(string $zipPath, string $expectName = ''): array
     {
@@ -122,6 +123,17 @@ class PluginInstaller
             self::logLast('install move into ' . $target);
             self::discard($st['work']);
             return ['ok' => false, 'error' => 'Could not move the plugin into plugins/ (is it writable?).', 'name' => $st['name']];
+        }
+        try {
+            // Explicitly disabled: before the one-time backfill marker exists a
+            // row-less directory would read as enabled and load immediately.
+            Db::pdo()->prepare('INSERT INTO plugins (name, enabled) VALUES (?, 0) ON DUPLICATE KEY UPDATE enabled=0')
+                ->execute([$st['name']]);
+        } catch (\Throwable $t) {
+            error_log('RetroBB plugin installer: could not record ' . $st['name'] . ' as disabled: ' . $t->getMessage());
+            self::removeTree($target);
+            self::discard($st['work']);
+            return ['ok' => false, 'error' => 'Could not record the plugin as disabled, so nothing was installed.', 'name' => $st['name']];
         }
         self::discard($st['work']);
         return ['ok' => true, 'error' => '', 'name' => $st['name']];

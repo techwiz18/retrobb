@@ -337,6 +337,11 @@ class Moderation
                 foreach ($topics as $id => $topic) {
                     $title = (string) $topic['title'];
                     if ($flag !== '') {
+                        // Same shield as the single-topic pin/lock toggle.
+                        if ($err = self::staffTopicError($topic, $actor, \RetroBB\Core\Auth::isSuper(), $action)) {
+                            $failure = [$id, $err];
+                            throw new \RuntimeException($err);
+                        }
                         $want = ($action === 'lock' || $action === 'pin') ? 1 : 0;
                         if ((int) $topic[$flag] === $want) {
                             $results[$id] = ['ok' => true, 'message' => 'unchanged'];
@@ -349,6 +354,10 @@ class Moderation
                         continue;
                     }
                     if ($action === 'move') {
+                        if ($err = self::staffTopicError($topic, $actor, \RetroBB\Core\Auth::isSuper(), 'move')) {
+                            $failure = [$id, $err];
+                            throw new \RuntimeException($err);
+                        }
                         if ((int) $topic['forum_id'] === $destForumId) {
                             $results[$id] = ['ok' => true, 'message' => 'already there'];
                             continue;

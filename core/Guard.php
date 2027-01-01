@@ -38,7 +38,16 @@ namespace RetroBB\Core;
 final class Guard
 {
     /** Never echoed back into the retry page: a stale token must not leak a secret. */
-    private const SECRET_FIELDS = ['password', 'password2', 'current', 'new', 'new2', 'pass', 'captcha_secret', 'token', 'code', 'recovery', 'totp_secret', 'passkey'];
+    private const SECRET_FIELDS = ['password', 'password2', 'email_password', 'current', 'new', 'new2', 'pass', 'captcha_secret', 'token', 'code', 'recovery', 'totp_secret', 'passkey'];
+
+    /** A secret can arrive under a new name (email_password, an add-on's
+     *  API secret); keep the exact list and refuse any pass/secret/token-like
+     *  name so a missing entry cannot echo it. */
+    private static function isSecretField(string $name): bool
+    {
+        return in_array($name, self::SECRET_FIELDS, true)
+            || preg_match('/(?:pass|secret|token)/i', $name) === 1;
+    }
 
     /** Send guests to the login form, then back to $next (the current URL by default). */
     public static function requireLogin(string $next = ''): void
@@ -203,7 +212,7 @@ final class Guard
         }
         $fields = [];
         foreach ($_POST as $name => $value) {
-            if ($name === 'csrf' || !is_scalar($value) || in_array($name, self::SECRET_FIELDS, true)) {
+            if ($name === 'csrf' || !is_scalar($value) || self::isSecretField((string) $name)) {
                 continue;
             }
             $fields[(string) $name] = (string) $value;

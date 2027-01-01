@@ -12,7 +12,7 @@ class HomeController
     {
         $me = \RetroBB\Core\Auth::user();
         $cats = \RetroBB\Core\ForumAccess::visibleIndex($me);
-        $stats = Board::stats();
+        $stats = Board::stats($me);
         $lastPosters = [];
         foreach ($cats as $c) {
             foreach ($c['forums'] as $f) {

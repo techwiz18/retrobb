@@ -142,11 +142,12 @@ broken = 'zz28-broken-%d' % PID
 legacy = 'zz28-legacy-%d' % PID
 noid = 'zz28-noid-%d' % PID
 late = 'zz28-late-%d' % PID
+pre = 'zz28-pre-%d' % PID
 migr = 'zz28-migr-%d' % PID
 badmigr = 'zz28-badmigr-%d' % PID
 navp = 'zz28-nav-%d' % PID
-fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, noid, late, migr, badmigr,
-            navp]
+fixtures = [stage, mismatch, nomanifest, noboot, broken, legacy, noid, late, pre, migr,
+            badmigr, navp]
 catalog_fixtures = []
 probe_table = 'zz28_probe_%d' % PID
 bad_table = 'zz28_bad_%d' % PID
@@ -337,12 +338,28 @@ try:
     check('staged plugin keeps its explicit off across the legacy window',
           row_state(stage) == '1\t0', row_state(stage))
 
+    # A plugin installed while the marker is absent must still stage disabled:
+    # without an explicit row the pre-backfill default would load it at once.
+    premark = 'zz213-mark-' + pre
+    body, code = upload(super_s, plugin_zip(pre))
+    home, code2 = get(super_s, '/')
+    page, row = listing(pre)
+    check('pre-backfill zip install lands on disk',
+          code == 200 and os.path.isfile(os.path.join(PLUGINS, pre, 'bootstrap.php')), code)
+    check('pre-backfill install stores an explicit disabled row',
+          row_state(pre) == '1\t0', row_state(pre))
+    check('pre-backfill installed plugin stays off and unloaded',
+          code2 == 200 and premark not in home and '[off]' in row, row)
+
     check('backfill migration runs', migrate())
     check('backfill keeps pre-existing valid plugins enabled', row_state(legacy) == '1\t1',
           row_state(legacy))
     check('backfill sets the marker', setting(MARKER_KEY) == '1', setting(MARKER_KEY))
     check('backfill never overwrites an explicit disable', row_state(stage) == '1\t0',
           row_state(stage))
+    check('backfill keeps a pre-backfill install disabled',
+          row_state(pre) == '1\t0' and premark not in get(super_s, '/')[0],
+          row_state(pre))
 
     # Re-run the backfill itself (not just a no-op migrate) and prove an
     # administrator's explicit off survives.
@@ -764,8 +781,8 @@ try:
     home, code = get(super_s, '/')
     page, row = listing(ci_ok)
     check('catalog install lands the plugin on disk', os.path.isfile(os.path.join(PLUGINS, ci_ok, 'bootstrap.php')))
-    check('catalog-installed plugin lists as off with no state row',
-          '[off]' in row and row_state(ci_ok) == '0\t-1', row_state(ci_ok))
+    check('catalog-installed plugin lists as off with an explicit disabled row',
+          '[off]' in row and row_state(ci_ok) == '1\t0', row_state(ci_ok))
     check('catalog-installed plugin is not loaded and home is 200',
           code == 200 and 'zz213-mark-' + ci_ok not in home, code)
     check('catalog install leaves no staging leftovers', staging_empty())
@@ -1068,7 +1085,7 @@ try:
     page, row = listing(zup)
     check('valid zip installs into plugins/', os.path.isfile(os.path.join(PLUGINS, zup, 'bootstrap.php')))
     check('uploaded plugin lists as off', '[off]' in row, row)
-    check('uploaded plugin has no state row', row_state(zup) == '0\t-1', row_state(zup))
+    check('uploaded plugin has an explicit disabled row', row_state(zup) == '1\t0', row_state(zup))
     check('uploaded plugin is not loaded and home is 200', code == 200 and zmark not in home, code)
     check('upload leaves no staging leftovers', staging_empty())
     check('install is recorded with its source',

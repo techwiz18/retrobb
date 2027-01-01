@@ -542,8 +542,42 @@ b, code = post(a_html, forum_path, '/mod/topics/bulk',
                {'action': 'lock', 'topic_ids[]': [mv2_tid], 'return': forum_path})
 check('members cannot run a bulk action', code == 403, code)
 
+# --- staff-topic shield on move, pin/lock and bulk actions (issue #301) ---
+# Another staffer's topic is super-admin territory for these actions too, not
+# only for delete/merge/split.
+sf_url, sf_tid, _ = mk_topic(1, 'Staff action shield ' + stamp, now)
+b, code = post(mod, '/topic/%d/move' % sf_tid, '/topic/%d/move' % sf_tid,
+               {'forum_id': str(dest)})
+check('mod cannot move another staffer\'s topic',
+      code == 403 and 'super admins can move staff topics' in b.lower(), code)
+check('staff topic stays in its forum after the refused move',
+      sql('SELECT forum_id FROM topics WHERE id=%d' % sf_tid) == '2')
+for flag, verb in [('locked', 'lock'), ('pinned', 'pin')]:
+    b, code = post(mod, sf_url[len(base):], '/topic/%d/%s' % (sf_tid, flag), {})
+    check('mod cannot %s another staffer\'s topic' % verb,
+          code == 403 and ('super admins can %s staff topics' % verb) in b.lower(), code)
+    check('staff topic keeps %s unset after the refused %s' % (flag, verb),
+          sql('SELECT %s FROM topics WHERE id=%d' % (flag, sf_tid)) == '0')
+
+b, code = post(mod, forum_path, '/mod/topics/bulk',
+               {'action': 'move', 'forum_id': dest, 'topic_ids[]': [sf_tid],
+                'return': forum_path})
+check('bulk move of another staffer\'s topic is refused',
+      'super admins can move staff topics' in b.lower() and 'nothing was changed' in b.lower(),
+      b[:300])
+check('refused bulk move left the staff topic in place',
+      sql('SELECT forum_id FROM topics WHERE id=%d' % sf_tid) == '2')
+for action, flag in [('lock', 'locked'), ('pin', 'pinned')]:
+    b, code = post(mod, forum_path, '/mod/topics/bulk',
+                   {'action': action, 'topic_ids[]': [sf_tid], 'return': forum_path})
+    check('bulk %s of another staffer\'s topic is refused' % action,
+          ('super admins can %s staff topics' % action) in b.lower()
+          and 'nothing was changed' in b.lower(), b[:300])
+    check('refused bulk %s left the staff topic unflagged' % action,
+          sql('SELECT %s FROM topics WHERE id=%d' % (flag, sf_tid)) == '0')
+
 # Fixtures leave through the single-topic delete so counters stay consistent.
-for tid in (l1_tid, l2_tid, mv1_tid, mv2_tid, r1_tid, r2_tid):
+for tid in (l1_tid, l2_tid, mv1_tid, mv2_tid, r1_tid, r2_tid, sf_tid):
     post(admin, forum_path, '/topic/%d/delete' % tid, {})
 
 # Leave the shared queue empty for whichever suite runs next (order-independence).
