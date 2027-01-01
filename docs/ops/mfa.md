@@ -216,6 +216,9 @@ applied until it passes. Protected actions:
 - entering AdminCP → Security and saving its policy
 - changing a member's group or granting/revoking the super-admin tier
 - uploading, enabling, disabling or uninstalling a plugin
+- saving the board, spam, feature or theme settings, and resetting a theme
+- testing or running an import
+- running database updates or the content repair
 - adding, removing, installing, updating or refreshing plugin catalogs
 
 A member with no credential has nothing to prove, so their password-only flows

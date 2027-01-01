@@ -37,6 +37,7 @@ class ImportController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/import');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/import');
         $source = (string) ($_POST['source'] ?? '');
         if (!Sources::has($source)) {
             View::render('admin/import', ['stage' => 'form', 'error' => Sources::pickPrompt(), 'pageTitle' => 'Import — AdminCP']);
@@ -107,6 +108,7 @@ class ImportController
         // POST + CSRF (issue #2): the import token used to ride in the URL,
         // where it leaked through Referer and server logs.
         Guard::csrf('/admin/import');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/import');
         $cfg = $_SESSION['import_cfg'] ?? null;
         $token = (string) ($_POST['t'] ?? '');
         if (!$cfg || !isset($_SESSION['import_token']) || !hash_equals((string) $_SESSION['import_token'], $token)) {

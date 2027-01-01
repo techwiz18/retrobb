@@ -1586,6 +1586,30 @@ try:
     set_stepup('1')
     try:
         time.sleep(2)
+        # Every other super-tier POST that changes board state (#343).
+        def state():
+            return sql("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM theme_overrides),"
+                       " (SELECT GROUP_CONCAT(`value` ORDER BY `key`) FROM settings"
+                       "  WHERE `key` IN ('board_name','captcha_provider','theme_light')))")
+        before = state()
+        for path, back, fields in (
+                ('/admin/theme/save', '/admin/theme', {}),
+                ('/admin/theme/reset/classic', '/admin/theme', {}),
+                ('/admin/theme/reset-all', '/admin/theme', {}),
+                ('/admin/features', '/admin/features', {}),
+                ('/admin/settings', '/admin/settings', {'board_name': 'zz343'}),
+                ('/admin/settings', '/admin/spam', {'return': 'spam', 'captcha_provider': 'zz343'}),
+                ('/admin/import/test', '/admin/import', {'source': 'phpbb'}),
+                ('/admin/import/run', '/admin/import', {'t': 'zz343'}),
+                ('/admin/migrate', '/admin/maintenance', {}),
+                ('/admin/repair-html', '/admin/maintenance', {})):
+            status, loc, _ = post_noredirect(
+                probe_admin, path, dict(fields, csrf=admin_csrf))
+            check('%s (%s) without recent auth goes to step-up' % (path, back),
+                  status == 302 and loc == '/settings/security/stepup?next='
+                  + urllib.parse.quote(back, safe=''), loc)
+        check('the refused admin posts change nothing', state() == before)
+
         status, loc, _ = post_noredirect(
             probe_admin, '/admin/user/%s/group' % grant_id,
             {'csrf': admin_csrf, 'group': 'admin'})
