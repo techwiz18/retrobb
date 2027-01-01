@@ -117,6 +117,15 @@ login(op, 'admin', 'admin123')
 st, _, admin = get(op, '/admin')
 check('admin login persists a session on Apache', st == 200 and 'AdminCP' in admin, st)
 
+# --- Files served as stored are never type-sniffed, uploads included (#366) ---
+for d in ('avatars', 'logos'):
+    box('sh', '-c', 'mkdir -p %s/public/%s && printf x > %s/public/%s/zz366.png' % (DOCROOT, d, DOCROOT, d))
+for p in ('/assets/forum.js', '/avatars/zz366.png', '/logos/zz366.png'):
+    st, headers, _ = raw(p)
+    nosniff = headers.get('X-Content-Type-Options')
+    check('nosniff on %s' % p, st == 200 and nosniff == 'nosniff', (st, nosniff))
+box('rm', '-f', DOCROOT + '/public/avatars/zz366.png', DOCROOT + '/public/logos/zz366.png')
+
 # --- Host PHP environment ---
 rc, ver = box('php', '-r', 'echo PHP_VERSION;')
 check('php runs in bench', rc == 0 and ver.startswith('8.'), ver)

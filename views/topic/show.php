@@ -39,7 +39,7 @@
     <span class="postdate"><?= time_html((string) $p['created_at']) ?></span>
     <?php if ($me): ?>
     <span class="postactions">
-      <button type="button" class="smallbtn quotebtn" data-post="<?= (int) $p['id'] ?>">Quote</button>
+      <button type="button" class="smallbtn quotebtn" data-post="<?= (int) $p['id'] ?>" data-quote="<?= e(\RetroBB\Core\BBCode::stripQuotes((string) $p['body_bbcode'])) ?>">Quote</button>
       <?php if (!empty($postActions[(int) $p['id']]['edit'])): ?>
         <a class="smallbtn" href="<?= e(url('/post/' . (int) $p['id'] . '/edit')) ?>">Edit</a>
       <?php endif; ?>
@@ -83,7 +83,7 @@
     <div class="locked"><?= icon('lock') ?> This topic is locked.</div>
   <?php else: ?>
   <h2 class="maintitle">Post a reply</h2>
-  <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply">
+  <form method="post" action="<?= e(\RetroBB\Core\Slug::topicUrl($topic)) ?>/reply" data-compose-guard>
     <?= \RetroBB\Core\Csrf::field() ?>
     <?php \RetroBB\Core\View::partial('partials/bbtoolbar'); ?>
     <textarea id="replybox-ta" name="body" aria-label="Your reply" rows="6" required placeholder="Write like it's 2003... (BBCode supported)"></textarea>

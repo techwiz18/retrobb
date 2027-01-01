@@ -40,6 +40,7 @@ class ForumController
         ));
         $ancestors = Board::ancestry($id);
         array_pop($ancestors);
+        $ancestors = ForumAccess::visibleAncestors($me, $ancestors);
         $children = ForumAccess::visibleChildren($me, Board::children($id));
         View::render('forum/show', [
             'forum' => $forum,
@@ -47,7 +48,7 @@ class ForumController
             'children' => $children,
             'unreadForums' => $me ? \RetroBB\Models\TopicRead::forumsUnread((int) $me['id']) : [],
             'canStart' => ForumAccess::allowed($me, $id, ForumAccess::START),
-            'canModerate' => \RetroBB\Core\Auth::isMod(),
+            'canModerate' => \RetroBB\Core\Auth::hasStaffPowers(),
             'topics' => $data['topics'],
             'unread' => $unread,
             'total' => $data['total'],
