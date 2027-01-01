@@ -67,6 +67,10 @@ try:
     check('deleted post: report is refused',
           status == 404 and sql('SELECT COUNT(*) FROM reports WHERE post_id=%d' % theirs) == '0', status)
 
+    status, headers, _ = request(actor, '/topic/x.t%d/reply' % gone, {'csrf': token, 'body': 'late'})
+    check('replying to a deleted topic answers as missing, naming nothing',
+          status == 404 and 'dc-gone' not in headers.get('Location', ''), status)
+
     page = get(member, '/alerts')[2]
     check('alerts do not name a deleted topic to its member',
           'a deleted topic' in page and 'dc gone ' + STAMP not in page)

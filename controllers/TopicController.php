@@ -176,6 +176,10 @@ class TopicController
         }
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $segment);
+        // A refusal would redirect to the slug, which is the deleted title.
+        if ((int) $topic['deleted'] === 1 && !Auth::hasStaffPowers()) {
+            Guard::notFound('/topic/' . $segment);
+        }
         if (!ForumAccess::allowed($me, (int) $topic['forum_id'], ForumAccess::REPLY)) {
             Guard::forbidden('Replies are closed in this forum.');
         }
