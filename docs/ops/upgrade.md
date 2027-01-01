@@ -1,7 +1,7 @@
 # Upgrading an existing board
 
 RetroBB upgrades are **drop-in**: you replace the application files, keep
-`config.php`, `storage/`, `plugins/` and `public/avatars/`, then run the
+`config.php`, `storage/`, `plugins/`, `public/avatars/` and `public/logos/`, then run the
 database updates. Posts, members and settings are kept — migrations only add,
 and the settings seeder never overwrites a value you already have.
 
@@ -20,9 +20,9 @@ files the release does not ship.
 mysqldump -u DBUSER -p --single-transaction --routines --triggers DBNAME \
   > retrobb-db-$(date +%F).sql
 
-# Config, storage, operator plugins and uploaded avatars.
+# Config, storage, operator plugins, uploaded avatars and logos.
 tar czf retrobb-files-$(date +%F).tar.gz \
-  config.php storage/ plugins/ public/avatars/
+  config.php storage/ plugins/ public/avatars/ public/logos/
 ```
 
 On cPanel without shell access, use phpMyAdmin → Export for the database and
@@ -34,7 +34,7 @@ if you have to roll back.
 
 1. Download the release zip and unpack it locally.
 2. On the server, delete the old application files — but **keep**
-   `config.php`, `storage/`, `plugins/` and `public/avatars/`.
+   `config.php`, `storage/`, `plugins/`, `public/avatars/` and `public/logos/`.
 3. Upload the contents of the new zip over what remains.
 
 The release zip contains no `config.php` and no stored data, so it can never
