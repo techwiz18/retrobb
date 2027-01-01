@@ -33,6 +33,9 @@ class MfaController
     /** Failed confirmations allowed per IP+account before a 15-minute pause. */
     private const ENROLL_MAX_FAILURES = 5;
 
+    private const CODES_CAPPED = 'Too many attempts at authenticator codes on this account.'
+        . ' Use a passkey or recovery code, or wait 15 minutes.';
+
     public function securityPage(): void
     {
         Guard::requireLogin('/settings/security');
@@ -195,9 +198,17 @@ class MfaController
             $this->renderChallenge('Too many attempts. Wait a few minutes and try again.', $user);
             return;
         }
+        $akey = self::accountCodeKey((string) $user['username']);
+        if ($akey !== null && AuthController::loginBlocked($akey, Mfa::MAX_ACCOUNT_TOTP_FAILURES)) {
+            $this->renderChallenge(self::CODES_CAPPED, $user);
+            return;
+        }
         $ok = $this->verifyProof((int) $user['id']);
         if (!$ok) {
             AuthController::loginFailed($tkey);
+            if ($akey !== null) {
+                AuthController::loginFailed($akey);
+            }
             // One message for every failure: never say which factor was
             // wrong, or whether one exists at all.
             $this->renderChallenge(
@@ -205,6 +216,9 @@ class MfaController
             return;
         }
         AuthController::signInSucceeded($tkey);
+        if ($akey !== null) {
+            AuthController::loginCleared($akey);
+        }
         unset($_SESSION['mfa_pending']);
         // Shared with the password and passkey paths; the factor was proven,
         // so protected changes are open for the step-up window.
@@ -348,13 +362,24 @@ class MfaController
             $this->renderStepUp('Too many attempts. Wait a few minutes and try again.', $next, $me);
             return;
         }
+        $akey = self::accountCodeKey((string) $me['username']);
+        if ($akey !== null && AuthController::loginBlocked($akey, Mfa::MAX_ACCOUNT_TOTP_FAILURES)) {
+            $this->renderStepUp(self::CODES_CAPPED, $next, $me);
+            return;
+        }
         $ok = $this->verifyProof((int) $me['id']);
         if (!$ok) {
             AuthController::loginFailed($tkey);
+            if ($akey !== null) {
+                AuthController::loginFailed($akey);
+            }
             $this->renderStepUp('That code did not match. Try again.', $next, $me);
             return;
         }
         AuthController::loginCleared($tkey);
+        if ($akey !== null) {
+            AuthController::loginCleared($akey);
+        }
         Auth::markMfaRecent();
         redirect($next);
     }
@@ -491,6 +516,20 @@ class MfaController
             self::showCodes($codes);
         }
         Guard::flashThenReturn('/settings/security', 'Passkey added.', true);
+    }
+
+    /**
+     * The account-wide throttle key when this request is guessing an
+     * authenticator code, null for a passkey or recovery code. Follows
+     * verifyProof()'s precedence.
+     */
+    private static function accountCodeKey(string $username): ?string
+    {
+        if (trim((string) ($_POST['passkey'] ?? '')) !== ''
+                || trim((string) ($_POST['recovery'] ?? '')) !== '') {
+            return null;
+        }
+        return AuthController::throttleKey('', Mfa::ACCOUNT_THROTTLE_PREFIX . $username);
     }
 
     /**

@@ -2918,6 +2918,43 @@ try:
         for app in trees:
             shutil.rmtree(os.path.dirname(app), ignore_errors=True)
 
+    # --- a per-account cap on authenticator codes (#360) -------------------
+    # The per-IP limit alone gives every new address a fresh allowance.
+    capped = 'cap360probe'
+    set_policy('off')
+    owner = make_user(capped)
+    cap_secret, _ = enroll(owner)
+    _, cap_page = confirm(owner, totp(cap_secret))
+    cap_codes = re.search(r'id="recovery-codes"[^>]*>(.*?)</textarea>',
+                          cap_page, re.S).group(1).split()
+    account_key = '|mfa-totp:' + capped
+
+    def account_attempts():
+        return sql("SELECT IFNULL(MAX(attempts),0) FROM login_attempts"
+                   " WHERE ip='%s'" % account_key)
+
+    def try_factor(fields):
+        op, _, page = sign_in(capped)
+        return post(op, '/login/mfa', dict(fields, csrf=csrf(page)))[1]
+
+    try_factor({'code': 'nope'})
+    check('a wrong code counts against the account', account_attempts() == '1',
+          account_attempts())
+    # Nineteen more from addresses this test cannot send from.
+    sql("UPDATE login_attempts SET attempts=20 WHERE ip='%s'" % account_key)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % capped)
+    sql("UPDATE mfa_credentials SET last_accepted_step=0 WHERE user_id=%s" % uid(capped))
+    page = try_factor({'code': totp(cap_secret)})
+    check('a correct code from a fresh address is refused at the account cap',
+          'Too many' in page and 'Log out' not in page)
+    page = try_factor({'recovery': cap_codes[0]})
+    check('a recovery code still signs the owner in', 'Log out' in page)
+    sql("UPDATE login_attempts SET last_at=NOW() - INTERVAL 16 MINUTE WHERE ip='%s'"
+        % account_key)
+    page = try_factor({'code': totp(cap_secret, offset=1)})
+    check('the account cap lapses after the window', 'Log out' in page)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%%s'" % capped)
+
     # Ordering guarantee: the default suite order hides a broken shared board
     # because upgradetest (board-free) runs last. Whatever runs next must
     # still get a working board, not one redirecting to /install.php.
