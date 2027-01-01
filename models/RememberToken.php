@@ -119,6 +119,34 @@ class RememberToken
         self::clearCookie();
     }
 
+    /**
+     * A normal sign-in or registration as $userId: drop the remembered browser
+     * when the presented cookie belongs to a different member. Same-member
+     * tokens stay, so rememberResume() can rotate its own cookie and resume.
+     */
+    public static function revokePresentedForOther(int $userId): void
+    {
+        $raw = (string) ($_COOKIE[self::COOKIE] ?? '');
+        if ($raw === '') {
+            return;
+        }
+        if (preg_match('/^([0-9a-f]{32}):/', $raw, $m)) {
+            try {
+                $row = self::find($m[1]);
+            } catch (\Throwable $t) {
+                error_log('RetroBB remember-me: could not check the presented token on sign-in: ' . $t->getMessage());
+                return;
+            }
+            if ($row !== null) {
+                if ((int) $row['user_id'] === $userId) {
+                    return;
+                }
+                self::delete($m[1]);
+            }
+        }
+        self::clearCookie();
+    }
+
     /** Drop every remembered browser for one member (password change, ban, factor reset). */
     public static function revokeAll(int $userId): void
     {

@@ -92,6 +92,10 @@ class Auth
     {
         self::startSession();
         session_regenerate_id(true);
+        // A sign-in or registration that switches accounts on this browser must
+        // not leave the previous member's remember-me cookie live; a same-member
+        // token (rememberResume() just rotated it) is left alone.
+        \RetroBB\Models\RememberToken::revokePresentedForOther((int) $user['id']);
         // Start both clocks here: validateSession() enforces them from now on.
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
