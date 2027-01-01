@@ -76,6 +76,7 @@ class ImportController
         }
         $_SESSION['import_cfg'] = $cfg;
         $_SESSION['import_token'] = bin2hex(random_bytes(16));
+        unset($_SESSION['import_started']);
         $_SESSION['import_tally'] = ['users' => 0, 'forums' => 0, 'topics' => 0, 'posts' => 0, 'skipped' => 0];
         // Imported logins need migration 011 and the re-run guard needs 024.
         try {
@@ -108,12 +109,17 @@ class ImportController
         // POST + CSRF (issue #2): the import token used to ride in the URL,
         // where it leaked through Referer and server logs.
         Guard::csrf('/admin/import');
-        \RetroBB\Controllers\MfaController::requireRecent('/admin/import');
+        // Proven once per run: the chunks post themselves, and a large board
+        // outlasts the step-up window.
+        if (empty($_SESSION['import_started'])) {
+            \RetroBB\Controllers\MfaController::requireRecent('/admin/import');
+        }
         $cfg = $_SESSION['import_cfg'] ?? null;
         $token = (string) ($_POST['t'] ?? '');
         if (!$cfg || !isset($_SESSION['import_token']) || !hash_equals((string) $_SESSION['import_token'], $token)) {
             redirect('/admin/import');
         }
+        $_SESSION['import_started'] = true;
         $step = (string) ($_POST['step'] ?? 'users');
         $offset = max(0, (int) ($_POST['offset'] ?? 0));
         if (!in_array($step, ['users', 'forums', 'topics', 'posts', 'recount'], true)) {
