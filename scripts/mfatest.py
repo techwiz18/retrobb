@@ -1090,6 +1090,30 @@ try:
         check('a bio-only edit still works without step-up', 'Profile updated' in page)
         check('the bio-only edit keeps the email',
               sql('SELECT email FROM users WHERE id=%s' % probe_id()) == before_email)
+
+        # Unknown credential state must fail closed (audit L-3): a lookup
+        # error must not make an enrolled account look unenrolled and skip
+        # step-up. A table without user_id produces a SQLSTATE other than the
+        # missing-table 42S02, so credentialState() returns null.
+        sql("RENAME TABLE mfa_credentials TO mfa_credentials_l3")
+        try:
+            sql("CREATE TABLE mfa_credentials (id INT PRIMARY KEY)")
+            _, _, prof = get(probe, '/settings/profile')
+            status, loc, _ = post_noredirect(probe, '/settings/profile',
+                                             {'csrf': csrf(prof), 'form': 'password',
+                                              'current': PASS, 'new': 'a', 'new2': 'b'})
+            check('an unknown credential state still demands step-up',
+                  status == 302 and '/settings/security/stepup' in loc, loc)
+            _, url, page = get(probe,
+                               '/settings/security/stepup?next=/settings/security')
+            check('step-up refuses while the credential state is unknown',
+                  url.endswith('/settings/security')
+                  and 'Add a second factor first' in page, url)
+        finally:
+            sql("DROP TABLE IF EXISTS mfa_credentials")
+            sql("RENAME TABLE mfa_credentials_l3 TO mfa_credentials")
+        check('the refused password change changed nothing',
+              count('mfa_credentials') == '2')
     finally:
         restore_stepup()
 

@@ -343,7 +343,14 @@ class MfaController
     public static function requireRecent(string $next): void
     {
         $me = Auth::user();
-        if ($me === null || !Mfa::hasAnyCredential((int) $me['id']) || Mfa::recentlyAuthenticated()) {
+        if ($me === null) {
+            return;
+        }
+        $state = Mfa::credentialState((int) $me['id']);
+        // Only a definite "no credential" skips step-up. Unknown (a DB fault)
+        // is treated as having a factor so the request is sent to step-up,
+        // whose own hasAnyCredential gate fails closed too (audit L-3).
+        if ($state === false || Mfa::recentlyAuthenticated()) {
             return;
         }
         redirect('/settings/security/stepup?next=' . rawurlencode(Guard::localPath($next)));

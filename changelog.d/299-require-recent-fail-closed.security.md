@@ -1,0 +1,1 @@
+- A database error while checking whether an account has two-step verification now fails closed instead of skipping the recent-factor requirement.
