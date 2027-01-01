@@ -160,7 +160,7 @@ class Auth
     public static function forgetImportSource(): void
     {
         unset($_SESSION['import_cfg'], $_SESSION['import_cfg_at'], $_SESSION['import_token'],
-            $_SESSION['import_tally']);
+            $_SESSION['import_tally'], $_SESSION['import_started']);
     }
 
     /** They lapse 30 minutes after the last step of a run (#365). */
