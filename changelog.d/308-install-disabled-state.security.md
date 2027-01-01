@@ -1,1 +1,0 @@
-- Installing a plugin from a zip or the catalog now records it as explicitly disabled, so a plugin installed before the board's plugin backfill has run is never loaded until an administrator enables it.

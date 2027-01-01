@@ -1,1 +1,0 @@
-- `Board::stats()` accepts an optional viewer and an `$allForums` flag. Passing a viewer (null for a guest) scopes post and topic counts to the forums that viewer may see. Board-wide totals now require an explicit `$allForums = true`; the AdminCP dashboard passes it.

@@ -1,1 +1,0 @@
-- `Mfa::VERIFY_THROTTLE_PREFIX` and `Mfa::ENROLL_THROTTLE_PREFIX` own the two-step verification throttle key prefixes shared by the sign-in challenge, step-up and erasure cleanup.

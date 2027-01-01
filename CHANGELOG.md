@@ -4,6 +4,23 @@ What changed for board administrators and operators, release by release. For int
 
 ## [Unreleased]
 
+## [1.0.3] - 2027-01-01
+### Security
+- Registration and profile email changes now refuse the Deleted user's reserved addresses, and the Deleted user account is created with a generated non-deliverable address, so a member holding the old address can no longer block Database updates or erasure.
+- Imported guest content now belongs to a dedicated Import placeholder whose user id is recorded internally, instead of any member named Guest; the placeholder always has a generated non-deliverable address (with a unique name when Guest is taken), and registration, profile email changes and the importer no longer accept Guest or guest@example.invalid.
+- Installing a plugin from a zip or the catalog now records it as explicitly disabled, so a plugin installed before the board's plugin backfill has run is never loaded until an administrator enables it.
+- Signing in or registering as another account on a shared browser now revokes and clears the previous account's remember-me cookie, so ending the new session can no longer silently resume the old one.
+- Signing in or out now clears the pending-erasure cancel hold from the session, and starting that hold rotates the session id, so a hold left behind on a shared or fixed session can no longer cancel an erasure or sign someone in as the pending member.
+- Cancelling a pending erasure now takes the same database lock as the erasure triggers and the erasure re-checks the pending state under the locked member row, so a cancellation that lands between the decision to erase and the erasure itself can no longer be followed by an irreversible erasure. A direct AdminCP erasure takes the same lock so it cannot overlap a cancellation in progress.
+- Erasing a member now also removes the MFA sign-in and enrollment throttle rows keyed to their username, so the erased name no longer lingers in the login-throttle table or counts against a later account with the same name.
+- Changing a member's group, granting or revoking super-admin status, and uploading, enabling, disabling or uninstalling plugins or managing plugin catalogs now require a recent factor proof.
+- Board statistics on the public home page now count only posts and topics in forums the viewer may see, so hidden forums no longer reveal their activity totals; the AdminCP dashboard keeps board-wide totals.
+- Moving, locking, pinning or unpinning another staff member's topic now requires a super admin, for both single-topic and bulk actions, matching the existing rule for deleting, merging and splitting.
+- Stale-token retry pages no longer echo password, secret or token-like form fields back into the page, and the installer no longer redisplays the database password after a failed connection.
+- A database error while checking whether an account has two-step verification now fails closed instead of skipping the recent-factor requirement.
+- Removing an account's last two-step verification factor now revokes its remember-me tokens, so a remembered browser cannot resume the account after the factor is gone.
+- Completing a pending authenticator-app enrollment now requires a recent factor proof, so a half-finished setup cannot outlive the step-up window.
+
 ## [1.0.2] - 2026-12-31
 ### Changed
 - Project website: the download and install pages link straight to the versioned release zip asset (`retrobb-v1.0.1.zip`-style) instead of the releases list, and the README points at the latest release.

@@ -4,6 +4,15 @@ Internal changes for developers and contributors, release by release. For board 
 
 ## [Unreleased]
 
+## [1.0.3] - 2027-01-01
+### Internal
+- Test suites share one persistent `mysql` client per database instead of a `docker exec` per query (~46ms each), cutting the full regression suite from ~9 minutes to under 3 minutes locally; the test board also sets `password_hash_test_fast` (bcrypt cost 4) so logins and account creation do not pay Argon2id's ~150ms per hash. Production boards keep Argon2id.
+- `DeletedUser` now exposes the placeholder-identity reservation helpers (`isReservedName()`, `isReservedEmail()`, `importPlaceholderId()`, `setImportPlaceholderId()`, `generateEmail()`) and the canonical placeholder names and addresses; `isReservedName()` now also refuses an in-use placeholder name, and `DeletedUser::ensure()` generates its own sentinel address.
+- `RememberToken::revokePresentedForOther()` drops a presented remember-me token that belongs to a different account on sign-in, and `RememberToken::revokeAllStrict()` deletes a member's tokens inside a caller's transaction.
+- `Erasure::run()` accepts an optional `$stillPending` predicate checked against the locked member row; `ErasureResult::NOT_DUE` names that refusal and `PendingErasure::eraseDirect()` holds the per-member erasure lock around a direct AdminCP erase.
+- `Mfa::VERIFY_THROTTLE_PREFIX` and `Mfa::ENROLL_THROTTLE_PREFIX` own the two-step verification throttle key prefixes shared by the sign-in challenge, step-up and erasure cleanup.
+- `Board::stats()` accepts an optional viewer and an `$allForums` flag. Passing a viewer (null for a guest) scopes post and topic counts to the forums that viewer may see. Board-wide totals now require an explicit `$allForums = true`; the AdminCP dashboard passes it.
+
 ## [1.0.2] - 2026-12-31
 ### Internal
 - Release announcements: drop the `Beta` title prefix now that RetroBB and OpenCredits are at 1.0; titles use `<tag> — <name>` or just `<tag>`. Body copy follows the release notes' Highlights in plain, human language.

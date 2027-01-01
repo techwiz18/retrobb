@@ -1,1 +1,0 @@
-- Test suites share one persistent `mysql` client per database instead of a `docker exec` per query (~46ms each), cutting the full regression suite from ~9 minutes to under 3 minutes locally; the test board also sets `password_hash_test_fast` (bcrypt cost 4) so logins and account creation do not pay Argon2id's ~150ms per hash. Production boards keep Argon2id.

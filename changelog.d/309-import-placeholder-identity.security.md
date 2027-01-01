@@ -1,1 +1,0 @@
-- Imported guest content now belongs to a dedicated Import placeholder whose user id is recorded internally, instead of any member named Guest; the placeholder always has a generated non-deliverable address (with a unique name when Guest is taken), and registration, profile email changes and the importer no longer accept Guest or guest@example.invalid.

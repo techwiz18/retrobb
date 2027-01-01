@@ -1,1 +1,0 @@
-- Removing an account's last two-step verification factor now revokes its remember-me tokens, so a remembered browser cannot resume the account after the factor is gone.

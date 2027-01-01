@@ -1,1 +1,0 @@
-- Board statistics on the public home page now count only posts and topics in forums the viewer may see, so hidden forums no longer reveal their activity totals; the AdminCP dashboard keeps board-wide totals.
