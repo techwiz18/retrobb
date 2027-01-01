@@ -227,13 +227,13 @@ class Board
     /**
      * Board totals. The public home page passes its viewer (null for a guest)
      * and gets only posts/topics in forums that viewer may see. A caller that
-     * wants the whole board asks for it explicitly with $allForums; the
-     * AdminCP dashboard's existing no-argument call keeps its unscoped totals.
+     * wants the whole board asks for it explicitly with $allForums = true; a
+     * default call is scoped to what a guest may see.
      */
     public static function stats(?array $viewer = null, bool $allForums = false): array
     {
         $pdo = Db::pdo();
-        $unscoped = $allForums || func_num_args() === 0;
+        $unscoped = $allForums;
         $topicScope = $unscoped ? null : ForumAccess::visibleSql($viewer, 'forum_id');
         $postScope = $unscoped ? null : ForumAccess::visibleSql($viewer, 't.forum_id');
         try {
