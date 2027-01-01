@@ -78,8 +78,12 @@ _Avoid_: Root, owner
 
 ## Forums and permissions
 
+**Guest**:
+A signed-out **Viewer**.
+_Avoid_: Anonymous, unregistered user
+
 **Viewer**:
-The user a request acts as: the signed-in member, or a guest when signed out.
+The user a request acts as: the signed-in member, or a **Guest** when signed out.
 _Avoid_: Current user, actor
 
 **Forum permission**:
@@ -178,9 +182,9 @@ author, zip URL and zip SHA-256. All seven fields are required.
 _Avoid_: Listing, package
 
 **Staged plugin**:
-A plugin directory that is on disk but has no enabled state, so it is listed
-and validated but never loaded. Zip upload and catalog install both leave a
-plugin staged.
+A plugin directory that is on disk but is not enabled, so it is listed and
+validated but never loaded. Zip upload and catalog install both leave a plugin
+staged.
 _Avoid_: Pending plugin, inactive plugin
 
 ## Startup
@@ -254,7 +258,8 @@ emailed erase-now link. Admin-started erasure skips it.
 _Avoid_: Grace period, soft delete, deactivation
 
 **Deleted user**:
-The single shared stand-in that content is attributed to after erasure.
+The single shared **placeholder identity** that content is attributed to after
+**Erasure**.
 _Avoid_: Ghost user, anonymous
 
 **Data export**:
@@ -266,3 +271,15 @@ _Avoid_: Backup, data dump
 A one-way hash of an erased member's email kept with an active ban so erasure
 cannot evade it.
 _Avoid_: Email hash
+
+## Placeholder identities
+
+**Placeholder identity**:
+A board-owned stand-in that no member may claim or sign in as, such as the
+**Deleted user** and the **Import placeholder**.
+_Avoid_: System account, sentinel, ghost account
+
+**Import placeholder**:
+The **placeholder identity** that imported content with no matching author is
+attributed to. It is displayed as `Guest` but is not a signed-out **Guest**.
+_Avoid_: Guest placeholder, guest account
