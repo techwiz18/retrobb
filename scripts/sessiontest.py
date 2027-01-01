@@ -1,6 +1,7 @@
 import atexit, hashlib, os, re, subprocess, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql as _webtest_sql
 from _webtest import BOARD_CONFIG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -70,9 +71,8 @@ check('login works after unban', 'dialup_dan' in html)
 #    fresh cookie jar does not reset the count (issue #33). DB truth, not page
 #    text: the user is logged in on the live board while this runs.
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], cwd=ROOT, capture_output=True, text=True,
-                       env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
+
 
 # 2b. fail closed: if the ban lookup itself breaks, a live session ends
 #     instead of being waved through as "not banned".

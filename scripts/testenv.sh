@@ -158,6 +158,9 @@ return [
     // Test-only: lets plugincheck's local fixture catalog server (a private
     // address, plain http) be used. Real boards leave this unset (https only).
     'catalog_allow_http_private' => true,
+    // Test-only: cheap bcrypt cost 4 instead of Argon2id (~150ms per hash) so
+    // logins and account creation do not dominate the suite runtime.
+    'password_hash_test_fast' => true,
 ];
 PHP
 

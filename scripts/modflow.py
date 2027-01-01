@@ -1,17 +1,17 @@
 """Moderation flows. Canonical fixture: admin=1 (super), PixelMod=2 (mod),
 dialup_dan=3 (member/target), Guest_2003=4 (member/reporter)."""
-import os, re, subprocess, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
+import os, re, sys, time, urllib.request, urllib.parse, http.cookiejar, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, note, finish
+from _webtest import sql as _webtest_sql
 
 base = os.environ.get('RETROBB_TEST_BASE', 'http://localhost:8080')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.environ.get('RETROBB_TEST_DB', 'retrobb_test')
 
 def sql(q):
-    r = subprocess.run(['sh', 'scripts/mysql-sql.sh', q], capture_output=True, text=True,
-                       cwd=ROOT, env=dict(os.environ, RETROBB_TEST_DB=DB))
-    return r.stdout.strip()
+    return _webtest_sql(q)
+
 
 class NoRedir(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, hdrs, newurl):
