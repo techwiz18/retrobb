@@ -241,4 +241,57 @@ finally:
         "(SELECT p.topic_id, p.id FROM posts) p JOIN "
         "(SELECT id, forum_id FROM topics) t ON t.id=p.topic_id WHERE t.forum_id=f.id)")
 
+# --- hidden-forum board statistics (issue #302) --------------------------
+# The public home page counts only what the viewer may see; the AdminCP
+# dashboard keeps the board-wide totals for administrators.
+def home_counts(page):
+    m = re.search(r'<b>(\d+)</b> posts in <b>(\d+)</b> topics', page)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+def dash_counts(page):
+    m = re.search(r'<b>(\d+)</b> topics · <b>(\d+)</b> posts', page)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+guest = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+guest_before = home_counts(guest.open(base + '/').read().decode())
+member_before = home_counts(op.open(base + '/').read().decode())
+dash_before = dash_counts(op.open(base + '/admin').read().decode())
+
+hname = 'zz302 hidden %d' % os.getpid()
+tok = re.search(r'name="csrf" value="([^"]+)"',
+                op.open(base + '/admin/structure').read().decode()).group(1)
+apost('/admin/add-forum', {'category_id': cat, 'name': hname,
+                           'description': 'hidden stats', 'parent_id': '0'})
+hfor = int(sql("SELECT id FROM forums WHERE name='%s'" % hname) or 0)
+try:
+    check('hidden-forum fixture created', hfor > 0, hfor)
+    for group in ('guest', 'member', 'mod', 'admin'):
+        sql("INSERT INTO forum_permissions (forum_id, group_name, can_view, can_reply, can_start) "
+            "VALUES (%d, '%s', 0, NULL, NULL)" % (hfor, group))
+    sql("INSERT INTO topics (forum_id,user_id,title,slug,views,posts_count,locked,"
+        "created_at,last_post_at,last_post_user_id) "
+        "VALUES (%d,1,'Hidden stats topic %d','hidden-stats-topic-%d',0,1,0,NOW(),NOW(),1)"
+        % (hfor, os.getpid(), os.getpid()))
+    htid = int(sql("SELECT id FROM topics WHERE forum_id=%d ORDER BY id DESC LIMIT 1" % hfor))
+    sql("INSERT INTO posts (topic_id,user_id,body_bbcode,body_html,created_at) "
+        "VALUES (%d,1,'hidden','<p>hidden</p>',NOW())" % htid)
+    guest_after = home_counts(guest.open(base + '/').read().decode())
+    member_after = home_counts(op.open(base + '/').read().decode())
+    dash_after = dash_counts(op.open(base + '/admin').read().decode())
+    check('guest home stats exclude hidden-forum content',
+          guest_before is not None and guest_after == guest_before,
+          (guest_before, guest_after))
+    check('signed-in home stats exclude hidden-forum content',
+          member_before is not None and member_after == member_before,
+          (member_before, member_after))
+    check('AdminCP dashboard keeps unscoped board totals',
+          dash_before is not None
+          and dash_after == (dash_before[0] + 1, dash_before[1] + 1),
+          (dash_before, dash_after))
+finally:
+    sql("DELETE p FROM posts p JOIN topics t ON t.id=p.topic_id WHERE t.forum_id=%d" % hfor)
+    sql("DELETE FROM topics WHERE forum_id=%d" % hfor)
+    sql("DELETE FROM forum_permissions WHERE forum_id=%d" % hfor)
+    sql("DELETE FROM forums WHERE id=%d" % hfor)
+
 finish()
