@@ -29,6 +29,8 @@ class ImportController
     public function form(): void
     {
         Guard::requireSuper();
+        // Back at the start: any run in progress is abandoned.
+        Auth::forgetImportSource();
         View::render('admin/import', ['stage' => 'form', 'error' => null, 'pageTitle' => 'Import — AdminCP']);
     }
 
@@ -75,6 +77,7 @@ class ImportController
             return;
         }
         $_SESSION['import_cfg'] = $cfg;
+        $_SESSION['import_cfg_at'] = time();
         $_SESSION['import_token'] = bin2hex(random_bytes(16));
         unset($_SESSION['import_started']);
         $_SESSION['import_tally'] = ['users' => 0, 'forums' => 0, 'topics' => 0, 'posts' => 0, 'skipped' => 0];
@@ -125,6 +128,7 @@ class ImportController
         if (!in_array($step, ['users', 'forums', 'topics', 'posts', 'recount'], true)) {
             redirect('/admin/import');
         }
+        $_SESSION['import_cfg_at'] = time();
         try {
             $src = \RetroBB\Core\Import\Base::connect($cfg);
             $reader = $this->reader($cfg, $src);
@@ -242,7 +246,7 @@ class ImportController
             }
             $tally = $_SESSION['import_tally'] ?? [];
             $source = $cfg['source'];
-            unset($_SESSION['import_cfg'], $_SESSION['import_token'], $_SESSION['import_tally']);
+            Auth::forgetImportSource();
             \RetroBB\Core\Modlog::log((int) Auth::user()['id'], 'import', 'board', 0, $source . ' import finished');
             View::render('admin/import', [
                 'stage' => 'done', 'error' => null, 'tally' => $tally, 'source' => $source,

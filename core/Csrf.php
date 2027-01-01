@@ -49,13 +49,13 @@ class Csrf
             // The layout is output-buffered (see View::render), so this still
             // reaches the response headers even late in the render.
             if (!headers_sent()) {
-                $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
                 setcookie('retrobb_csrf', $token, [
                     'expires' => time() + 86400 * 365,
                     'path' => \base_path() ?: '/',
                     'samesite' => 'Lax',
                     'httponly' => true,
-                    'secure' => $https,
+                    // The same HTTPS answer as the session cookie.
+                    'secure' => \request_is_https(),
                 ]);
             }
         }

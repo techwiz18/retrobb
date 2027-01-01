@@ -255,12 +255,15 @@ $r->get('#^/viewtopic\.php$#', function () {
     $t = (int) ($_GET['t'] ?? 0);
     if ($t > 0) {
         $topic = \RetroBB\Models\Topic::find($t);
-        if ($topic) {
-            \RetroBB\Core\ForumAccess::requireView(
-                \RetroBB\Core\Auth::user(), (int) $topic['forum_id'], '/viewtopic.php'
-            );
-            redirect(\RetroBB\Core\Slug::topicUrl($topic), 301);
+        // Missing, hidden by permission and deleted all answer alike, and no
+        // redirect may carry a title the visitor cannot read.
+        if (!$topic || ((int) $topic['deleted'] === 1 && !\RetroBB\Core\Auth::hasStaffPowers())) {
+            \RetroBB\Core\Guard::notFound('/viewtopic.php');
         }
+        \RetroBB\Core\ForumAccess::requireView(
+            \RetroBB\Core\Auth::user(), (int) $topic['forum_id'], '/viewtopic.php'
+        );
+        redirect(\RetroBB\Core\Slug::topicUrl($topic), 301);
     }
     redirect('/');
 });

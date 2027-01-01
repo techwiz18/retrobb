@@ -1257,6 +1257,26 @@ try:
     make_user(ADMIN_PROBE, 'admin', 1)
     member_sess = make_user(MEMBER_PROBE)
 
+    # Content an unenrolled moderator must not get staff powers over (#361):
+    # a live topic by someone else, a hidden one, and a forum members can't see.
+    fid361 = int(sql('SELECT id FROM forums ORDER BY id LIMIT 1'))
+    topics361 = []
+    for title in ('zz361 live', 'zz361 hidden'):
+        _, _, form = get(admin, '/new-topic/%d' % fid361)
+        url361, _ = post(admin, '/new-topic/%d' % fid361,
+                         {'csrf': csrf(form), 'title': title, 'body': title})
+        topics361.append(url361[url361.index('/topic/'):])
+    live361, hidden361 = topics361
+    sql("UPDATE topics SET deleted=1 WHERE title='zz361 hidden'")
+    post361 = sql("SELECT MIN(p.id) FROM posts p JOIN topics t ON t.id=p.topic_id"
+                  " WHERE t.title='zz361 live'")
+    sql("INSERT INTO forums (category_id,name,slug,description,sort) SELECT category_id,"
+        "'zz361 staff','zz361-staff','',0 FROM forums WHERE id=%d" % fid361)
+    staff361 = int(sql("SELECT id FROM forums WHERE slug='zz361-staff'"))
+    sql("INSERT INTO forum_permissions (forum_id,group_name,can_view,can_reply,can_start)"
+        " VALUES (%d,'member',0,0,0),(%d,'guest',0,0,0)" % (staff361, staff361))
+    staff_forum361 = '/forum/zz361-staff.f%d' % staff361
+
     # Admins policy.
     set_policy('admins')
     probe_admin, url, page = sign_in(ADMIN_PROBE)
@@ -1327,8 +1347,28 @@ try:
     status, _, _ = get_noredirect(member_sess, '/mod')
     check('a member still gets the ordinary staff 403', status == 403, status)
 
+    status, _, page = get_noredirect(probe_mod, live361)
+    check('an unenrolled mod reads a topic but gets no moderation tools',
+          status == 200 and 'Moderation:' not in page
+          and '/post/%s/edit' % post361 not in page, status)
+    status, _, _ = get_noredirect(probe_mod, hidden361)
+    check('an unenrolled mod cannot view a hidden topic', status == 404, status)
+    status, _, _ = get_noredirect(probe_mod, staff_forum361)
+    check('an unenrolled mod cannot view a staff-only forum', status == 404, status)
+    post_noredirect(probe_mod, '/post/%s/edit' % post361,
+                    {'csrf': csrf(page), 'title': 'zz361 taken', 'body': 'zz361 taken'})
+    post_noredirect(probe_mod, '/post/%s/delete' % post361, {'csrf': csrf(page)})
+    check('an unenrolled mod cannot edit or delete another member post',
+          sql("SELECT CONCAT(body_bbcode,'|',deleted) FROM posts WHERE id=%s" % post361)
+          == 'zz361 live|0')
+
     secret_m, _ = enroll(probe_mod)
     confirm(probe_mod, totp(secret_m))
+    status, _, page = get_noredirect(probe_mod, hidden361)
+    check('an enrolled mod views the hidden topic again',
+          status == 200 and 'Moderation:' in page, status)
+    check('an enrolled mod views the staff-only forum again',
+          get_noredirect(probe_mod, staff_forum361)[0] == 200)
     status, _, modpage = get_noredirect(probe_mod, '/mod')
     check('an enrolled mod reaches the ModCP', status == 200 and 'ModCP' in modpage)
 
@@ -2917,6 +2957,43 @@ try:
             shutil.rmtree(ro_dir, ignore_errors=True)
         for app in trees:
             shutil.rmtree(os.path.dirname(app), ignore_errors=True)
+
+    # --- a per-account cap on authenticator codes (#360) -------------------
+    # The per-IP limit alone gives every new address a fresh allowance.
+    capped = 'cap360probe'
+    set_policy('off')
+    owner = make_user(capped)
+    cap_secret, _ = enroll(owner)
+    _, cap_page = confirm(owner, totp(cap_secret))
+    cap_codes = re.search(r'id="recovery-codes"[^>]*>(.*?)</textarea>',
+                          cap_page, re.S).group(1).split()
+    account_key = '|mfa-totp:' + capped
+
+    def account_attempts():
+        return sql("SELECT IFNULL(MAX(attempts),0) FROM login_attempts"
+                   " WHERE ip='%s'" % account_key)
+
+    def try_factor(fields):
+        op, _, page = sign_in(capped)
+        return post(op, '/login/mfa', dict(fields, csrf=csrf(page)))[1]
+
+    try_factor({'code': 'nope'})
+    check('a wrong code counts against the account', account_attempts() == '1',
+          account_attempts())
+    # Nineteen more from addresses this test cannot send from.
+    sql("UPDATE login_attempts SET attempts=20 WHERE ip='%s'" % account_key)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%|mfa-verify:%s'" % capped)
+    sql("UPDATE mfa_credentials SET last_accepted_step=0 WHERE user_id=%s" % uid(capped))
+    page = try_factor({'code': totp(cap_secret)})
+    check('a correct code from a fresh address is refused at the account cap',
+          'Too many' in page and 'Log out' not in page)
+    page = try_factor({'recovery': cap_codes[0]})
+    check('a recovery code still signs the owner in', 'Log out' in page)
+    sql("UPDATE login_attempts SET last_at=NOW() - INTERVAL 16 MINUTE WHERE ip='%s'"
+        % account_key)
+    page = try_factor({'code': totp(cap_secret, offset=1)})
+    check('the account cap lapses after the window', 'Log out' in page)
+    sql("DELETE FROM login_attempts WHERE ip LIKE '%%%s'" % capped)
 
     # Ordering guarantee: the default suite order hides a broken shared board
     # because upgradetest (board-free) runs last. Whatever runs next must

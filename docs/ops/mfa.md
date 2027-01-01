@@ -98,6 +98,11 @@ fifteen minutes; the counter is keyed per IP and account and is separate from
 the password-login throttle. Enrollment confirmation has its own five-attempt
 throttle.
 
+Wrong authenticator-app codes are also counted per account, across all
+addresses: after 20 in a 15-minute window, codes are refused for that account
+until it lapses. Passkeys and recovery codes are not counted, so the owner can
+still sign in while someone else is guessing.
+
 ### Passkey sign-in
 
 When passkeys are available (secure Board URL, below) the login page also has a
@@ -223,7 +228,10 @@ applied until it passes. Protected actions:
 - adding, removing, installing, updating or refreshing plugin catalogs
 
 A member with no credential has nothing to prove, so their password-only flows
-stay as they were.
+stay as they were, with one exception: enrolling a first authenticator or
+passkey needs the password, proved in the same ten minutes (signing in with it
+counts). Otherwise the confirm screen asks for it, including when an
+enforcement policy sent the member to enrol.
 
 ## Super-admin MFA reset
 
