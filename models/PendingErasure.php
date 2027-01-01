@@ -220,7 +220,20 @@ final class PendingErasure
             return null;
         }
         $pdo = Db::pdo();
+        $userId = 0;
         try {
+            // The lock is taken before any row lock, in the same order as
+            // process(), so cancellation and an erasure trigger serialise.
+            $look = $pdo->prepare('SELECT user_id FROM erasure_cancels WHERE token_hash=? AND used_at IS NULL AND expires_at > ?');
+            $look->execute([hash('sha256', $token), date('Y-m-d H:i:s')]);
+            $owner = $look->fetchColumn();
+            if ($owner === false) {
+                return null;
+            }
+            $userId = (int) $owner;
+            if (!self::acquireLock($userId)) {
+                return null;
+            }
             return Db::transact(function () use ($pdo, $token): ?int {
                 $st = $pdo->prepare('SELECT id, user_id FROM erasure_cancels WHERE token_hash=? AND used_at IS NULL AND expires_at > ? FOR UPDATE');
                 $st->execute([hash('sha256', $token), date('Y-m-d H:i:s')]);
@@ -235,6 +248,10 @@ final class PendingErasure
         } catch (\Throwable $t) {
             self::logFailure('cancel with token', $t);
             return null;
+        } finally {
+            if ($userId > 0) {
+                self::releaseLock($userId);
+            }
         }
     }
 
@@ -243,6 +260,9 @@ final class PendingErasure
     {
         $pdo = Db::pdo();
         try {
+            if (!self::acquireLock($userId)) {
+                return false;
+            }
             return (bool) Db::transact(function () use ($pdo, $userId): bool {
                 $pdo->prepare('UPDATE erasure_cancels SET used_at=? WHERE user_id=? AND used_at IS NULL')
                     ->execute([date('Y-m-d H:i:s'), $userId]);
@@ -251,6 +271,8 @@ final class PendingErasure
         } catch (\Throwable $t) {
             self::logFailure('cancel after sign-in', $t);
             return false;
+        } finally {
+            self::releaseLock($userId);
         }
     }
 
@@ -291,12 +313,8 @@ final class PendingErasure
      */
     private static function process(int $userId, int $actorId, callable $allowed, int $wait = 10): ?ErasureResult
     {
-        $pdo = Db::pdo();
-        $lock = 'retrobb_erase_' . $userId;
         try {
-            $got = $pdo->prepare('SELECT GET_LOCK(?, ?)');
-            $got->execute([$lock, $wait]);
-            if ((int) $got->fetchColumn() !== 1) {
+            if (!self::acquireLock($userId, $wait)) {
                 return null;
             }
         } catch (\Throwable $t) {
@@ -312,17 +330,34 @@ final class PendingErasure
             if (!self::isPending($user) || !$allowed($user)) {
                 return new ErasureResult(false, 'not_due');
             }
-            $result = Erasure::run($userId, $actorId);
-            if (!$result->ran) {
+            // The pending mark is re-checked under Erasure::run()'s locked
+            // user read: a cancellation that committed after the decision
+            // above (for example from another trigger holding the same lock
+            // on this connection) must win.
+            $result = Erasure::run($userId, $actorId, static fn(array $user): bool => self::isPending($user));
+            if (!$result->ran && $result->refusal !== 'not_due') {
                 error_log('RetroBB pending erasure of member ' . $userId . ' not run: '
                     . ($result->refusal ?? $result->error ?? 'unknown'));
             }
             return $result;
         } finally {
-            try {
-                $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
-            } catch (\Throwable) {
-            }
+            self::releaseLock($userId);
+        }
+    }
+
+    /** Take the per-member named lock shared by erasure triggers and cancellation. */
+    private static function acquireLock(int $userId, int $wait = 10): bool
+    {
+        $got = Db::pdo()->prepare('SELECT GET_LOCK(?, ?)');
+        $got->execute(['retrobb_erase_' . $userId, $wait]);
+        return (int) $got->fetchColumn() === 1;
+    }
+
+    private static function releaseLock(int $userId): void
+    {
+        try {
+            Db::pdo()->prepare('SELECT RELEASE_LOCK(?)')->execute(['retrobb_erase_' . $userId]);
+        } catch (\Throwable) {
         }
     }
 

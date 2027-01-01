@@ -92,12 +92,16 @@ class Auth
     {
         self::startSession();
         session_regenerate_id(true);
+        // A sign-in or registration that switches accounts on this browser must
+        // not leave the previous member's remember-me cookie live; a same-member
+        // token (rememberResume() just rotated it) is left alone.
+        \RetroBB\Models\RememberToken::revokePresentedForOther((int) $user['id']);
         // Start both clocks here: validateSession() enforces them from now on.
         $_SESSION['auth_at'] = time();
         $_SESSION['seen_at'] = time();
         $_SESSION['credential'] = self::credential($user);
         unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
-            $_SESSION['webauthn_challenge']);
+            $_SESSION['webauthn_challenge'], $_SESSION['erasure_cancel']);
         // A new sign-in has not proven a factor yet; the challenge marks it.
         unset($_SESSION['mfa_recent_at']);
         $_SESSION['user'] = [
@@ -125,7 +129,8 @@ class Auth
         }
         unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential'],
             $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'],
-            $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch']);
+            $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch'],
+            $_SESSION['erasure_cancel']);
         session_regenerate_id(true);
     }
 

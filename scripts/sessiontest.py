@@ -587,6 +587,87 @@ else:
         login_as(opI, PROBE, 'remember-resetpass')
         check('a legacy-hash sign-in survives the next request', logged_in(opI))
 
+        # --- a shared browser switching accounts forgets the old one (#307) ---
+        # A stale login tab (or a shared browser) posts another account's
+        # credentials while the first account is remembered. The previous
+        # account's token must be revoked and its cookie cleared before any
+        # new one is issued, so the browser cannot fall back to it later.
+        PROBE_B = 'remember_probe_b'
+        probe_b_id = create_probe(PROBE_B)
+        if probe_b_id == 0:
+            note('shared-browser sign-in checks skipped: second probe missing')
+        else:
+            try:
+                clear_tokens(probe_id)
+                clear_tokens(probe_b_id)
+                cjS, opS = member_op()
+                login_as(opS, PROBE, 'remember-resetpass', remember=True)
+                old = cookie(cjS, REMEMBER)
+                old_value = old.value if old else ''
+                check('shared-browser setup: first account is remembered',
+                      old_value != '' and token_rows(probe_id) == 1)
+                home = get(opS, '/')[2]
+                post(opS, '/login', {'csrf': csrf(home), 'login': PROBE_B,
+                                     'password': PROBE_PW})
+                check('the second account is signed in', logged_in(opS))
+                check("signing in as another account revokes the first account's token",
+                      token_rows(probe_id) == 0)
+                check('signing in as another account clears the old remember cookie',
+                      cookie(cjS, REMEMBER) is None)
+                cjO, opO = cookie_from(old_value)
+                check('the old cookie cannot resume the first account', not logged_in(opO))
+
+                # The same switch with Remember me ticked for the new account.
+                clear_tokens(probe_id)
+                clear_tokens(probe_b_id)
+                cjR, opR = member_op()
+                login_as(opR, PROBE, 'remember-resetpass', remember=True)
+                old2 = cookie(cjR, REMEMBER)
+                old2_value = old2.value if old2 else ''
+                home = get(opR, '/')[2]
+                post(opR, '/login', {'csrf': csrf(home), 'login': PROBE_B,
+                                     'password': PROBE_PW, 'remember': '1'})
+                b_cookie = cookie(cjR, REMEMBER)
+                check('switching with Remember me ticked leaves only the new account remembered',
+                      token_rows(probe_id) == 0 and token_rows(probe_b_id) == 1
+                      and b_cookie is not None and b_cookie.value != old2_value,
+                      'A=%d B=%d' % (token_rows(probe_id), token_rows(probe_b_id)))
+                cjO2, opO2 = cookie_from(old2_value)
+                check("the previous account's cookie is dead after the remembered switch",
+                      not logged_in(opO2))
+
+                # Registration is a sign-in too: a stale registration tab must
+                # not leave the previously remembered account resumable.
+                captcha = sql("SELECT `value` FROM settings WHERE `key`='captcha_provider'")
+                if captcha == 'honeypot':
+                    clear_tokens(probe_id)
+                    clear_tokens(probe_b_id)
+                    cjG, opG = member_op()
+                    login_as(opG, PROBE, 'remember-resetpass', remember=True)
+                    old3 = cookie(cjG, REMEMBER)
+                    old3_value = old3.value if old3 else ''
+                    reg_name = 'remember_reg_probe'
+                    sql("DELETE FROM users WHERE username='%s'" % reg_name)
+                    home = get(opG, '/')[2]
+                    post(opG, '/register', {'csrf': csrf(home), 'username': reg_name,
+                                            'email': reg_name + '@example.com',
+                                            'password': PROBE_PW})
+                    reg_id = int(sql("SELECT id FROM users WHERE username='%s'" % reg_name) or 0)
+                    check("registering another account revokes the remembered account's token",
+                          reg_id > 0 and token_rows(probe_id) == 0, token_rows(probe_id))
+                    check('registering another account clears the old remember cookie',
+                          cookie(cjG, REMEMBER) is None)
+                    cjO3, opO3 = cookie_from(old3_value)
+                    check('the pre-registration cookie cannot resume the old account',
+                          not logged_in(opO3))
+                    sql("DELETE FROM users WHERE id=%d" % reg_id)
+                else:
+                    note('registration switch check skipped: captcha provider is ' + (captcha or '?'))
+            finally:
+                clear_tokens(probe_b_id)
+                sql('DELETE FROM bans WHERE user_id=%d' % probe_b_id)
+                sql("DELETE FROM users WHERE id=%d" % probe_b_id)
+
         # A ban reaches remembered browsers too. The long-lived admin session
         # can be swept by the 1-second GC windows above, so sign in again.
         login(admin, 'admin', 'admin123')
