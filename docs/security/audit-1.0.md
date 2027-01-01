@@ -504,7 +504,7 @@ matrix.
 | R-8 | Low | **Fixed** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. **Fixed** (#362). |
 | R-9 | Low | **Fixed** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. **Fixed** (#363). |
 | R-10 | Low | **Fixed** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). **Fixed** (#364). |
-| R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. |
+| R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. **Fixed** (#365). |
 | R-12 | Low | Informational | `trust_legacy_proxy_header` and `AppKey::write` (web process rewrites `config.php`, super + step-up) are new trust decisions added after the audit; constant AAD in `Crypto`; `Csrf::anonToken` Secure flag uses raw `$_SERVER['HTTPS']`; uploaded images are stored as-is without `nosniff`; `upgrade.md` omits `public/logos/`. |
 
 R-1 to R-4 were fixed after this review: `Mfa::resetForUser`/`activateTotp`/
@@ -515,7 +515,7 @@ account per hour; `Mfa::credentialState()` is tri-state (sign-in refuses,
 enrolment is demanded, remember-me does not resume on an unknown answer) and
 `ForumAccess` hides every forum when its table cannot be read. Regression
 tests: `sessiontest` section 9 (R-1 verified to fail without the fix, R-2,
-R-3); the R-4 paths are covered by review only. R-11 to R-12 remain open.
+R-3); the R-4 paths are covered by review only. R-12 remains open.
 
 Fixed after this review: issue #160 (stop consulting `HTTP_REFERER`) now reads
 the header through one blessed `Guard::refererPath()` helper.
