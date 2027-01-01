@@ -1,0 +1,1 @@
+- Changing a member's group, granting or revoking super-admin status, and uploading, enabling, disabling or uninstalling plugins or managing plugin catalogs now require a recent factor proof.

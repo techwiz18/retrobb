@@ -87,10 +87,15 @@ OVERVIEW_PREFIX = 'mfa_overview_%d' % os.getpid()
 ERASE_VICTIM = 'mfa_erase_victim'
 ERASE_PLAIN_VICTIM = 'mfa_erase_plain_victim'
 ERASE_PLAIN_ADMIN = 'mfa_erase_plain_admin'
+# Super-tier step-up probes (issue #303): a member for the group change and a
+# non-super admin for the super grant.
+GRANT_TARGET = 'mfa_grant_target'
+SUPER_TARGET = 'mfa_super_target'
 PROBE_USERS = [PROBE, ADMIN_PROBE, MOD_PROBE, MEMBER_PROBE, RESET_TARGET,
                PASSKEY_PROBE, PASSKEY_ONLY, EPOCH_PROBE, PW_RESET_PROBE,
                SHARED_PROBE, APPKEY_ADMIN, OVERVIEW_ADMIN, PWLESS, PWLESS_OLD, LIFE, LIFE_PW, LIFE_RESET,
-               ERASE_VICTIM, ERASE_PLAIN_VICTIM, ERASE_PLAIN_ADMIN]
+               ERASE_VICTIM, ERASE_PLAIN_VICTIM, ERASE_PLAIN_ADMIN,
+               GRANT_TARGET, SUPER_TARGET]
 BANNER = 'Two-step verification is required for staff'
 BANNER_EVERYONE = 'Two-step verification is required for every account'
 PASSKEY_ERROR = 'could not be added'
@@ -1552,6 +1557,138 @@ try:
               url.endswith('/admin/users') and uid(ERASE_PLAIN_VICTIM) == '0', url)
     finally:
         restore_stepup()
+
+    # --- super-tier role and plugin management require step-up (issue #303) --
+    set_policy('off')
+    make_user(GRANT_TARGET)
+    make_user(SUPER_TARGET, 'admin', 0)
+    grant_id = uid(GRANT_TARGET)
+    super_id = uid(SUPER_TARGET)
+    plug303 = 'zz303-stepup-%d' % os.getpid()
+    pdir303 = os.path.join(ROOT, 'plugins', plug303)
+    os.makedirs(pdir303)
+    with open(os.path.join(pdir303, 'plugin.json'), 'w') as f:
+        f.write('{"id":"%s","name":"%s","version":"0","description":"stepup probe","author":"test"}'
+                % (plug303, plug303))
+    with open(os.path.join(pdir303, 'bootstrap.php'), 'w') as f:
+        f.write('<?php\ndeclare(strict_types=1);\n')
+    catalog_row = sql(
+        "SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs'")
+    catalog_prev = sql(
+        "SELECT `value` FROM settings WHERE `key`='plugin_catalogs'")
+    _, _, admin_page = get(probe_admin, '/admin/users')
+    admin_csrf = csrf(admin_page)
+    users_stepup = ('/settings/security/stepup?next='
+                    + urllib.parse.quote('/admin/users', safe=''))
+    plugins_stepup = ('/settings/security/stepup?next='
+                      + urllib.parse.quote('/admin/plugins', safe=''))
+
+    set_stepup('1')
+    try:
+        time.sleep(2)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/user/%s/group' % grant_id,
+            {'csrf': admin_csrf, 'group': 'admin'})
+        check('changing a member group without recent auth goes to step-up',
+              status == 302 and loc == users_stepup, loc)
+        check('the refused group change leaves the member a member',
+              sql("SELECT user_group FROM users WHERE id=%s" % grant_id) == 'member')
+
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/user/%s/super' % super_id,
+            {'csrf': admin_csrf})
+        check('granting super without recent auth goes to step-up',
+              status == 302 and loc == users_stepup, loc)
+        check('the refused super grant leaves the admin non-super',
+              sql("SELECT is_super FROM users WHERE id=%s" % super_id) == '0')
+
+        sql("DELETE FROM plugins WHERE name='%s'" % plug303)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugin/' + plug303, {'csrf': admin_csrf})
+        check('enabling a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused enable leaves the plugin off',
+              sql("SELECT COUNT(*) FROM plugins WHERE name='%s'" % plug303) == '0')
+
+        sql("INSERT INTO plugins (name, enabled) VALUES ('%s', 1)" % plug303)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugin/' + plug303, {'csrf': admin_csrf})
+        check('disabling a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused disable leaves the plugin on',
+              sql("SELECT enabled FROM plugins WHERE name='%s'" % plug303) == '1')
+
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugin/%s/uninstall' % plug303,
+            {'csrf': admin_csrf})
+        check('uninstalling a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused uninstall leaves the plugin row and files',
+              sql("SELECT COUNT(*) FROM plugins WHERE name='%s'" % plug303) == '1'
+              and os.path.isdir(pdir303))
+
+        boundary = 'zz303' + os.urandom(8).hex()
+        body = ('--%s\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n%s\r\n'
+                '--%s--\r\n' % (boundary, admin_csrf, boundary)).encode()
+        sub = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(jar_of(probe_admin)), NoRedirect())
+        try:
+            r = sub.open(urllib.request.Request(
+                base + '/admin/plugins/upload', data=body,
+                headers={'Content-Type': 'multipart/form-data; boundary=' + boundary}))
+            status, loc = r.status, r.url
+        except urllib.error.HTTPError as e:
+            status, loc = e.code, e.headers.get('Location', '')
+        check('uploading a plugin without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+
+        sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303.json'})
+        check('adding a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused catalog add stores nothing',
+              sql("SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs'") == '0')
+
+        sql("INSERT INTO settings (`key`, `value`) VALUES"
+            " ('plugin_catalogs', 'https://example.invalid/zz303-existing.json')"
+            " ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)")
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/remove',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303-existing.json'})
+        check('removing a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        check('the refused catalog remove keeps the catalog',
+              sql("SELECT COUNT(*) FROM settings WHERE `key`='plugin_catalogs'"
+                  " AND `value` LIKE '%%zz303-existing%%'") == '1')
+
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/install',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303.json',
+             'id': 'zz303-none'})
+        check('installing from a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/update',
+            {'csrf': admin_csrf, 'url': 'https://example.invalid/zz303.json',
+             'id': 'zz303-none'})
+        check('updating from a catalog without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+        status, loc, _ = post_noredirect(
+            probe_admin, '/admin/plugins/catalog/refresh', {'csrf': admin_csrf})
+        check('refreshing catalogs without recent auth goes to step-up',
+              status == 302 and loc == plugins_stepup, loc)
+    finally:
+        restore_stepup()
+        sql("DELETE FROM plugins WHERE name='%s'" % plug303)
+        shutil.rmtree(pdir303, ignore_errors=True)
+        if catalog_row == '0':
+            sql("DELETE FROM settings WHERE `key`='plugin_catalogs'")
+        else:
+            sql("INSERT INTO settings (`key`, `value`) VALUES ('plugin_catalogs', '%s')"
+                " ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)"
+                % catalog_prev.replace("\\", "\\\\").replace("'", "\\'"))
 
     # --- an MFA reset evicts the target's live sessions ---------------------
     set_policy('off')
