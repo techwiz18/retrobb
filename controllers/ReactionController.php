@@ -21,8 +21,9 @@ class ReactionController
         // whether the post exists before authentication.
         Guard::requireLogin('/');
         $post = Post::find($postId);
-        if (!$post) {
-            redirect('/');
+        if (!$post || Post::isHiddenFromViewer($post)) {
+            // The same answer as a post in a hidden forum.
+            Guard::notFound('/post/' . $postId . '/react');
         }
         $topic = Topic::find((int) $post['topic_id']);
         $back = ($topic ? Slug::topicUrl($topic) : '/') . '#p' . $postId;

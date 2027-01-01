@@ -2,6 +2,8 @@
 declare(strict_types=1);
 // Front controller. All pretty URLs rewrite here.
 $root = dirname(__DIR__);
+// Before anything that needs the required PHP to parse (#355).
+require $root . '/core/php-version.php';
 require_once $root . '/core/Bootstrap.php';
 \RetroBB\Core\Bootstrap::web($root);
 
@@ -29,7 +31,7 @@ require $root . '/config.php';
 $needsInstall = false;
 try {
     \RetroBB\Core\Db::pdo()->query('SELECT 1 FROM users LIMIT 1');
-} catch (Throwable) {
+} catch (Throwable $e) {
     $needsInstall = true;
 }
 if ($needsInstall && !$onInstall) {
@@ -55,7 +57,7 @@ if ($forceHost === false) {
     try {
         $cfgHost = require $root . '/config.php';
         $forceHost = !empty($cfgHost['force_board_host']) ? '1' : '';
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         $forceHost = '';
     }
 }
@@ -155,6 +157,7 @@ $r->get('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::cl
 $r->post('#^/settings/security/stepup$#', [\RetroBB\Controllers\MfaController::class, 'stepUpSubmit']);
 $r->post('#^/settings/security/remove$#', [\RetroBB\Controllers\MfaController::class, 'removeCredential']);
 $r->post('#^/settings/security/regenerate$#', [\RetroBB\Controllers\MfaController::class, 'regenerateCodes']);
+$r->post('#^/settings/security/codes/dismiss$#', [\RetroBB\Controllers\MfaController::class, 'dismissCodes']);
 $r->get('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyNewForm']);
 $r->post('#^/settings/security/passkey/new$#', [\RetroBB\Controllers\MfaController::class, 'passkeyAdd']);
 $r->get('#^/members/([^/]+)$#', [\RetroBB\Controllers\ProfileController::class, 'show']);
@@ -252,12 +255,15 @@ $r->get('#^/viewtopic\.php$#', function () {
     $t = (int) ($_GET['t'] ?? 0);
     if ($t > 0) {
         $topic = \RetroBB\Models\Topic::find($t);
-        if ($topic) {
-            \RetroBB\Core\ForumAccess::requireView(
-                \RetroBB\Core\Auth::user(), (int) $topic['forum_id'], '/viewtopic.php'
-            );
-            redirect(\RetroBB\Core\Slug::topicUrl($topic), 301);
+        // Missing, hidden by permission and deleted all answer alike, and no
+        // redirect may carry a title the visitor cannot read.
+        if (!$topic || ((int) $topic['deleted'] === 1 && !\RetroBB\Core\Auth::hasStaffPowers())) {
+            \RetroBB\Core\Guard::notFound('/viewtopic.php');
         }
+        \RetroBB\Core\ForumAccess::requireView(
+            \RetroBB\Core\Auth::user(), (int) $topic['forum_id'], '/viewtopic.php'
+        );
+        redirect(\RetroBB\Core\Slug::topicUrl($topic), 301);
     }
     redirect('/');
 });

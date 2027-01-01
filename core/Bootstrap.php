@@ -23,6 +23,7 @@ final class Bootstrap
      * @var list<string>
      */
     public const FILES = [
+        'core/php-version.php',
         'core/Theme.php',
         'core/ThemePreview.php',
         'core/Settings.php',
@@ -34,6 +35,7 @@ final class Bootstrap
         'core/Erasure.php',
         'core/ErasureResult.php',
         'core/DataExport.php',
+        'core/Releases.php',
         'core/Auth.php',
         'core/Csrf.php',
         'core/B64.php',

@@ -13,7 +13,7 @@
 <div class="recent-list">
 <?php foreach ($topics as $t): ?>
   <div class="recent-row"><span>
-    <a href="<?= e(\RetroBB\Core\Slug::topicUrl($t)) ?>"><?= e($t['title']) ?></a><br><small class="muted"><?= e(\RetroBB\Core\BBCode::excerpt($t['snippet'] ?? '')) ?></small><br><small>in <a href="<?= e(\RetroBB\Core\Slug::forumUrl(['id' => $t['forum_id'], 'name' => $t['forum_name']])) ?>"><?= e($t['forum_name']) ?></a> · <?= (int) $t['posts_count'] ?> posts</small>
+    <a href="<?= e(\RetroBB\Core\Slug::topicUrl($t)) ?>"><?= e($t['title']) ?></a><br><small class="muted"><?= e(\RetroBB\Core\BBCode::excerpt($t['snippet'] ?? '')) ?></small><br><small>in <a href="<?= e(\RetroBB\Core\Slug::forumUrl(['id' => $t['forum_id'], 'name' => $t['forum_name']])) ?>"><?= e($t['forum_name']) ?></a> · <?= (int) $t['posts_count'] ?> <?= noun((int) $t['posts_count'], 'post') ?></small>
   </span><span class="recent-date"><?= time_html((string) $t['last_post_at']) ?></span></div>
 <?php endforeach; ?>
 </div>
