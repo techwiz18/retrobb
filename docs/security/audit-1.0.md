@@ -501,7 +501,7 @@ matrix.
 | R-5 | Low | **Fixed** | `GET /settings/security` consumes the one-time recovery-code display; session-state GETs listed in the matrix. **Fixed** (#359). |
 | R-6 | Low | **Fixed** | MFA code attempts throttled per IP+account only; no per-account counter. **Fixed** (#360). |
 | R-7 | Low | **Fixed** | Staff powers reached through member routes (edit/delete others' posts, view hidden content) skip the MFA enrolment gate (`Moderation::postActionError`, `TopicController::show`). **Fixed** (#361). |
-| R-8 | Low | **Open** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. **Fixed** (#362). |
+| R-8 | Low | **Fixed** | Forum permissions: reply/start do not imply view; breadcrumb ancestors of a hidden parent leak its name; `/viewtopic.php` and reactions distinguish missing from hidden (existence oracle); move/merge/bulk destinations check start/reply only. **Fixed** (#362). |
 | R-9 | Low | **Open** | Soft-deleted posts/topics remain editable, reportable and reactable by non-staff; alerts show hidden titles; merging a hidden source un-hides its posts. |
 | R-10 | Low | **Open** | First-factor enrolment needs no step-up or password (spec-level; a stolen session can enrol its own factor). |
 | R-11 | Low | **Open** | Importer builds its DSN from an unvalidated host (DSN injection, port-scan oracle); source credentials kept in session until finished. Super-only. |
