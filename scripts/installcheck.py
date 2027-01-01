@@ -15,6 +15,7 @@ import http.cookiejar
 import json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
+from _webtest import input_attrs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCK = os.path.join(ROOT, 'storage', 'installed.lock')
@@ -133,6 +134,19 @@ try:
     code, body, _ = req(op2, FRESH, '/install.php?step=database')
     m = re.search(r'name="csrf" value="([^"]+)"', body)
     check('database step renders a csrf token', bool(m))
+    if m:
+        secret = 'WrongDbPass-' + str(os.getpid())
+        code, body, _ = req(op2, FRESH, '/install.php', {
+            'form_step': 'database', 'csrf': m.group(1),
+            'mysql_host': 'retrobb-mysql', 'mysql_port': '3306', 'mysql_db': DB,
+            'mysql_user': 'retrobb', 'mysql_pass': secret,
+        }, method='POST')
+        check('failed database step stays on the database step',
+              'Could not connect to MySQL' in body and 'Host' in body, body[:160])
+        check('failed database step does not echo the password',
+              secret not in body
+              and (input_attrs(body, 'mysql_pass') or {}).get('value', '') in (None, ''),
+              'field value: %r' % ((input_attrs(body, 'mysql_pass') or {}).get('value'),))
     if m:
         code, body, _ = req(op2, FRESH, '/install.php', {
             'form_step': 'owner', 'csrf': m.group(1), 'admin_user': 'evil',
