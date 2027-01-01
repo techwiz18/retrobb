@@ -103,7 +103,7 @@ class Auth
         unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
             $_SESSION['webauthn_challenge'], $_SESSION['erasure_cancel']);
         // A new sign-in has not proven a factor yet; the challenge marks it.
-        unset($_SESSION['mfa_recent_at']);
+        unset($_SESSION['mfa_recent_at'], $_SESSION['password_at']);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -128,7 +128,7 @@ class Auth
             \RetroBB\Models\RememberToken::revokePresented();
         }
         unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential'],
-            $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'],
+            $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['password_at'], $_SESSION['mfa_new_codes'],
             $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch'],
             $_SESSION['erasure_cancel']);
         session_regenerate_id(true);
@@ -142,6 +142,22 @@ class Auth
     {
         self::startSession();
         $_SESSION['mfa_recent_at'] = time();
+    }
+
+    /**
+     * Record that the account password was just proven in this session. It is
+     * what stands in for a factor while the account has none (#364).
+     */
+    public static function markPasswordProven(): void
+    {
+        self::startSession();
+        $_SESSION['password_at'] = time();
+    }
+
+    /** Unix time of the last password proof in this session, or 0. */
+    public static function passwordProvenAt(): int
+    {
+        return self::startSession(false) ? (int) ($_SESSION['password_at'] ?? 0) : 0;
     }
 
     /** Unix time of the last factor proof in this session, or 0. */

@@ -81,9 +81,9 @@ class MfaController
                 []);
             return;
         }
-        // A first factor is initial enrollment; a second one swaps the safety
-        // net, so it needs a recent proof of the factor already enrolled.
-        self::requireRecent('/settings/security');
+        // A first factor needs the password, so a stolen session cannot plant
+        // one; a further one needs the factor already enrolled.
+        self::requireEnrollmentProof('/settings/security');
         $label = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 64);
         $_SESSION['mfa_enroll'] = [
             'secret' => Totp::generateSecret(),
@@ -99,7 +99,7 @@ class MfaController
         // The pending secret must not outlive the factor proof that started
         // the enrollment (audit L-1): ENROLL_TTL is longer than the step-up
         // window. A first factor has nothing to prove, so this is a no-op.
-        self::requireRecent('/settings/security/enroll');
+        self::requireEnrollmentProof('/settings/security/enroll');
         $me = Auth::user();
         $pending = $this->pendingEnrollment();
         if ($pending === null) {
@@ -114,7 +114,7 @@ class MfaController
         Guard::csrf('/settings/security/enroll');
         // Confirming swaps the authenticator, so it needs the same recent
         // proof as starting the enrollment (audit L-1).
-        self::requireRecent('/settings/security/enroll');
+        self::requireEnrollmentProof('/settings/security/enroll');
         $me = Auth::user();
         $pending = $this->pendingEnrollment();
         if ($pending === null) {
@@ -337,6 +337,11 @@ class MfaController
     {
         Guard::requireLogin('/settings/security');
         $me = Auth::user();
+        // No factor at all (not "unknown"): the password is the proof.
+        if (Mfa::credentialState((int) $me['id']) === false) {
+            $this->renderPasswordProof(null, $this->stepUpNext());
+            return;
+        }
         if (!Mfa::hasAnyCredential((int) $me['id'])) {
             Guard::flashThenReturn('/settings/security', 'Add a second factor first.');
         }
@@ -349,6 +354,19 @@ class MfaController
         Guard::csrf('/settings/security');
         $me = Auth::user();
         $next = $this->stepUpNext();
+        if (Mfa::credentialState((int) $me['id']) === false) {
+            $user = \RetroBB\Models\User::find((int) $me['id']);
+            $result = $user === null ? 'wrong'
+                : AuthController::confirmPassword($user, (string) ($_POST['password'] ?? ''));
+            if ($result !== 'ok') {
+                $this->renderPasswordProof($result === 'blocked'
+                    ? 'Too many attempts. Wait a few minutes and try again.'
+                    : 'That password did not match. Try again.', $next);
+                return;
+            }
+            Auth::markPasswordProven();
+            redirect($next);
+        }
         if (!Mfa::hasAnyCredential((int) $me['id'])) {
             Guard::flashThenReturn('/settings/security', 'Add a second factor first.');
         }
@@ -406,6 +424,25 @@ class MfaController
         redirect('/settings/security/stepup?next=' . rawurlencode(Guard::localPath($next)));
     }
 
+    /**
+     * requireRecent() for adding a factor: an account with none has only its
+     * password to prove, and must (#364).
+     */
+    private static function requireEnrollmentProof(string $next): void
+    {
+        $me = Auth::user();
+        if ($me === null) {
+            return;
+        }
+        if (Mfa::credentialState((int) $me['id']) !== false) {
+            self::requireRecent($next);
+            return;
+        }
+        if (!Mfa::passwordRecentlyProven()) {
+            redirect('/settings/security/stepup?next=' . rawurlencode(Guard::localPath($next)));
+        }
+    }
+
     public function removeCredential(): void
     {
         Guard::requireLogin('/settings/security');
@@ -440,8 +477,8 @@ class MfaController
     // --- passkeys (ticket #57) -------------------------------------------
 
     /**
-     * Show the registration page. Enrolling a first factor needs no step-up;
-     * adding a passkey to an account that already has one does.
+     * Show the registration page. A first factor needs a recent password,
+     * a further one a step-up with an enrolled factor.
      */
     public function passkeyNewForm(): void
     {
@@ -456,7 +493,7 @@ class MfaController
                 'Passkeys need HTTPS or localhost, so they are unavailable on this board URL.'
                 . ' Your authenticator app keeps working.');
         }
-        self::requireRecent('/settings/security/passkey/new');
+        self::requireEnrollmentProof('/settings/security/passkey/new');
         View::render('settings/passkey_new', $this->passkeyNewVars($me, null));
     }
 
@@ -475,7 +512,7 @@ class MfaController
                 'Passkeys need HTTPS or localhost, so they are unavailable on this board URL.'
                 . ' Your authenticator app keeps working.');
         }
-        self::requireRecent('/settings/security/passkey/new');
+        self::requireEnrollmentProof('/settings/security/passkey/new');
         $label = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 64);
         if ($label === '') {
             $label = 'Passkey';
@@ -632,6 +669,17 @@ class MfaController
     private function stepUpNext(): string
     {
         return Guard::localPath((string) ($_POST['next'] ?? $_GET['next'] ?? '/settings/security'));
+    }
+
+    private function renderPasswordProof(?string $error, string $next): void
+    {
+        View::render('settings/stepup', [
+            'error' => $error,
+            'next' => $next,
+            'passkeyOptions' => null,
+            'passwordOnly' => true,
+            'pageTitle' => "Confirm it's you — " . board_name(),
+        ]);
     }
 
     private function renderStepUp(?string $error, string $next, ?array $user = null): void
