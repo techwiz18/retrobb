@@ -4,6 +4,8 @@ declare(strict_types=1);
 // features -> owner -> done. One concern per screen; values travel in the
 // session until the final step writes config.php and migrates.
 $root = dirname(__DIR__);
+// Before anything that needs the required PHP to parse (#355).
+require $root . '/core/php-version.php';
 require_once $root . '/core/Bootstrap.php';
 \RetroBB\Core\Bootstrap::installer($root);
 
@@ -31,7 +33,7 @@ function installer_installed(string $root): bool
     }
     try {
         $pdo = Db::pdo();
-    } catch (\Throwable) {
+    } catch (\Throwable $e) {
         return true; // config present but DB unreachable: fail closed
     }
     // Any content means this is (or was) a real board: never re-open the
@@ -70,7 +72,7 @@ if ($installedNow && $force) {
         try {
             require_once $root . '/models/User.php';
             $freshForce = \RetroBB\Models\User::find((int) $forceUser['id']);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             $freshForce = null;
         }
     }
@@ -116,7 +118,7 @@ if ($needVerify && $verifiedAt <= time() - 900) {
                             'sections' => [['code' => $code]],
                             'footer' => ["It expires in 10 minutes. If it wasn't you, change your password at once."],
                         ]);
-                    } catch (\Throwable) {
+                    } catch (\Throwable $e) {
                         $vErrors[] = 'Could not send mail — check the board mail settings.';
                     }
                     if (!$vErrors) {
@@ -290,7 +292,7 @@ function try_db(array $values): array
     // allowed so 4-byte emoji survive. Best-effort — privilege failure is fine.
     try {
         $mysql->exec('ALTER DATABASE `' . $values['mysql_db'] . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-    } catch (Throwable) {
+    } catch (Throwable $e) {
     }
     return [true, null, $mysql];
 }
@@ -319,7 +321,7 @@ function installer_board_url_default(): string
 }
 
 $requirements = [
-    ['PHP 8.1 or newer', version_compare(PHP_VERSION, '8.1.0', '>='), false, 'running ' . PHP_VERSION],
+    ['PHP ' . RETROBB_MIN_PHP . ' or newer', version_compare(PHP_VERSION, RETROBB_MIN_PHP, '>='), false, 'running ' . PHP_VERSION],
     ['PDO MySQL driver', extension_loaded('pdo_mysql'), false, 'MySQL 8+ or MariaDB 10.6+ required'],
     ['mbstring', extension_loaded('mbstring'), false, 'for text handling'],
     ['storage/ writable', is_writable($root . '/storage') || (!is_dir($root . '/storage') && is_writable($root)), false, 'holds the install lock'],
@@ -468,7 +470,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
                 $db = '`' . $values['mysql_db'] . '`';
                 $dbStats['users'] = (int) $mysql->query("SELECT COUNT(*) c FROM $db.users")->fetch()['c'];
                 $dbStats['topics'] = (int) $mysql->query("SELECT COUNT(*) c FROM $db.topics")->fetch()['c'];
-            } catch (Throwable) {
+            } catch (Throwable $e) {
             }
             if (($dbStats['users'] > 0 || $dbStats['topics'] > 0) && empty($_POST['confirm_existing'])) {
                 $errors[] = 'This database already holds a board (' . $dbStats['users'] . ' users, ' . $dbStats['topics'] . ' topics).'
@@ -488,7 +490,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
                     if (!is_array($oldCfg)) {
                         $oldCfg = [];
                     }
-                } catch (\Throwable) {
+                } catch (\Throwable $e) {
                     $oldCfg = [];
                 }
             }
@@ -548,7 +550,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !$installed) {
                 // forum and a welcome thread (skipped for used databases).
                 try {
                     $catCount = (int) Db::pdo()->query('SELECT COUNT(*) c FROM categories')->fetch()['c'];
-                } catch (Throwable) {
+                } catch (Throwable $e) {
                     $catCount = 1;
                 }
                 if ($catCount === 0) {
