@@ -224,18 +224,35 @@ class Board
         return ['topics' => $st->fetchAll(), 'total' => $total];
     }
 
-    public static function stats(): array
+    /**
+     * Board totals. The public home page passes its viewer (null for a guest)
+     * and gets only posts/topics in forums that viewer may see. A caller that
+     * wants the whole board asks for it explicitly with $allForums = true; a
+     * default call is scoped to what a guest may see.
+     */
+    public static function stats(?array $viewer = null, bool $allForums = false): array
     {
         $pdo = Db::pdo();
         try {
+            $topicScope = $allForums ? null : ForumAccess::visibleSql($viewer, 'forum_id');
+            $postScope = $allForums ? null : ForumAccess::visibleSql($viewer, 't.forum_id');
             return [
                 'users' => (int) $pdo->query('SELECT COUNT(*) c FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql())->fetch()['c'],
-                'posts' => (int) $pdo->query('SELECT COUNT(*) c FROM posts WHERE deleted=0')->fetch()['c'],
-                'topics' => (int) $pdo->query('SELECT COUNT(*) c FROM topics WHERE deleted=0')->fetch()['c'],
+                'posts' => (int) $pdo->query(
+                    $postScope === null
+                        ? 'SELECT COUNT(*) c FROM posts WHERE deleted=0'
+                        : 'SELECT COUNT(*) c FROM posts p JOIN topics t ON t.id=p.topic_id WHERE p.deleted=0 AND ' . $postScope
+                )->fetch()['c'],
+                'topics' => (int) $pdo->query(
+                    $topicScope === null
+                        ? 'SELECT COUNT(*) c FROM topics WHERE deleted=0'
+                        : 'SELECT COUNT(*) c FROM topics WHERE deleted=0 AND ' . $topicScope
+                )->fetch()['c'],
                 'newest' => $pdo->query('SELECT username FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['username'] ?? '—',
                 'newest_id' => (int) ($pdo->query('SELECT id FROM users WHERE ' . \RetroBB\Core\DeletedUser::excludeSql() . ' ORDER BY id DESC LIMIT 1')->fetch()['id'] ?? 0),
             ];
-        } catch (\Throwable) {
+        } catch (\Throwable $t) {
+            error_log('RetroBB board statistics failed: ' . $t->getMessage());
             return ['users' => 0, 'posts' => 0, 'topics' => 0, 'newest' => '—'];
         }
     }

@@ -172,7 +172,7 @@ try:
     })
     code = upload(admin, zdata)
     check('zip upload succeeds', code == 200 and os.path.isdir(os.path.join(PLUGINS, UPP)), code)
-    check('uploaded plugin is staged disabled with no state row', row_state(UPP) == '0\t-1', row_state(UPP))
+    check('uploaded plugin is staged disabled with a state row', row_state(UPP) == '1\t0', row_state(UPP))
     check('installing a disabled plugin writes no SQL', not table_exists(T4))
     check('uploaded plugin with migration is not reported pending', not banner(admin))
     migrate(admin)

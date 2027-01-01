@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace RetroBB\Controllers\Admin;
 
+use RetroBB\Controllers\MfaController;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
@@ -51,6 +52,7 @@ class PluginsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/plugins');
+        MfaController::requireRecent('/admin/plugins');
         $actor = (int) Auth::user()['id'];
         $refuse = static function (string $reason) use ($actor): never {
             \RetroBB\Core\Modlog::log($actor, 'plugin_install_refused', 'plugin', 0, 'upload: ' . $reason);
@@ -83,6 +85,7 @@ class PluginsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin');
+        MfaController::requireRecent('/admin/plugins');
         $name = preg_replace('/[^A-Za-z0-9_-]/', '', $name);
         $dir = dirname(__DIR__, 2) . '/plugins/' . $name;
         if ($name === '' || !is_dir($dir)) {
@@ -115,6 +118,7 @@ class PluginsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin');
+        MfaController::requireRecent('/admin/plugins');
         $name = preg_replace('/[^A-Za-z0-9_-]/', '', $name);
         $dir = dirname(__DIR__, 2) . '/plugins/' . $name;
         if ($name === '' || !is_dir($dir)) {

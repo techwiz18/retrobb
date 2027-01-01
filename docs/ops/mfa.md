@@ -208,11 +208,15 @@ window has passed, the request is sent to `/settings/security/stepup` (the same
 challenge, throttle and generic errors as sign-in) and the change is not
 applied until it passes. Protected actions:
 
-- adding a further credential or passkey, or removing one
+- adding a further credential or passkey (starting, viewing or confirming the
+  pending enrollment), or removing one
 - regenerating recovery codes
 - changing password or email address
 - performing an MFA reset
 - entering AdminCP → Security and saving its policy
+- changing a member's group or granting/revoking the super-admin tier
+- uploading, enabling, disabling or uninstalling a plugin
+- adding, removing, installing, updating or refreshing plugin catalogs
 
 A member with no credential has nothing to prove, so their password-only flows
 stay as they were.
@@ -240,8 +244,8 @@ State-changing requests carry the board CSRF token.
 | --- | --- | --- |
 | GET | `/settings/security` | credentials, passkeys, recovery-code regeneration |
 | POST | `/settings/security/enroll` | start TOTP enrollment (step-up if a factor exists) |
-| GET | `/settings/security/enroll` | show the pending QR code, secret and `otpauth://` link |
-| POST | `/settings/security/enroll/confirm` | confirm a live code and store the credential |
+| GET | `/settings/security/enroll` | show the pending QR code, secret and `otpauth://` link (step-up if a factor exists) |
+| POST | `/settings/security/enroll/confirm` | confirm a live code and store the credential (step-up if a factor exists) |
 | GET, POST | `/settings/security/stepup` | prove a factor for recent authentication |
 | POST | `/settings/security/remove` | remove a credential or passkey |
 | POST | `/settings/security/regenerate` | replace unused recovery codes |

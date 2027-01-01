@@ -217,10 +217,15 @@ page (or flashes and returns) and the action never runs.
   members whose 14 days have ended; `Run now` on a staff member needs a super
   admin.
 
-- **Step-up and credential routes.** `/settings/security/*` POSTs,
-  `/admin/security*`, `/admin/user/N/mfa-reset`, direct member erasure
-  (`GET`/`POST /admin/user/N/erase`) and the profile email/password
-  POSTs carry the tier guard plus `MfaController::requireRecent` (step-up).
+- **Step-up and credential routes.** `/settings/security/*` POSTs and the
+  enrollment GET (`GET /settings/security/enroll`), `/admin/security*`,
+  `/admin/user/N/mfa-reset`, direct member erasure
+  (`GET`/`POST /admin/user/N/erase`), super-tier group and super grants
+  (`POST /admin/user/N/group`, `/admin/user/N/super`), plugin management
+  (`POST /admin/plugins/upload`, `/admin/plugin/NAME`,
+  `/admin/plugin/NAME/uninstall`) and catalog management
+  (`POST /admin/plugins/catalog*`), and the profile email/password POSTs
+  carry the tier guard plus `MfaController::requireRecent` (step-up).
   `/login/mfa` is public but needs an `mfa_pending` session;
   `POST /login/passkey` is public and the single-use challenge plus a
   user-verified assertion from a stored credential, with its user handle, is the

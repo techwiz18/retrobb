@@ -14,7 +14,7 @@ import sys
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _harness import check, finish
-from _webtest import session, get, post, request, csrf, login, sql
+from _webtest import session, get, post, request, csrf, login, sql, input_attrs
 
 NAME = os.environ.get('RETROBB_TEST_NAME', 'retrobb-test')
 STAMP = str(int(time.time()))
@@ -141,6 +141,21 @@ try:
           'Too many attempts' in html and 'Profile updated' not in html, html[:300])
     check('the blocked email change keeps the address',
           sql('SELECT email FROM users WHERE id=%d' % eid) == second)
+
+    # A stale token on the email-change form re-shows the submitted fields,
+    # but the current password is a secret and must not be echoed back.
+    secret = 'EmailSecret-' + STAMP
+    st, _, body = request(op, '/settings/profile', {
+        'csrf': 'stale-' + STAMP, 'form': 'profile', 'email': third,
+        'email_password': secret, 'bio': 'retry bio'})
+    check('stale profile token returns the retry page',
+          'Session expired' in body and st != 419, st)
+    check('stale profile token does not echo the current password',
+          secret not in body and (input_attrs(body, 'email_password') or {}).get('value', '') in (None, ''),
+          'field value: %r' % ((input_attrs(body, 'email_password') or {}).get('value'),))
+    check('retry page keeps the non-secret fields',
+          (input_attrs(body, 'email') or {}).get('value') == third
+          and (input_attrs(body, 'bio') or {}).get('value') == 'retry bio')
 
     # --- data export --------------------------------------------------------
     xname = TAG + 'x'

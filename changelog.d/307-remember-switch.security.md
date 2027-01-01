@@ -1,0 +1,1 @@
+- Signing in or registering as another account on a shared browser now revokes and clears the previous account's remember-me cookie, so ending the new session can no longer silently resume the old one.

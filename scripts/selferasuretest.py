@@ -18,6 +18,7 @@ removes them, the demoted-admin trick and the mail files afterwards.
 """
 import email
 import email.policy
+import json
 import os
 import re
 import subprocess
@@ -119,6 +120,17 @@ def member_session(name):
 
 def signed_in(op):
     return 'Log out' in get(op, '/')[2]
+
+
+def session_id(op):
+    for handler in op.handlers:
+        jar = getattr(handler, 'cookiejar', None)
+        if jar is None:
+            continue
+        for cookie in jar:
+            if cookie.name == 'PHPSESSID':
+                return cookie.value
+    return ''
 
 
 def request_erasure(op, password=PASSWORD):
@@ -308,6 +320,43 @@ try:
     check('an expired link is refused and nothing changes', is_pending(mid))
     check('a made-up token is refused',
           'invalid' in post(anon, '/erase-account/cancel', {'csrf': csrf(page), 'token': 'f' * 64})[1].lower())
+
+    # --- session state from a hold cannot outlive a normal sign-in (#306) ----
+    hp = 'sxh' + STAMP
+    hp_id = mkmember(hp)
+    made.append(hp_id)
+    request_erasure(member_session(hp))
+    hb = session()
+    _, _, lf = get(hb, '/login')
+    before_hold = session_id(hb)
+    post(hb, '/login', {'csrf': csrf(lf), 'login': hp, 'password': PASSWORD})
+    held_id = session_id(hb)
+    check('starting an erasure hold rotates the session id',
+          before_hold != '' and held_id != '' and before_hold != held_id,
+          '%s -> %s' % (before_hold, held_id))
+    check('the held browser sees only the cancel page',
+          'Erasure pending' in get(hb, '/login/erasure')[2])
+
+    # The same browser then signs in as another account and signs out.
+    bystander = 'sxj' + STAMP
+    bystander_id = mkmember(bystander)
+    made.append(bystander_id)
+    _, _, lf = get(hb, '/login')
+    post(hb, '/login', {'csrf': csrf(lf), 'login': bystander, 'password': PASSWORD})
+    check('the normal sign-in replaces the held visitor', signed_in(hb))
+    home = get(hb, '/')[2]
+    post(hb, '/logout', {'csrf': csrf(home)})
+    check('the ordinary account signed out', not signed_in(hb))
+    _, _, lf = get(hb, '/login')
+    post(hb, '/login/erasure', {'csrf': csrf(lf)})
+    check('a stale hold cannot cancel after another account signed in and out',
+          is_pending(hp_id) and not signed_in(hb))
+
+    out, err = php('\\RetroBB\\Core\\Auth::startSession(); '
+                   '$_SESSION["erasure_cancel"] = ["uid" => 1]; '
+                   '\\RetroBB\\Core\\Auth::logout(); '
+                   'echo isset($_SESSION["erasure_cancel"]) ? "set" : "unset"; session_destroy();')
+    check('signing out clears a left-over erasure hold', out == 'unset', out + err)
 
     # --- a failing database leaves a trace (CODING_STANDARDS) -------------------
     broken = ('class BadPdo extends \\PDO { public function __construct() {} '
@@ -552,6 +601,83 @@ try:
     check('the member_erased hook fired once from the three PHP triggers',
           num("SELECT COUNT(*) FROM settings WHERE `key` LIKE 'zz_%s_%%'" % TAG) <= 1)
     sql("DELETE FROM settings WHERE `key` LIKE 'zz_%s_%%'" % TAG)
+
+    # --- a cancellation that commits between decision and run wins (#305) ---
+    # process() holds the named lock, decides, then calls Erasure::run(), which
+    # locks the user row; cancellation clears erasure_requested_at. The pause
+    # is the existing $allowed callback seam on the private process() method,
+    # reached with reflection in this CLI check (no production test hook): it
+    # runs after the decision and before the run. The cancellation commits
+    # there, so the re-check under the locked row must refuse the erasure.
+    race_cancel = 'sxc' + STAMP
+    race_cancel_id = mkmember(race_cancel)
+    made.append(race_cancel_id)
+    make_pending(race_cancel_id, 3)
+    snippet = (
+        '$id = %d;'
+        '$m = new \\ReflectionMethod(\\RetroBB\\Models\\PendingErasure::class, "process");'
+        '$cancelled = null;'
+        '$res = $m->invoke(null, $id, $id, function (array $user) use (&$cancelled, $id): bool {'
+        ' $cancelled = \\RetroBB\\Models\\PendingErasure::cancelSignedIn($id); return true; });'
+        'echo json_encode(["cancelled" => $cancelled, "ran" => $res ? $res->ran : null, '
+        '"refusal" => $res ? $res->refusal : null]);'
+    ) % race_cancel_id
+    out, err = php(snippet)
+    try:
+        race_res = json.loads(out.split('\n')[-1])
+    except ValueError:
+        race_res = {}
+    check('the race fixture cancelled between decision and run',
+          race_res.get('cancelled') is True, out + err)
+    check('a cancellation that wins the race prevents the erasure',
+          race_res.get('ran') is False and race_res.get('refusal') == 'not_due', race_res)
+    check('the cancelled member still exists and is no longer pending',
+          exists(race_cancel_id) and not is_pending(race_cancel_id))
+
+    # A cancellation from another request waits for that same named lock.
+    lock_id = mkmember('sxl' + STAMP)
+    made.append(lock_id)
+    make_pending(lock_id, 3)
+    lock_name = 'retrobb_erase_%d' % lock_id
+    marker = os.path.join(ROOT, 'storage', 'zz_lock_' + STAMP)
+    release = os.path.join(ROOT, 'storage', 'zz_unlock_' + STAMP)
+    marker_in = '/app/storage/zz_lock_' + STAMP
+    release_in = '/app/storage/zz_unlock_' + STAMP
+    holder = subprocess.Popen(
+        ['docker', 'exec', NAME, 'php', '-r',
+         'require "/app/core/Bootstrap.php"; \\RetroBB\\Core\\Bootstrap::cli("/app");'
+         '$pdo = \\RetroBB\\Core\\Db::pdo();'
+         '$st = $pdo->prepare("SELECT GET_LOCK(?, 0)"); $st->execute([%s]);'
+         'file_put_contents(%s, "1");'
+         'for ($i = 0; $i < 400 && !file_exists(%s); $i++) { usleep(25000); }'
+         '$pdo->prepare("SELECT RELEASE_LOCK(?)")->execute([%s]);'
+         % (repr(lock_name).replace("'", '"'), repr(marker_in).replace("'", '"'),
+            repr(release_in).replace("'", '"'), repr(lock_name).replace("'", '"'))],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cancel_out = []
+    try:
+        for _ in range(100):
+            if os.path.exists(marker):
+                break
+            time.sleep(0.05)
+        check('the lock fixture holder acquired the erasure lock', os.path.exists(marker))
+        waiter = threading.Thread(target=lambda: cancel_out.append(
+            php('echo json_encode(\\RetroBB\\Models\\PendingErasure::cancelSignedIn(%d));' % lock_id)))
+        waiter.start()
+        time.sleep(0.7)
+        check('cancellation waits while the erasure trigger holds the lock',
+              is_pending(lock_id), pending_at(lock_id))
+        open(release, 'w').close()
+        waiter.join(15)
+    finally:
+        open(release, 'w').close()
+        holder.wait(timeout=15)
+        for path in (marker, release):
+            if os.path.exists(path):
+                os.remove(path)
+    check('the waiting cancellation succeeds once the lock is released',
+          bool(cancel_out) and cancel_out[0][0] == 'true' and not is_pending(lock_id),
+          cancel_out)
 
     # --- AdminCP: the page processes due members, lists the rest, Run now ------
     page_due = 'sxp' + STAMP

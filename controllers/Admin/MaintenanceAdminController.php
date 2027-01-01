@@ -17,7 +17,7 @@ class MaintenanceAdminController
         Guard::requireAdmin();
         $active = \RetroBB\Models\Moderation::activeBanCount();
         View::render('admin/dashboard', [
-            'stats' => \RetroBB\Models\Board::stats(),
+            'stats' => \RetroBB\Models\Board::stats(null, true),
             'openReports' => \RetroBB\Models\Report::openCount(Auth::user()),
             'activeBans' => $active,
             'installPresent' => is_file(dirname(__DIR__, 2) . '/public/install.php'),

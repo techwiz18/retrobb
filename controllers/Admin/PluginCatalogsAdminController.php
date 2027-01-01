@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace RetroBB\Controllers\Admin;
 
+use RetroBB\Controllers\MfaController;
 use RetroBB\Core\Auth;
 use RetroBB\Core\Db;
 use RetroBB\Core\Guard;
@@ -19,6 +20,7 @@ class PluginCatalogsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/plugins');
+        MfaController::requireRecent('/admin/plugins');
         $url = trim((string) ($_POST['url'] ?? ''));
         if (!PluginCatalog::allowedUrl($url)) {
             $_SESSION['flash_error'] = 'Catalog not added: use a full https:// address.';
@@ -47,6 +49,7 @@ class PluginCatalogsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/plugins');
+        MfaController::requireRecent('/admin/plugins');
         $url = trim((string) ($_POST['url'] ?? ''));
         $urls = PluginCatalog::urls();
         if (in_array($url, $urls, true)) {
@@ -64,6 +67,7 @@ class PluginCatalogsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/plugins');
+        MfaController::requireRecent('/admin/plugins');
         $actor = (int) Auth::user()['id'];
         $url = trim((string) ($_POST['url'] ?? ''));
         $id = trim((string) ($_POST['id'] ?? ''));
@@ -85,6 +89,7 @@ class PluginCatalogsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/plugins');
+        MfaController::requireRecent('/admin/plugins');
         $actor = (int) Auth::user()['id'];
         $url = trim((string) ($_POST['url'] ?? ''));
         $id = trim((string) ($_POST['id'] ?? ''));
@@ -104,6 +109,7 @@ class PluginCatalogsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/plugins');
+        MfaController::requireRecent('/admin/plugins');
         PluginCatalog::clearCache();
         redirect('/admin/plugins');
     }

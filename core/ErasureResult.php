@@ -9,6 +9,8 @@ final class ErasureResult
     /** Refusal reasons: nothing changed. */
     public const DELETED_USER = 'deleted_user';
     public const NOT_FOUND = 'not_found';
+    /** The member is no longer pending (for example, a cancellation won). */
+    public const NOT_DUE = 'not_due';
     public const SUPER_ADMIN = 'super_admin';
     public const LAST_ADMIN = 'last_admin';
     /** An active ban needs the board's app key to fingerprint the email. */

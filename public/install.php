@@ -666,7 +666,7 @@ if ($step === 'board' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
       <label>Port<br><input name="mysql_port" value="<?= e($values['mysql_port']) ?>" size="6"></label>
       <label>Database<br><input name="mysql_db" value="<?= e($values['mysql_db']) ?>"></label>
       <label>Username<br><input name="mysql_user" value="<?= e($values['mysql_user']) ?>"></label>
-      <label>Password<br><input type="password" name="mysql_pass" value="<?= e($values['mysql_pass']) ?>"></label>
+      <label>Password<br><input type="password" name="mysql_pass"></label>
     </div>
     <br><small class="muted">On shared hosting (cPanel etc.), create the database first under MySQL Databases and add your user to it with all privileges — then enter it here. If your user is allowed to, we'll create it for you instead.</small><br><br>
     <button class="btn" type="submit">Continue →</button>

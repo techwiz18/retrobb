@@ -1,0 +1,1 @@
+- Completing a pending authenticator-app enrollment now requires a recent factor proof, so a half-finished setup cannot outlive the step-up window.

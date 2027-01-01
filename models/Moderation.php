@@ -334,8 +334,15 @@ class Moderation
             Db::transact(function () use ($topics, $action, $destForumId, $actor, &$results, &$failure): void {
                 $flag = in_array($action, ['lock', 'unlock'], true) ? 'locked'
                     : (in_array($action, ['pin', 'unpin'], true) ? 'pinned' : '');
+                $verb = $flag !== '' ? $action : ($action === 'move' ? 'move' : 'delete');
                 foreach ($topics as $id => $topic) {
                     $title = (string) $topic['title'];
+                    // The staff-topic shield covers every bulk action, before
+                    // any "unchanged / already there" short-circuit.
+                    if ($err = self::staffTopicError($topic, $actor, \RetroBB\Core\Auth::isSuper(), $verb)) {
+                        $failure = [$id, $err];
+                        throw new \RuntimeException($err);
+                    }
                     if ($flag !== '') {
                         $want = ($action === 'lock' || $action === 'pin') ? 1 : 0;
                         if ((int) $topic[$flag] === $want) {
@@ -365,11 +372,6 @@ class Moderation
                     if ((int) $topic['deleted'] === 1) {
                         $results[$id] = ['ok' => true, 'message' => 'already deleted'];
                         continue;
-                    }
-                    // Same shield as the single-topic delete.
-                    if ($err = self::staffTopicError($topic, $actor, \RetroBB\Core\Auth::isSuper(), 'delete')) {
-                        $failure = [$id, $err];
-                        throw new \RuntimeException($err);
                     }
                     Topic::hide($id, $actor);
                     Modlog::log($actor, 'delete', 'topic', $id, mb_substr($title, 0, 150));

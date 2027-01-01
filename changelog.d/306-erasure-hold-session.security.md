@@ -1,0 +1,1 @@
+- Signing in or out now clears the pending-erasure cancel hold from the session, and starting that hold rotates the session id, so a hold left behind on a shared or fixed session can no longer cancel an erasure or sign someone in as the pending member.

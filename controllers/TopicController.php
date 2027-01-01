@@ -197,6 +197,7 @@ class TopicController
         ForumAccess::requireView(Auth::user(), (int) $topic['forum_id'], '/topic/' . $id . '/' . $flag);
         // POST-only: no token-via-URL fallback.
         Guard::csrf(Slug::topicUrl($topic));
+        self::staffTopicGuard($topic, $flag === 'pinned' ? 'pin' : 'lock');
         Topic::setFlags($id, $flag, ((int) $topic[$flag] === 1) ? 0 : 1);
         \RetroBB\Core\Modlog::log((int) Auth::user()['id'], (((int) $topic[$flag] === 1) ? 'un' : '') . $flag, 'topic', $id, mb_substr($topic['title'], 0, 150));
         redirect(Slug::topicUrl($topic));
@@ -323,6 +324,7 @@ class TopicController
         $me = Auth::user();
         ForumAccess::requireView($me, (int) $topic['forum_id'], '/topic/' . $id . '/move');
         Guard::csrf(Slug::topicUrl($topic));
+        self::staffTopicGuard($topic, 'move');
         $destId = (int) ($_POST['forum_id'] ?? 0);
         if (!ForumAccess::allowed($me, $destId, ForumAccess::START)) {
             Guard::forbidden('You cannot move topics into that forum.');
