@@ -23,4 +23,4 @@
   <?php if ($dashSuper): ?><a class="dash-card" href="<?= e(url('/admin/maintenance')) ?>"><b><?= icon('pin') ?> Maintenance</b><small>Database updates, content rebuilds</small></a><?php endif; ?>
   <?php \RetroBB\Core\Hooks::render_template_hook('admin_dashboard', []); ?>
 </div>
-<div class="statsbar"><b><?= (int) $stats['topics'] ?></b> topics · <b><?= (int) $stats['posts'] ?></b> posts · <b><?= (int) $stats['users'] ?></b> members · newest: <b><?= e($stats['newest']) ?></b></div>
+<div class="statsbar"><b><?= (int) $stats['topics'] ?></b> <?= noun((int) $stats['topics'], 'topic') ?> · <b><?= (int) $stats['posts'] ?></b> <?= noun((int) $stats['posts'], 'post') ?> · <b><?= (int) $stats['users'] ?></b> <?= noun((int) $stats['users'], 'member') ?> · newest: <b><?= e($stats['newest']) ?></b></div>

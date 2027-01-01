@@ -70,8 +70,9 @@ Passkeys and two-step verification**, or `/settings/security` directly.
    proposed secret, so a mistyped secret cannot lock the member out.
 3. **Save the recovery codes.** On the first successful enrollment — the first
    authenticator app or the first passkey — the board shows ten single-use
-   codes, grouped `xxxx-xxxx-xxxx-xxxx`; they are shown exactly once and only
-   hashes are stored.
+   codes, grouped `xxxx-xxxx-xxxx-xxxx`; only hashes are stored. The codes
+   stay on the Security page until the member confirms they are saved or signs
+   out.
 
 The Security page lists every enrolled credential and passkey with its label,
 created time and last-used time, so an unrecognised device is visible. Adding
@@ -96,6 +97,11 @@ failed. Five failed proofs within fifteen minutes lock the challenge for
 fifteen minutes; the counter is keyed per IP and account and is separate from
 the password-login throttle. Enrollment confirmation has its own five-attempt
 throttle.
+
+Wrong authenticator-app codes are also counted per account, across all
+addresses: after 20 in a 15-minute window, codes are refused for that account
+until it lapses. Passkeys and recovery codes are not counted, so the owner can
+still sign in while someone else is guessing.
 
 ### Passkey sign-in
 
@@ -216,10 +222,16 @@ applied until it passes. Protected actions:
 - entering AdminCP → Security and saving its policy
 - changing a member's group or granting/revoking the super-admin tier
 - uploading, enabling, disabling or uninstalling a plugin
+- saving the board, spam, feature or theme settings, and resetting a theme
+- testing or running an import
+- running database updates or the content repair
 - adding, removing, installing, updating or refreshing plugin catalogs
 
 A member with no credential has nothing to prove, so their password-only flows
-stay as they were.
+stay as they were, with one exception: enrolling a first authenticator or
+passkey needs the password, proved in the same ten minutes (signing in with it
+counts). Otherwise the confirm screen asks for it, including when an
+enforcement policy sent the member to enrol.
 
 ## Super-admin MFA reset
 
@@ -249,6 +261,7 @@ State-changing requests carry the board CSRF token.
 | GET, POST | `/settings/security/stepup` | prove a factor for recent authentication |
 | POST | `/settings/security/remove` | remove a credential or passkey |
 | POST | `/settings/security/regenerate` | replace unused recovery codes |
+| POST | `/settings/security/codes/dismiss` | hide new recovery codes once saved |
 | GET, POST | `/settings/security/passkey/new` | register a passkey |
 | GET, POST | `/login/mfa` | sign-in challenge after the password |
 | GET | `/login/passkey` | fresh assertion challenge for the login page's passkey button (404 on an insecure Board URL) |

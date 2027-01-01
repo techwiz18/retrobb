@@ -207,7 +207,7 @@ class BBCode
     /** Collapse nested [quote] blocks (deepest first) so replies quote one level. */    public static function stripQuotes(string $bbcode, string $placeholder = '[…]'): string
     {
         for ($i = 0; $i < 10; $i++) {
-            $next = (string) preg_replace('/\[quote[^\]]*\].*?\[\/quote\]/is', $placeholder, $bbcode);
+            $next = (string) preg_replace('/\[quote[^\]]*\](?:(?!\[quote[^\]]*\]).)*?\[\/quote\]/is', $placeholder, $bbcode);
             if ($next === $bbcode) {
                 break;
             }

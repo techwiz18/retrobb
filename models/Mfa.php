@@ -23,6 +23,12 @@ final class Mfa
     /** Failed factor proofs allowed per IP+account before a 15-minute pause. */
     public const MAX_SIGNIN_FAILURES = 5;
 
+    /** Wrong authenticator codes allowed per account, from all addresses
+     *  together, before a 15-minute pause (#360). Passkeys and recovery codes
+     *  are not counted, so a guesser cannot lock the owner out. */
+    public const MAX_ACCOUNT_TOTP_FAILURES = 20;
+    public const ACCOUNT_THROTTLE_PREFIX = 'mfa-totp:';
+
     /** Throttle-key prefixes shared by the challenge, step-up and erasure cleanup. */
     public const VERIFY_THROTTLE_PREFIX = 'mfa-verify:';
     public const ENROLL_THROTTLE_PREFIX = 'mfa-enroll:';
@@ -38,6 +44,12 @@ final class Mfa
     public static function recentlyAuthenticated(): bool
     {
         $at = Auth::mfaRecentAt();
+        return $at > 0 && time() - $at <= self::stepUpWindow();
+    }
+
+    public static function passwordRecentlyProven(): bool
+    {
+        $at = Auth::passwordProvenAt();
         return $at > 0 && time() - $at <= self::stepUpWindow();
     }
 

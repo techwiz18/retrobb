@@ -20,7 +20,7 @@ class ReportController
     {
         Guard::requireLogin('/post/' . $postId . '/report');
         $post = Post::find($postId);
-        if (!$post) {
+        if (!$post || Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/report');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');
@@ -31,7 +31,7 @@ class ReportController
     {
         Guard::requireLogin('/post/' . $postId . '/report');
         $post = Post::find($postId);
-        if (!$post) {
+        if (!$post || Post::isHiddenFromViewer($post)) {
             Guard::notFound('/post/' . $postId . '/report');
         }
         ForumAccess::requireView(Auth::user(), (int) $post['forum_id'], '/post/' . $postId . '/report');

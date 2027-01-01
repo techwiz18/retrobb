@@ -249,7 +249,7 @@ check('sqli slug 404', code == 404, 'got %s' % code)
 code, curl, body, _ = get(mem, '/viewtopic.php?t=%s%%20OR%%201%%3D1' % tid)
 check('legacy redirect safe', '/topic/' in curl and 'Fatal' not in body, 'at %s' % curl)
 code, curl, body, _ = get(mem, '/viewtopic.php?t=999999')
-check('legacy missing topic lands home', curl.rstrip('/') == base or curl.endswith('/'), 'at %s' % curl)
+check('legacy missing topic is a 404, like a hidden one', code == 404, 'got %s' % code)
 code, body, _ = raw(mem, 'POST', '/login', {'csrf': tokM, 'login': "' OR '1'='1", 'password': 'x', 'next': '/'})
 check('sqli login fails cleanly', 'Invalid login' in body)
 
