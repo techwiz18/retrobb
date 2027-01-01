@@ -420,6 +420,12 @@ function fetch_release_page(int $page): ?string
     return null;
 }
 
+/** The noun for a count: "post" for one, otherwise "posts" (#349). */
+function noun(int $count, string $singular): string
+{
+    return $count === 1 ? $singular : $singular . 's';
+}
+
 /** Board-wide feature flag (definitions in core/Settings.php). Unknown features default ON (opt-out model). */
 function feature(string $name): bool
 {

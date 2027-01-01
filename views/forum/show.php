@@ -10,7 +10,7 @@
   <?php else: ?>
     <span class="muted">New topics are closed in this forum.</span>
   <?php endif; ?>
-  <span class="muted"><?= $total ?> topics · page <?= $page->page() ?>/<?= $page->pageCount() ?></span>
+  <span class="muted"><?= $total ?> <?= noun((int) $total, 'topic') ?> · page <?= $page->page() ?>/<?= $page->pageCount() ?></span>
 </div>
 <?php if ($children): ?>
 <h2 class="maintitle">Sub-forums</h2>

@@ -28,6 +28,7 @@ class ThemeAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/theme');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/theme');
         $skins = \RetroBB\Core\Theme::skins();
         $skin = in_array((string) ($_POST['skin'] ?? ''), $skins, true) ? (string) $_POST['skin'] : 'classic';
         $mode = in_array((string) ($_POST['mode'] ?? ''), \RetroBB\Core\Theme::MODES, true) ? (string) $_POST['mode'] : 'light';
@@ -100,6 +101,7 @@ class ThemeAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/theme');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/theme');
         if (!in_array($skin, \RetroBB\Core\Theme::skins(), true)) {
             Guard::notFound('/admin/theme');
         }
@@ -119,6 +121,7 @@ class ThemeAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin/theme');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/theme');
         $upsert = Db::pdo()->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)');
         $upsert->execute(['theme_overrides', '']);
         foreach (\RetroBB\Core\Theme::skins() as $sk) {

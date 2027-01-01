@@ -102,8 +102,9 @@ class Auth
         $_SESSION['credential'] = self::credential($user);
         unset($_SESSION['mfa_pending'], $_SESSION['mfa_new_codes'], $_SESSION['mfa_enroll'],
             $_SESSION['webauthn_challenge'], $_SESSION['erasure_cancel']);
+        self::forgetImportSource();
         // A new sign-in has not proven a factor yet; the challenge marks it.
-        unset($_SESSION['mfa_recent_at']);
+        unset($_SESSION['mfa_recent_at'], $_SESSION['password_at']);
         $_SESSION['user'] = [
             'id' => (int) $user['id'],
             'username' => $user['username'],
@@ -128,9 +129,10 @@ class Auth
             \RetroBB\Models\RememberToken::revokePresented();
         }
         unset($_SESSION['user'], $_SESSION['auth_at'], $_SESSION['seen_at'], $_SESSION['credential'],
-            $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['mfa_new_codes'],
+            $_SESSION['mfa_pending'], $_SESSION['mfa_recent_at'], $_SESSION['password_at'], $_SESSION['mfa_new_codes'],
             $_SESSION['mfa_enroll'], $_SESSION['webauthn_challenge'], $_SESSION['mfa_epoch'],
             $_SESSION['erasure_cancel']);
+        self::forgetImportSource();
         session_regenerate_id(true);
     }
 
@@ -142,6 +144,38 @@ class Auth
     {
         self::startSession();
         $_SESSION['mfa_recent_at'] = time();
+    }
+
+    /**
+     * Record that the account password was just proven in this session. It is
+     * what stands in for a factor while the account has none (#364).
+     */
+    public static function markPasswordProven(): void
+    {
+        self::startSession();
+        $_SESSION['password_at'] = time();
+    }
+
+    /** Drop the importer's source-database credentials from the session. */
+    public static function forgetImportSource(): void
+    {
+        unset($_SESSION['import_cfg'], $_SESSION['import_cfg_at'], $_SESSION['import_token'],
+            $_SESSION['import_tally'], $_SESSION['import_started']);
+    }
+
+    /** They lapse 30 minutes after the last step of a run (#365). */
+    private static function expireImportSource(): void
+    {
+        $ttl = (int) \setting('import_credential_seconds', '0');
+        if (time() - (int) ($_SESSION['import_cfg_at'] ?? 0) > ($ttl > 0 ? $ttl : 1800)) {
+            self::forgetImportSource();
+        }
+    }
+
+    /** Unix time of the last password proof in this session, or 0. */
+    public static function passwordProvenAt(): int
+    {
+        return self::startSession(false) ? (int) ($_SESSION['password_at'] ?? 0) : 0;
     }
 
     /** Unix time of the last factor proof in this session, or 0. */
@@ -173,6 +207,16 @@ class Auth
     {
         $u = self::user();
         return $u !== null && in_array($u['user_group'], ['admin', 'mod'], true);
+    }
+
+    /**
+     * Staff, and free to act as staff: an account an MFA policy names has no
+     * powers on member routes until it enrolls (#361). Staff pages use
+     * Guard, which sends the same account to enrollment.
+     */
+    public static function hasStaffPowers(): bool
+    {
+        return self::isMod() && !\RetroBB\Models\Mfa::enrollmentRequired(self::user());
     }
 
     /** Unrestricted tier: flagged super admins (first admin bootstrapped). */
@@ -269,6 +313,9 @@ class Auth
         }
         if (!empty($_SESSION['mfa_pending'])) {
             self::expireMfaPending();
+        }
+        if (isset($_SESSION['import_cfg'])) {
+            self::expireImportSource();
         }
         if (empty($_SESSION['user'])) {
             if (empty($_COOKIE[\RetroBB\Models\RememberToken::COOKIE]) || !self::rememberResume()) {

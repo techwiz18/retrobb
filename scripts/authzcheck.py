@@ -697,6 +697,7 @@ try:
         ('mfa step-up', '/settings/security/stepup'),
         ('mfa remove factor', '/settings/security/remove'),
         ('mfa regenerate codes', '/settings/security/regenerate'),
+        ('mfa dismiss codes', '/settings/security/codes/dismiss'),
         ('mfa add passkey', '/settings/security/passkey/new'),
     ):
         drive(name + ' (tier only)', 'member', path, lambda who: {}, stale=True)
