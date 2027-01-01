@@ -12,7 +12,7 @@ A MINOR may raise the minimum PHP version. This is the one case where an upgrade
 
 - Every version being dropped is past PHP's own end of life (security support has ended).
 - The raise was announced in the changelog of an earlier release.
-- The release being upgraded from already refuses an unsupported version with a clear message instead of a parse error (#355), so the check's own files must keep parsing on versions below the floor.
+- The release that raises it refuses an unsupported version with a clear message instead of a parse error (#355). Its files are the ones running after an upload, so the files that run before the check must keep parsing on versions below the floor.
 
 A PATCH never raises it. Reaching end of life permits a raise; it does not require one.
 
