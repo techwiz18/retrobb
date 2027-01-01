@@ -4,6 +4,58 @@ What changed for board administrators and operators, release by release. For int
 
 ## [Unreleased]
 
+## [1.0.4] - 2027-01-01
+
+### Fixed
+- The update check compares version numbers instead of taking the most
+  recently published release. The dashboard shows the newest release on your
+  board's own series and, separately, a newer series if there is one.
+- A server running an unsupported PHP version now shows a short page naming the
+  required and running versions, instead of a parse error or blank page. The
+  installer and `bin/migrate.php` say the same.
+- The reply box, post edit box and avatar file and URL fields now have
+  accessible labels for screen readers.
+- Counts of one read "1 post", "1 topic", "1 view" and "1 member".
+- The reply, new topic and post edit forms warn before you leave the page with
+  unsent changes, as private message forms already did.
+- The Quote button quotes the post's BBCode source, so formatting survives and
+  nested quotes are collapsed to `[…]` instead of being flattened into the quote.
+### Security
+- Under Apache, files are served with `X-Content-Type-Options: nosniff`,
+  uploads included; the skin and theme switcher cookie is marked Secure behind
+  a trusted HTTPS proxy; and the upgrade guide now keeps `public/logos/`.
+- The importer accepts only a plain host name or address for the source
+  database, reports every connection failure with the same message (details go
+  to the PHP error log), and drops the source credentials when you return to
+  the start, sign out, or leave a run idle for 30 minutes.
+- Setting up a first authenticator app or passkey now needs your password,
+  entered in the last ten minutes, so a stolen session cannot add one.
+- Members can no longer edit, report or react to deleted posts or topics, and
+  alerts no longer show the title of a deleted topic. Merging or splitting a
+  deleted topic into a visible one is refused; restore it first.
+- Hidden forums no longer leak: breadcrumbs omit forums you cannot view, old
+  `viewtopic.php` links and reactions answer the same for hidden and missing
+  items, and reply or start permission now requires view permission, including
+  as the destination of a move, merge or bulk action.
+- A moderator or administrator who still has to set up two-step verification
+  under the board's policy now has no staff powers on ordinary pages either:
+  no viewing hidden content or staff-only forums, and no editing or deleting
+  other members' posts, until they enrol.
+- Wrong authenticator-app codes are now limited per account as well as per
+  address (20 in 15 minutes). Passkeys and recovery codes still work while the
+  limit is reached.
+- New recovery codes stay on the Security page until the member confirms they
+  have saved them, so another visit or an unsolicited
+  link can no longer use up the only display.
+- Saving board, spam, feature and theme settings, resetting a theme, testing or
+  running an import, and running database updates or the content repair now
+  need a recently proved second factor for accounts that have one.
+### Upgrading
+- RetroBB 1.1 will require PHP 8.3 or newer. RetroBB 1.0.x continues to run on
+  8.1. Check your host's PHP version before upgrading. 1.0.x gets security and
+  serious bug fixes for 6 months after 1.1.0, then security fixes only for
+  another 6.
+
 ## [1.0.3] - 2027-01-01
 ### Security
 - Registration and profile email changes now refuse the Deleted user's reserved addresses, and the Deleted user account is created with a generated non-deliverable address, so a member holding the old address can no longer block Database updates or erasure.
@@ -712,6 +764,8 @@ Social batch plus board control. Tinkerers welcome; not production-hardened yet.
 - Installer writes an allowlisted skin; urlencode hrefs and layout class escaped.
 
 ## [Unreleased]
+
+## [1.0.4] - 2027-01-01
 - Fixed: `php bin/migrate.php --seed` on a fresh database created the demo
   `admin` account without the super-admin tier, so AdminCP → Settings,
   Features, and Spam protection returned 403 on a brand-new board until

@@ -15,7 +15,6 @@ order: 80
 <div class="cat-row">Known gaps</div>
 <div class="panel">
 <ul>
-<li><strong>Open audit findings:</strong> some low-severity findings from the <a href="{{root}}docs/security.html">1.0 security audit</a>, plus #343 (a follow-up to the 2026-12-27 audit), are still open.</li>
 <li><strong>Importers</strong> handle phpBB 3.x, SMF 2.x and MyBB 1.8. They flatten sub-forums deeper than the board allows and skip polls, attachments, PMs, bans, avatars and permissions. Retries are safe: re-running a stopped or finished import skips what it already created.</li>
 <li><strong>Avatars</strong> need the GD extension to resize; without it, uploads that exceed the size caps are rejected, not scaled.</li>
 <li><strong>Back up first.</strong> Upgrades are drop-in, but dump the database and copy <code>config.php</code> anyway.</li>
