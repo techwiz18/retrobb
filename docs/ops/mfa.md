@@ -71,8 +71,8 @@ Passkeys and two-step verification**, or `/settings/security` directly.
 3. **Save the recovery codes.** On the first successful enrollment — the first
    authenticator app or the first passkey — the board shows ten single-use
    codes, grouped `xxxx-xxxx-xxxx-xxxx`; only hashes are stored. The codes
-   stay on the Security page until the member confirms they are saved, and for
-   at most 15 minutes after first being shown.
+   stay on the Security page until the member confirms they are saved or signs
+   out.
 
 The Security page lists every enrolled credential and passkey with its label,
 created time and last-used time, so an unrecognised device is visible. Adding

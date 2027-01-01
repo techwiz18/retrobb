@@ -33,9 +33,6 @@ class MfaController
     /** Failed confirmations allowed per IP+account before a 15-minute pause. */
     private const ENROLL_MAX_FAILURES = 5;
 
-    /** How long new recovery codes stay viewable after first being shown. */
-    private const CODES_TTL = 900;
-
     public function securityPage(): void
     {
         Guard::requireLogin('/settings/security');
@@ -48,7 +45,7 @@ class MfaController
     {
         Guard::requireLogin('/settings/security');
         Guard::csrf('/settings/security');
-        unset($_SESSION['mfa_new_codes'], $_SESSION['mfa_new_codes_seen']);
+        unset($_SESSION['mfa_new_codes']);
         redirect('/settings/security');
     }
 
@@ -56,28 +53,18 @@ class MfaController
     private static function showCodes(array $codes): void
     {
         $_SESSION['mfa_new_codes'] = $codes;
-        unset($_SESSION['mfa_new_codes_seen']);
     }
 
     /**
      * The set awaiting dismissal. Viewing does not use it up: any GET would
-     * (#359). It still lapses a while after it was first on screen, so plain
-     * codes do not sit in the session for the rest of its life.
+     * (#359). It goes with dismissal, sign-out or the session.
      *
      * @return string[]
      */
     private static function pendingCodes(): array
     {
         $codes = $_SESSION['mfa_new_codes'] ?? null;
-        if (!is_array($codes)) {
-            return [];
-        }
-        $seen = (int) ($_SESSION['mfa_new_codes_seen'] ??= time());
-        if (time() - $seen > self::CODES_TTL) {
-            unset($_SESSION['mfa_new_codes'], $_SESSION['mfa_new_codes_seen']);
-            return [];
-        }
-        return $codes;
+        return is_array($codes) ? $codes : [];
     }
 
     public function startEnrollment(): void

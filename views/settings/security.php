@@ -3,7 +3,7 @@
 <h1 class="maintitle">Security</h1>
 <?php if (!empty($error)): ?><div class="flash-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($codes !== []): ?>
-<div class="flash-ok">Save these recovery codes now — each works once. They stay on this page until you confirm you have saved them, for up to 15 minutes.</div>
+<div class="flash-ok">Save these recovery codes now — each works once. They stay on this page until you confirm you have saved them.</div>
 <form class="form narrow">
   <label>Recovery codes<br>
   <textarea id="recovery-codes" readonly rows="<?= count($codes) ?>" style="width:100%;font-family:monospace"><?= e(implode("\n", $codes)) ?></textarea></label><br><br>
