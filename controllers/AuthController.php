@@ -91,6 +91,7 @@ class AuthController
             return 'wrong';
         }
         self::loginCleared($tkey);
+        Auth::markPasswordProven();
         return 'ok';
     }
 
@@ -117,6 +118,7 @@ class AuthController
         }
         $user = User::find($res['id']);
         Auth::login($user);
+        Auth::markPasswordProven();
         // Best effort: the account exists and works for reading either way.
         $sent = $user ? self::sendActivation($user) : false;
         $_SESSION['flash_ok'] = $sent
@@ -328,6 +330,10 @@ class AuthController
             ErasureController::holdForCancel($user, $proofComplete);
         }
         Auth::login($user);
+        // A second factor is only ever asked for after the password.
+        if ($proof !== self::PROOF_PASSKEY) {
+            Auth::markPasswordProven();
+        }
         if ($proofComplete) {
             // Protected changes are open for the step-up window.
             Auth::markMfaRecent();

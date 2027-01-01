@@ -70,8 +70,11 @@ class Notification
         $cnt->execute([$userId]);
         $total = (int) $cnt->fetch()['c'];
         $offset = max(0, ($page - 1) * $perPage);
+        // A deleted topic's title is staff-only (#363); the view says "a
+        // deleted topic" when there is none.
+        $title = \RetroBB\Core\Auth::hasStaffPowers() ? 't.title' : 'IF(t.deleted=1, NULL, t.title)';
         $st = $pdo->prepare(
-            'SELECT n.*, a.username AS actor_name, t.title AS topic_title FROM notifications n LEFT JOIN users a ON a.id=n.actor_id LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=?' . $filter . ' ORDER BY n.id DESC LIMIT ? OFFSET ?'
+            'SELECT n.*, a.username AS actor_name, ' . $title . ' AS topic_title FROM notifications n LEFT JOIN users a ON a.id=n.actor_id LEFT JOIN topics t ON t.id=n.topic_id WHERE n.user_id=?' . $filter . ' ORDER BY n.id DESC LIMIT ? OFFSET ?'
         );
         $st->bindValue(1, $userId, \PDO::PARAM_INT);
         $st->bindValue(2, $perPage, \PDO::PARAM_INT);

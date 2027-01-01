@@ -100,11 +100,9 @@ class SettingsAdminController
         // settings POST can never write captcha rows, nor spam a board name.
         $return = (string) ($_POST['return'] ?? '');
         $page = in_array($return, ['spam', 'security'], true) ? $return : 'settings';
-        if ($page === 'security') {
-            // Same recent-factor rule as opening the security area: a direct
-            // POST must not sidestep the step-up the page asks for.
-            \RetroBB\Controllers\MfaController::requireRecent('/admin/security');
-        }
+        // Same recent-factor rule for every settings page: a hijacked session
+        // must not change the board without it (#343).
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/' . $page);
         $pdo = Db::pdo();
         $upsert = $pdo->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)');
         $wasClosed = setting('board_closed', '0') === '1';
@@ -142,6 +140,7 @@ class SettingsAdminController
     {
         Guard::requireSuper();
         Guard::csrf('/admin');
+        \RetroBB\Controllers\MfaController::requireRecent('/admin/features');
         $vals = [];
         foreach (Settings::forPage('features') as $k => $def) {
             // Checkboxes are absent when unticked; typed rules coerce the rest.
